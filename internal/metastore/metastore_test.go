@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -55,5 +56,41 @@ func TestUnreachableFailsWithinDeadline(t *testing.T) {
 	}
 	if time.Since(start) > 3*time.Second {
 		t.Fatal("probe exceeded deadline")
+	}
+}
+
+func TestEmbeddedMigrationsValid(t *testing.T) {
+	ms, err := Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ms) == 0 || ms[0].Version != 1 || ms[0].Checksum == "" || ms[0].SQL == "" {
+		t.Fatalf("unexpected migrations: %+v", ms)
+	}
+}
+
+func TestLoadMigrationsRejectsBadSets(t *testing.T) {
+	tests := map[string]fstest.MapFS{
+		"gap":      {"migrations/0001_a.sql": {Data: []byte("x")}, "migrations/0003_c.sql": {Data: []byte("x")}},
+		"bad name": {"migrations/1_a.sql": {Data: []byte("x")}},
+		"no dir":   {},
+	}
+	for name, fsys := range tests {
+		if _, err := loadMigrations(fsys); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
+}
+
+func TestVerifyApplied(t *testing.T) {
+	ms := []Migration{{Version: 1, Checksum: "aa"}, {Version: 2, Checksum: "bb"}}
+	if err := verifyApplied(map[int]string{1: "aa"}, ms); err != nil {
+		t.Fatalf("subset should verify: %v", err)
+	}
+	if err := verifyApplied(map[int]string{1: "zz"}, ms); !errors.Is(err, ErrChecksumMismatch) {
+		t.Fatalf("got %v", err)
+	}
+	if err := verifyApplied(map[int]string{3: "cc"}, ms); !errors.Is(err, ErrUnknownMigration) {
+		t.Fatalf("got %v", err)
 	}
 }

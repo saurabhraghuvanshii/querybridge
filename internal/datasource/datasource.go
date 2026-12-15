@@ -1,0 +1,134 @@
+// Package datasource manages registered datasources: tenant-scoped metadata
+// describing a database QueryBridge can generate queries for. It stores no
+// customer data and no secrets — execution credentials are referenced, not
+// stored.
+package datasource
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"regexp"
+	"time"
+
+	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
+)
+
+// Kind is the datasource technology. Only PostgreSQL is supported in v1.
+type Kind string
+
+// Mode controls whether the gateway may execute queries for a datasource.
+type Mode string
+
+const (
+	KindPostgreSQL     Kind = "postgresql"
+	ModeGenerationOnly Mode = "generation_only"
+	ModeExecution      Mode = "execution"
+)
+
+var (
+	idPattern            = regexp.MustCompile(`^ds_[0-9a-f]{32}$`)
+	namePattern          = regexp.MustCompile(`^[a-z][a-z0-9_-]{2,63}$`)
+	credentialRefPattern = regexp.MustCompile(`^(env|file|vault):[A-Za-z0-9_./-]{1,200}$`)
+)
+
+const maxDescription = 500
+
+// Datasource is a registered datasource.
+type Datasource struct {
+	ID               string    `json:"id"`
+	TenantID         string    `json:"tenant_id"`
+	Name             string    `json:"name"`
+	Kind             Kind      `json:"kind"`
+	Mode             Mode      `json:"mode"`
+	CredentialRef    *string   `json:"credential_ref"`
+	Description      string    `json:"description"`
+	CreatedByApp     string    `json:"created_by_application"`
+	CreatedBySubject string    `json:"created_by_subject"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+// CreateRequest is the POST /v1/datasources body. There is deliberately no
+// tenant field: the tenant comes from the authenticated principal.
+type CreateRequest struct {
+	Name          string  `json:"name"`
+	Kind          Kind    `json:"kind"`
+	Mode          Mode    `json:"mode,omitempty"`
+	CredentialRef *string `json:"credential_ref,omitempty"`
+	Description   string  `json:"description,omitempty"`
+}
+
+// Validate normalises defaults and checks every field. executionEnabled
+// reflects gateway configuration; execution-mode datasources are refused
+// while execution is disabled (fail closed).
+func (c *CreateRequest) Validate(executionEnabled bool) *apierror.Error {
+	if c.Mode == "" {
+		c.Mode = ModeGenerationOnly
+	}
+	var details []apierror.Detail
+	if !namePattern.MatchString(c.Name) {
+		details = append(details, apierror.Detail{Field: "name", Reason: "must match ^[a-z][a-z0-9_-]{2,63}$"})
+	}
+	if c.Kind != KindPostgreSQL {
+		details = append(details, apierror.Detail{Field: "kind", Reason: "must be postgresql"})
+	}
+	switch c.Mode {
+	case ModeGenerationOnly:
+		if c.CredentialRef != nil {
+			details = append(details, apierror.Detail{Field: "credential_ref",
+				Reason: "not allowed for generation_only datasources (no credentials are needed)"})
+		}
+	case ModeExecution:
+		if c.CredentialRef == nil || !credentialRefPattern.MatchString(*c.CredentialRef) {
+			details = append(details, apierror.Detail{Field: "credential_ref",
+				Reason: "required for execution mode; must be a reference like env:NAME, file:/path or vault:path, never a secret"})
+		}
+	default:
+		details = append(details, apierror.Detail{Field: "mode", Reason: "must be generation_only or execution"})
+	}
+	if len([]rune(c.Description)) > maxDescription {
+		details = append(details, apierror.Detail{Field: "description", Reason: "at most 500 characters"})
+	}
+	if len(details) > 0 {
+		return apierror.InvalidRequest("invalid datasource", details...)
+	}
+	if c.Mode == ModeExecution && !executionEnabled {
+		return apierror.New(403, apierror.CodeExecutionDisabled,
+			"query execution is disabled on this gateway; register the datasource in generation_only mode")
+	}
+	return nil
+}
+
+// ValidID reports whether id has the datasource ID format.
+func ValidID(id string) bool { return idPattern.MatchString(id) }
+
+// NewID returns a random datasource ID.
+func NewID() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return "ds_" + hex.EncodeToString(b), nil
+}
+
+// Store errors.
+var (
+	ErrNotFound = errors.New("datasource not found")
+	ErrConflict = errors.New("datasource name already exists for tenant")
+)
+
+// ListOptions paginates List. After is the last ID of the previous page.
+type ListOptions struct {
+	Limit int
+	After string
+}
+
+// Store persists datasources. Every method is scoped by tenant: there is no
+// way to read or write another tenant's datasource through this interface.
+type Store interface {
+	Create(ctx context.Context, ds Datasource) (Datasource, error)
+	Get(ctx context.Context, tenantID, id string) (Datasource, error)
+	List(ctx context.Context, tenantID string, opts ListOptions) (items []Datasource, next string, err error)
+}

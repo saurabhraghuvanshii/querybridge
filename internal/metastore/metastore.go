@@ -2,7 +2,8 @@
 // metadata database (PostgreSQL + pgvector). It holds schema registry and
 // index metadata in later phases; it must never hold customer row data.
 //
-// Phase 01 provides only connection lifecycle and a readiness probe.
+// It provides connection lifecycle, embedded schema migrations and a
+// readiness probe.
 package metastore
 
 import (
@@ -62,8 +63,9 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 // Name implements health.Check.
 func (s *Store) Name() string { return CheckName }
 
-// Check implements health.Check by verifying connectivity and that the
-// pgvector extension the metadata store depends on is installed.
+// Check implements health.Check by verifying connectivity, that the pgvector
+// extension is installed, and that every embedded migration is applied with
+// a matching checksum (pending or unknown migrations fail closed).
 func (s *Store) Check(ctx context.Context) error {
 	if s == nil || s.pool == nil {
 		return ErrNotConfigured
@@ -77,8 +79,11 @@ func (s *Store) Check(ctx context.Context) error {
 	if !hasVector {
 		return errors.New("metastore: pgvector extension not installed")
 	}
-	return nil
+	return s.checkSchema(ctx)
 }
+
+// Pool exposes the connection pool to repositories in other modules.
+func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
 // Close releases pool resources. It is safe on a nil Store.
 func (s *Store) Close() {
