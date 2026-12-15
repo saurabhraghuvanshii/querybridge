@@ -1,0 +1,47 @@
+# QueryBridge developer commands. All targets are local; nothing is published.
+.DEFAULT_GOAL := help
+SHELL := /usr/bin/env bash
+
+.PHONY: help check check-fast integration fmt test build run up down reset-db seed sdk-check
+
+help: ## List targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
+
+check: ## Static analysis, unit tests, builds, compose validation, vuln scans
+	scripts/check.sh
+
+check-fast: ## Same as check without network vulnerability scans
+	scripts/check.sh --skip-vuln
+
+integration: ## Disposable Compose env: seed, DB, gateway and SDK integration tests
+	scripts/integration.sh
+
+fmt: ## Format Go and SDK sources
+	gofmt -w cmd internal test
+	cd sdk/typescript && npm run format
+
+test: ## Go unit tests with race detector
+	go test -race -count=1 ./...
+
+build: ## Build gateway binary into bin/
+	go build -trimpath -o bin/querybridge ./cmd/querybridge
+
+run: ## Run gateway on the host against the local fixture DB (make up first)
+	QB_METADATA_DATABASE_URL="postgres://qb_meta:$${QB_DEV_META_PASSWORD:-qb_dev_only_meta}@127.0.0.1:$${QB_FIXTURE_DB_PORT:-55432}/querybridge_meta?sslmode=disable" \
+	  go run ./cmd/querybridge
+
+up: ## Start local fixture DB and gateway containers
+	docker compose up -d --build --wait
+
+down: ## Stop local containers (keeps data volume)
+	docker compose down
+
+reset-db: ## Destroy local data volume and re-initialise from fixtures
+	docker compose down -v
+	docker compose up -d --wait fixture-db
+
+seed: ## Re-seed shop_fixture in the running local env and verify
+	scripts/seed.sh
+
+sdk-check: ## SDK lint, typecheck, tests
+	cd sdk/typescript && npm ci --ignore-scripts && npm run check

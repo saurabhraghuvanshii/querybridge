@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Local CI entry point: static analysis, unit tests and builds.
+# No containers are started (compose is only validated); see
+# scripts/integration.sh for database-backed tests. Nothing is published.
+#
+# Usage: scripts/check.sh [--skip-vuln]
+#   --skip-vuln  skip govulncheck/npm audit (they query public vulnerability
+#                databases with dependency names/versions only).
+set -euo pipefail
+source "$(dirname "$0")/lib.sh"
+cd "$ROOT_DIR"
+
+SKIP_VULN=0
+for arg in "$@"; do
+  case "$arg" in
+    --skip-vuln) SKIP_VULN=1 ;;
+    *) fail "unknown argument: $arg" ;;
+  esac
+done
+
+log "tool versions"
+check_tool_versions
+
+log "go: module tidiness"
+go mod tidy -diff || fail "go.mod/go.sum not tidy; run 'go mod tidy'"
+go mod verify
+
+log "go: gofmt"
+unformatted="$(gofmt -l cmd internal test)"
+[ -z "$unformatted" ] || fail "gofmt needed for: $unformatted"
+
+log "go: vet (incl. integration build tag)"
+go vet ./...
+go vet -tags integration ./...
+
+log "go: staticcheck"
+go tool staticcheck ./...
+go tool staticcheck -tags integration ./...
+
+log "go: unit tests (race detector)"
+go test -race -count=1 ./...
+
+log "go: build"
+mkdir -p bin
+go build -trimpath -o bin/querybridge ./cmd/querybridge
+./bin/querybridge -version
+
+log "sdk: install (lockfile, no lifecycle scripts)"
+(cd sdk/typescript && npm ci --ignore-scripts --no-fund --no-audit)
+
+log "sdk: lint, typecheck, test, build"
+(cd sdk/typescript && npm run lint && npm run typecheck && npm test && npm run build)
+
+log "shell: syntax"
+for f in scripts/*.sh fixtures/postgres/initdb/*.sh; do bash -n "$f"; done
+
+log "compose: config validation"
+if command -v docker >/dev/null 2>&1; then
+  docker compose -f compose.yaml config --quiet
+else
+  echo "BLOCKED: docker not available; compose config not validated" >&2
+  exit 1
+fi
+
+if [ "$SKIP_VULN" -eq 0 ]; then
+  log "security: govulncheck"
+  go tool govulncheck ./...
+  log "security: npm audit"
+  (cd sdk/typescript && npm audit --audit-level=low)
+else
+  echo "NOTE: vulnerability scans skipped (--skip-vuln)"
+fi
+
+log "check.sh: ALL CHECKS PASSED"
