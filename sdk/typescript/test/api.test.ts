@@ -1,0 +1,269 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  ApiError,
+  ConfigError,
+  type FetchLike,
+  HttpError,
+  InvalidResponseError,
+  isApiError,
+  QueryBridgeClient,
+} from "../src/index.js";
+
+const KEY = `qbk_0123456789abcdef.${"A".repeat(43)}`;
+const DS = "ds_0123456789abcdef0123456789abcdef";
+const JSON_CT = { "content-type": "application/json; charset=utf-8", "x-request-id": "req-9" };
+
+interface Captured {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+function fake(status: number, body: unknown, headers: Record<string, string> = JSON_CT) {
+  const calls: Captured[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    calls.push({
+      url,
+      method: String(init.method),
+      headers: { ...(init.headers as Record<string, string>) },
+      body: init.body === undefined ? undefined : JSON.parse(String(init.body)),
+    });
+    return new Response(typeof body === "string" ? body : JSON.stringify(body), {
+      status,
+      headers,
+    });
+  };
+  return { fetch, calls };
+}
+
+const alice = { tenant: "alpha_outfitters", subject: "user-42", roles: ["support"] };
+
+function client(fetch: FetchLike) {
+  return new QueryBridgeClient({
+    baseUrl: "http://gw.test",
+    apiKey: KEY,
+    principal: alice,
+    fetch,
+  });
+}
+
+const envelope = (code: string, details: unknown[] = []) => ({
+  error: { code, message: "nope", request_id: "req-err", details },
+});
+
+describe("authenticated configuration", () => {
+  it("requires an API key and a principal for /v1 calls", async () => {
+    const { fetch, calls } = fake(200, {});
+    await assert.rejects(
+      new QueryBridgeClient({ baseUrl: "http://gw.test", fetch, principal: alice }).whoami(),
+      ConfigError,
+    );
+    await assert.rejects(
+      new QueryBridgeClient({ baseUrl: "http://gw.test", fetch, apiKey: KEY }).whoami(),
+      ConfigError,
+    );
+    assert.equal(calls.length, 0, "no request may be sent without identity");
+  });
+
+  const badOptions: [string, Record<string, unknown>][] = [
+    ["malformed key", { apiKey: "sk-123" }],
+    ["bad tenant", { apiKey: KEY, principal: { tenant: "Alpha Inc", subject: "u" } }],
+    [
+      "header injection in subject",
+      {
+        apiKey: KEY,
+        principal: { tenant: "alpha_outfitters", subject: "u\r\nQB-Tenant: beta_books" },
+      },
+    ],
+    [
+      "bad role",
+      { apiKey: KEY, principal: { tenant: "alpha_outfitters", subject: "u", roles: ["Admin"] } },
+    ],
+    [
+      "too many roles",
+      {
+        apiKey: KEY,
+        principal: {
+          tenant: "alpha_outfitters",
+          subject: "u",
+          roles: Array.from({ length: 33 }, (_, i) => `r${i}`),
+        },
+      },
+    ],
+  ];
+  for (const [name, opts] of badOptions) {
+    it(`rejects ${name}`, () => {
+      assert.throws(
+        () => new QueryBridgeClient({ baseUrl: "http://gw.test", ...opts } as never),
+        ConfigError,
+      );
+    });
+  }
+
+  it("refuses to hold an API key in a browser-like environment", () => {
+    const g = globalThis as Record<string, unknown>;
+    g.window = {};
+    g.document = {};
+    try {
+      assert.throws(
+        () => new QueryBridgeClient({ baseUrl: "http://gw.test", apiKey: KEY }),
+        ConfigError,
+      );
+      // Health checks without a key remain possible.
+      assert.doesNotThrow(() => new QueryBridgeClient({ baseUrl: "http://gw.test" }));
+    } finally {
+      delete g.window;
+      delete g.document;
+    }
+  });
+
+  it("forPrincipal returns an independent client", async () => {
+    const { fetch, calls } = fake(200, {
+      application_id: "a",
+      tenant: "beta_books",
+      subject: "bob",
+    });
+    const base = client(fetch);
+    const bob = base.forPrincipal({ tenant: "beta_books", subject: "bob" });
+    await bob.whoami();
+    assert.equal(calls[0]?.headers["QB-Tenant"], "beta_books");
+    assert.equal(calls[0]?.headers["QB-Subject"], "bob");
+    assert.equal(calls[0]?.headers["QB-Roles"], undefined);
+    assert.equal(base.principal?.tenant, "alpha_outfitters");
+    assert.throws(() => base.forPrincipal({ tenant: "x", subject: "bob" }), ConfigError);
+  });
+});
+
+describe("requests", () => {
+  it("sends identity only in headers, never in the body", async () => {
+    const { fetch, calls } = fake(201, {
+      id: DS,
+      tenant_id: "alpha_outfitters",
+      name: "shop",
+      mode: "generation_only",
+    });
+    const ds = await client(fetch).createDatasource({ name: "shop", kind: "postgresql" });
+    assert.equal(ds.id, DS);
+    const c = calls[0];
+    assert.equal(c?.method, "POST");
+    assert.equal(c?.url, "http://gw.test/v1/datasources");
+    assert.equal(c?.headers.Authorization, `Bearer ${KEY}`);
+    assert.equal(c?.headers["QB-Tenant"], "alpha_outfitters");
+    assert.equal(c?.headers["QB-Subject"], "user-42");
+    assert.equal(c?.headers["QB-Roles"], "support");
+    assert.equal(c?.headers["QB-API-Version"], "1");
+    assert.equal(c?.headers["Content-Type"], "application/json");
+    assert.deepEqual(c?.body, { name: "shop", kind: "postgresql" });
+  });
+
+  it("does not send credentials to unauthenticated endpoints", async () => {
+    const { fetch, calls } = fake(200, { status: "ok", service: "s", version: "v" });
+    await client(fetch).health();
+    assert.equal(calls[0]?.headers.Authorization, undefined);
+  });
+
+  it("builds list query strings and encodes ids", async () => {
+    const { fetch, calls } = fake(200, { items: [], next_cursor: null });
+    await client(fetch).listDatasources({ limit: 10, cursor: DS });
+    assert.equal(calls[0]?.url, `http://gw.test/v1/datasources?limit=10&cursor=${DS}`);
+    await client(fetch).listDatasources();
+    assert.equal(calls[1]?.url, "http://gw.test/v1/datasources");
+
+    const one = fake(404, envelope("not_found"));
+    await assert.rejects(client(one.fetch).getDatasource("../../admin"), ApiError);
+    assert.equal(one.calls[0]?.url, "http://gw.test/v1/datasources/..%2F..%2Fadmin");
+  });
+
+  it("returns generate and validate results", async () => {
+    const gen = {
+      status: "ok",
+      mode: "generation_only",
+      datasource_id: DS,
+      engine: "fake",
+      simulated: true,
+      ir: { version: "qb.ir/v0-draft", resource: "orders", limit: 5 },
+      query: { dialect: "postgresql", text: 'SELECT ... WHERE "tenant_id" = $1', parameters: [] },
+      warnings: [],
+    };
+    const g = fake(200, gen);
+    const res = await client(g.fetch).generate({ datasource_id: DS, question: "orders" });
+    assert.equal(res.simulated, true);
+    assert.deepEqual(g.calls[0]?.body, { datasource_id: DS, question: "orders" });
+
+    const v = fake(200, {
+      valid: false,
+      datasource_id: DS,
+      engine: "fake",
+      simulated: true,
+      issues: [],
+    });
+    const vr = await client(v.fetch).validate({
+      datasource_id: DS,
+      ir: { version: "qb.ir/v0-draft" },
+    });
+    assert.equal(vr.valid, false);
+  });
+});
+
+describe("error mapping", () => {
+  it("maps error envelopes to ApiError", async () => {
+    const { fetch } = fake(403, envelope("tenant_not_allowed"));
+    await assert.rejects(client(fetch).whoami(), (err: unknown) => {
+      assert.ok(err instanceof ApiError);
+      assert.equal(err.status, 403);
+      assert.equal(err.apiCode, "tenant_not_allowed");
+      assert.equal(err.requestId, "req-err");
+      assert.equal(err.code, "api_error");
+      assert.ok(isApiError(err, "tenant_not_allowed"));
+      assert.ok(!isApiError(err, "unauthenticated"));
+      return true;
+    });
+  });
+
+  it("keeps field details and drops malformed ones", async () => {
+    const { fetch } = fake(
+      400,
+      envelope("forbidden_field", [{ field: "tenant_id", reason: "forbidden" }, { bogus: 1 }]),
+    );
+    await assert.rejects(
+      client(fetch).createDatasource({ name: "x", kind: "postgresql" }),
+      (err: unknown) => {
+        assert.ok(isApiError(err, "forbidden_field"));
+        assert.deepEqual(err.details, [{ field: "tenant_id", reason: "forbidden" }]);
+        return true;
+      },
+    );
+  });
+
+  it("maps execute to execution_disabled", async () => {
+    const { fetch } = fake(403, envelope("execution_disabled"));
+    await assert.rejects(
+      client(fetch).execute({ datasource_id: DS, ir: { version: "qb.ir/v0-draft" } }),
+      (err: unknown) => isApiError(err, "execution_disabled"),
+    );
+  });
+
+  it("uses HttpError when there is no envelope", async () => {
+    const { fetch } = fake(502, "<html>bad gateway</html>", { "content-type": "text/html" });
+    await assert.rejects(client(fetch).whoami(), HttpError);
+    const j = fake(500, "{oops", JSON_CT);
+    await assert.rejects(client(j.fetch).whoami(), HttpError);
+  });
+
+  it("rejects malformed success bodies", async () => {
+    for (const [status, body, headers] of [
+      [200, { unexpected: true }, JSON_CT],
+      [200, "not json", JSON_CT],
+      [200, "ok", { "content-type": "text/plain" }],
+      [201, [], JSON_CT],
+    ] as const) {
+      const { fetch } = fake(status, body, headers);
+      const c = client(fetch);
+      const p = status === 201 ? c.createDatasource({ name: "x", kind: "postgresql" }) : c.whoami();
+      await assert.rejects(p, InvalidResponseError);
+    }
+  });
+});

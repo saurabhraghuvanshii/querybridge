@@ -100,7 +100,11 @@ describe("health()", () => {
     ["array body", 200, []],
     ["malformed JSON", 200, "{not json"],
     ["non-JSON content type", 200, "ok", { "content-type": "text/plain" }],
-    ["oversized body", 200, JSON.stringify({ status: "ok", pad: "x".repeat(70_000) })],
+    [
+      "oversized body",
+      200,
+      JSON.stringify({ status: "ok", service: "s", version: "v", pad: "x".repeat(1_100_000) }),
+    ],
   ];
   for (const [name, status, body, headers] of invalid) {
     it(`rejects ${name} as InvalidResponseError`, async () => {

@@ -3,7 +3,10 @@
  * machine-readable `code`; messages are for humans and may change.
  */
 
+import type { ApiErrorCode, ApiErrorDetail } from "./types.js";
+
 export type QueryBridgeErrorCode =
+  | "api_error"
   | "invalid_config"
   | "network_error"
   | "timeout"
@@ -56,7 +59,38 @@ export class AbortedError extends QueryBridgeError {
   }
 }
 
-/** The gateway answered with an unexpected HTTP status. */
+/**
+ * The gateway rejected the request with a typed error envelope. Branch on
+ * `apiCode` (stable), not on `message`.
+ */
+export class ApiError extends QueryBridgeError {
+  readonly status: number;
+  readonly apiCode: ApiErrorCode;
+  readonly details: readonly ApiErrorDetail[];
+  readonly requestId: string | undefined;
+
+  constructor(
+    status: number,
+    apiCode: ApiErrorCode,
+    message: string,
+    details: readonly ApiErrorDetail[],
+    requestId: string | undefined,
+  ) {
+    super("api_error", `${apiCode}: ${message}`);
+    this.name = "ApiError";
+    this.status = status;
+    this.apiCode = apiCode;
+    this.details = details;
+    this.requestId = requestId;
+  }
+}
+
+/** Type guard: is `err` an ApiError, optionally with a specific code? */
+export function isApiError(err: unknown, code?: ApiErrorCode): err is ApiError {
+  return err instanceof ApiError && (code === undefined || err.apiCode === code);
+}
+
+/** The gateway answered with an unexpected HTTP status and no error envelope. */
 export class HttpError extends QueryBridgeError {
   readonly status: number;
   readonly requestId: string | undefined;
