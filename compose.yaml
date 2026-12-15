@@ -62,6 +62,9 @@ services:
       # Local default is the FAKE engine (simulated responses). The binary's
       # own default is "unavailable".
       QB_ENGINE: ${QB_ENGINE:-fake}
+      # Gateway-side schema discovery (phase 03): tenant-namespaced DSN for
+      # the synthetic fixture, read-only role. Dev/test only.
+      QB_DSN_ALPHA_OUTFITTERS__SHOP: postgres://qb_readonly:${QB_DEV_READONLY_PASSWORD:-qb_dev_only_readonly}@fixture-db:5432/shop_fixture?sslmode=disable
     volumes:
       - ${QB_API_KEYS_FILE_HOST:-./.local/api-keys.json}:/etc/querybridge/api-keys.json:ro
     ports:

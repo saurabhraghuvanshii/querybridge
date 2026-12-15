@@ -22,6 +22,7 @@ export QB_FIXTURE_DB_PORT="${QB_IT_DB_PORT:-55433}"
 export QB_GATEWAY_PORT="${QB_IT_GATEWAY_PORT:-18080}"
 META_PW="${QB_DEV_META_PASSWORD:-qb_dev_only_meta}"
 RO_PW="${QB_DEV_READONLY_PASSWORD:-qb_dev_only_readonly}"
+PG_PW="${QB_DEV_POSTGRES_PASSWORD:-qb_dev_only_postgres}"
 COMPOSE=(docker compose -p "$PROJECT" -f compose.yaml)
 
 # Throwaway API key for this run only (never the developer's .local key).
@@ -47,7 +48,8 @@ trap cleanup EXIT
 log "throwaway API key"
 API_KEY="$(go run ./cmd/querybridge keygen -keys-file "$QB_API_KEYS_FILE_HOST" -app it_host \
   -tenant alpha_outfitters -tenant beta_books \
-  -scope datasources:read -scope datasources:write -scope query:generate -scope query:execute 2>/dev/null)"
+  -scope datasources:read -scope datasources:write -scope query:generate -scope query:execute \
+  -scope schema:read -scope schema:write 2>/dev/null)"
 chmod 644 "$QB_API_KEYS_FILE_HOST"
 echo "key id: $(echo "$API_KEY" | cut -c5-20)"
 
@@ -85,7 +87,8 @@ fixture_psql "$PROJECT" querybridge_meta -At -c "SELECT version, name FROM qb_me
 log "go integration tests"
 QB_TEST_METADATA_DATABASE_URL="postgres://qb_meta:${META_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/querybridge_meta?sslmode=disable" \
 QB_TEST_READONLY_DATABASE_URL="postgres://qb_readonly:${RO_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/shop_fixture?sslmode=disable" \
-  go test -tags integration -race -count=1 -v ./test/integration/...
+QB_TEST_ADMIN_DATABASE_URL="postgres://postgres:${PG_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/shop_fixture?sslmode=disable" \
+  go test -tags integration -race -count=1 -v ./test/integration/... ${QB_IT_GO_TEST_ARGS:-}
 
 GATEWAY="http://127.0.0.1:${QB_GATEWAY_PORT}"
 log "gateway container: /healthz and /readyz"
@@ -113,6 +116,28 @@ log "sdk smoke test against gateway container"
 
 log "example host integration (SDK) against the fake gateway"
 (cd sdk/typescript && QB_GATEWAY_URL="$GATEWAY" QB_API_KEY="$API_KEY" node examples/host-integration.mjs)
+
+log "schema discovery (phase 03): gateway-side discover and CLI introspect + upload"
+hdr=(-H "Authorization: Bearer $API_KEY" -H "QB-Tenant: alpha_outfitters" -H "QB-Subject: it" -H "Content-Type: application/json")
+json_field() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=process.argv[1].split(".").reduce((o,k)=>o[k],JSON.parse(s));console.log(v)})' "$1"; }
+DS_ID="$(curl -fsS "${hdr[@]}" -X POST "$GATEWAY/v1/datasources" \
+  -d '{"name":"shop-schema-it","kind":"postgresql","introspection_credential_ref":"env:QB_DSN_ALPHA_OUTFITTERS__SHOP"}' | json_field id)"
+discover="$(curl -fsS -w '\n%{http_code}' "${hdr[@]}" -X POST "$GATEWAY/v1/datasources/$DS_ID/schema/discover" -d '{"schemas":["shop"]}')"
+[ "$(echo "$discover" | tail -1)" = "201" ] || fail "discover returned $(echo "$discover" | tail -1)"
+GW_SHA="$(echo "$discover" | head -1 | json_field snapshot.content_sha256)"
+echo "gateway discover: version 1, $(echo "$discover" | head -1 | json_field snapshot.resource_count) resources, sha $GW_SHA"
+upload="$(QB_INTROSPECT_DSN="postgres://qb_readonly:${RO_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/shop_fixture?sslmode=disable" \
+  QB_API_KEY="$API_KEY" go run ./cmd/querybridge introspect -schema shop -upload -gateway "$GATEWAY" \
+  -datasource "$DS_ID" -tenant alpha_outfitters -subject it-cli)"
+[ "$(echo "$upload" | json_field created)" = "false" ] || fail "CLI upload of the same schema created a new version"
+[ "$(echo "$upload" | json_field snapshot.content_sha256)" = "$GW_SHA" ] || fail "CLI and gateway content hashes differ"
+echo "ok: CLI introspect + upload matches gateway discovery (no new version)"
+eff_count="$(curl -fsS "${hdr[@]}" "$GATEWAY/v1/datasources/$DS_ID/schema" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).resources.length))')"
+[ "$eff_count" = "6" ] || fail "effective schema has $eff_count resources, want 6"
+code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $API_KEY" -H "QB-Tenant: beta_books" -H "QB-Subject: it" \
+  "$GATEWAY/v1/datasources/$DS_ID/schema")"
+[ "$code" = "404" ] || fail "beta reading alpha's schema returned $code, want 404"
+echo "ok: effective schema has 6 resources; other tenant -> 404"
 
 log "registered datasources persist across a gateway restart"
 list() {
