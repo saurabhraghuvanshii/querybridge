@@ -1,8 +1,8 @@
 // Package httpserver wires the gateway's HTTP routes and cross-cutting
 // middleware (request IDs, panic recovery, security headers, access logs).
 //
-// Only health routes exist in phase 01. Authenticated API routes are added
-// in later phases behind explicit authentication middleware.
+// Health routes are unauthenticated. The versioned API (package api) is
+// mounted at /v1/ and authenticates every request itself.
 package httpserver
 
 import (
@@ -30,14 +30,18 @@ const (
 // validRequestID bounds client-supplied IDs to avoid log injection and abuse.
 var validRequestID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
-// NewHandler returns the root handler with all middleware applied.
-func NewHandler(h *health.Handler, logger *slog.Logger) http.Handler {
+// NewHandler returns the root handler with all middleware applied. v1 may be
+// nil, in which case /v1/ paths are not served.
+func NewHandler(h *health.Handler, v1 http.Handler, logger *slog.Logger) http.Handler {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", h.Liveness)
 	mux.HandleFunc("GET /readyz", h.Readiness)
+	if v1 != nil {
+		mux.Handle("/v1/", v1)
+	}
 	// Go 1.22+ patterns: "GET" also matches HEAD; other methods get 405
 	// with an Allow header; unknown paths get 404.
 	return requestID(recoverer(logger, securityHeaders(accessLog(logger, mux))))

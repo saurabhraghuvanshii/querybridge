@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/config"
 )
 
@@ -129,5 +133,140 @@ func TestHealthcheckFailsWhenNothingListens(t *testing.T) {
 	env := lookup(map[string]string{config.EnvHTTPAddr: "127.0.0.1:1"})
 	if err := run(context.Background(), []string{"-healthcheck"}, env, io.Discard, io.Discard, nil); err == nil {
 		t.Fatal("expected probe failure")
+	}
+}
+
+func TestKeygenPrintsTokenAndRecord(t *testing.T) {
+	var out, errOut bytes.Buffer
+	err := run(context.Background(), []string{"keygen", "-app", "host_app", "-tenant", "alpha_outfitters",
+		"-scope", "query:generate", "-expires", "24h"}, lookup(nil), &out, &errOut, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		APIKey    string         `json:"api_key"`
+		KeyRecord auth.KeyRecord `json:"key_record"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	id, secret, err := auth.ParseToken(got.APIKey)
+	if err != nil || id != got.KeyRecord.ID || auth.HashSecret(secret) != got.KeyRecord.SecretSHA256 ||
+		got.KeyRecord.ExpiresAt == nil {
+		t.Fatalf("bad keygen output: %s", out.String())
+	}
+	if !strings.Contains(errOut.String(), "shown once") {
+		t.Fatal("missing one-time warning")
+	}
+}
+
+func TestKeygenRejectsInvalidInput(t *testing.T) {
+	for _, args := range [][]string{
+		{"keygen", "-tenant", "alpha_outfitters", "-scope", "query:generate"},           // no app
+		{"keygen", "-app", "host_app", "-scope", "query:generate"},                      // no tenant
+		{"keygen", "-app", "host_app", "-tenant", "alpha_outfitters"},                   // no scope
+		{"keygen", "-app", "host_app", "-tenant", "alpha_outfitters", "-scope", "root"}, // bad scope
+		{"keygen", "-app", "host_app", "-tenant", "*", "-scope", "query:generate"},      // wildcard
+		{"keygen", "-app", "host_app", "-tenant", "alpha_outfitters", "-scope", "query:generate", "-expires", "-1h"},
+	} {
+		if err := run(context.Background(), args, lookup(nil), io.Discard, io.Discard, nil); err == nil {
+			t.Errorf("%v: expected error", args)
+		}
+	}
+}
+
+func TestKeygenAppendsToKeysFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys.json")
+	var tokens []string
+	for range 2 {
+		var out bytes.Buffer
+		err := run(context.Background(), []string{"keygen", "-keys-file", path, "-app", "host_app",
+			"-tenant", "beta_books", "-scope", "datasources:read"}, lookup(nil), &out, io.Discard, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tokens = append(tokens, strings.TrimSpace(out.String()))
+	}
+	kf, err := auth.LoadKeyFile(path)
+	if err != nil || len(kf.Keys) != 2 {
+		t.Fatalf("key file: %+v %v", kf, err)
+	}
+	raw, _ := os.ReadFile(path)
+	for _, tok := range tokens {
+		_, secret, _ := auth.ParseToken(tok)
+		if strings.Contains(string(raw), secret) {
+			t.Fatal("key file contains plaintext secret")
+		}
+	}
+}
+
+func TestMigrateRequiresDSN(t *testing.T) {
+	err := run(context.Background(), []string{"migrate"}, lookup(nil), io.Discard, io.Discard, nil)
+	if err == nil || !strings.Contains(err.Error(), config.EnvMetadataDSN) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestServeRejectsInvalidKeysFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys.json")
+	_ = os.WriteFile(path, []byte(`{"version":1,"keys":[{"id":"bad"}]}`), 0o600)
+	env := lookup(map[string]string{config.EnvHTTPAddr: "127.0.0.1:0", config.EnvAPIKeysFile: path})
+	if err := run(context.Background(), nil, env, io.Discard, io.Discard, nil); !errors.Is(err, auth.ErrInvalidKeyFile) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// TestServeV1 starts the real server with a key file and the fake engine but
+// no metadata store: whoami works, datasource endpoints fail closed (503).
+func TestServeV1(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys.json")
+	var tokOut bytes.Buffer
+	if err := run(context.Background(), []string{"keygen", "-keys-file", path, "-app", "host_app",
+		"-tenant", "alpha_outfitters", "-scope", "datasources:read"}, lookup(nil), &tokOut, io.Discard, nil); err != nil {
+		t.Fatal(err)
+	}
+	token := strings.TrimSpace(tokOut.String())
+	env := lookup(map[string]string{config.EnvHTTPAddr: "127.0.0.1:0", config.EnvAPIKeysFile: path, config.EnvEngine: "fake"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	logs := &syncBuffer{}
+	ready := make(chan string, 1)
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, []string{"serve"}, env, logs, io.Discard, ready) }()
+	addr := <-ready
+
+	get := func(path string, withKey bool) *http.Response {
+		req, _ := http.NewRequest(http.MethodGet, "http://"+addr+path, nil)
+		if withKey {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		req.Header.Set("QB-Tenant", "alpha_outfitters")
+		req.Header.Set("QB-Subject", "u1")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp
+	}
+	if r := get("/v1/whoami", true); r.StatusCode != 200 {
+		t.Fatalf("whoami %d", r.StatusCode)
+	}
+	if r := get("/v1/whoami", false); r.StatusCode != 401 {
+		t.Fatalf("unauthenticated whoami %d", r.StatusCode)
+	}
+	if r := get("/v1/datasources", true); r.StatusCode != 503 {
+		t.Fatalf("datasources without store %d", r.StatusCode)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	_, secret, _ := auth.ParseToken(token)
+	if strings.Contains(logs.String(), secret) {
+		t.Fatal("logs contain API key secret")
+	}
+	if !strings.Contains(logs.String(), "FAKE query engine enabled") {
+		t.Fatal("fake engine warning not logged")
 	}
 }

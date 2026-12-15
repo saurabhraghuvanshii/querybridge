@@ -1,0 +1,575 @@
+openapi: 3.0.3
+info:
+  title: QueryBridge Gateway API
+  version: 1.0.0-draft.1
+  description: |
+    Versioned HTTP API of the QueryBridge gateway.
+
+    **Status: draft.** The v1 envelope (authentication, principal headers,
+    error envelope, datasource registration, endpoint shapes) is stable within
+    draft releases except where noted. The IR body is provisional
+    (`qb.ir/v0-draft`) until the typed IR is finalised in phase 04; breaking
+    changes before v1 is declared stable are listed in docs/api/CHANGELOG.md.
+
+    **Authentication.** The integrating application's *server* authenticates
+    with an API key (`Authorization: Bearer qbk_<id>.<secret>`) and asserts
+    the end user with `QB-Tenant`, `QB-Subject` and optional `QB-Roles`
+    headers. The tenant must be one of the tenants bound to the key. Request
+    bodies never carry identity: fields such as `tenant_id` are rejected with
+    `forbidden_field`.
+
+    **Modes.** The gateway is generation-only by default: it returns IR and a
+    parameterized query; the host decides whether to run it. `execute`
+    returns `execution_disabled` while execution is disabled.
+
+    **Strict input.** JSON bodies must be `application/json`, at most 64 KiB,
+    a single object, with no unknown fields.
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local development gateway
+security:
+  - apiKey: []
+tags:
+  - name: operations
+  - name: identity
+  - name: datasources
+  - name: queries
+paths:
+  /healthz:
+    get:
+      tags: [operations]
+      summary: Liveness probe
+      operationId: getHealth
+      security: []
+      responses:
+        "200":
+          description: Process is serving HTTP.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Liveness" }
+  /readyz:
+    get:
+      tags: [operations]
+      summary: Readiness probe (fails closed)
+      operationId: getReadiness
+      security: []
+      responses:
+        "200":
+          description: All dependencies are available.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Readiness" }
+        "503":
+          description: A dependency is unavailable, not configured or has pending migrations.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Readiness" }
+  /v1/whoami:
+    get:
+      tags: [identity]
+      summary: Return the server-derived principal
+      operationId: whoami
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      responses:
+        "200":
+          description: Authenticated principal.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WhoAmI" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /v1/datasources:
+    get:
+      tags: [datasources]
+      summary: List datasources of the principal's tenant
+      operationId: listDatasources
+      description: Requires scope `datasources:read`. Ordered by id; use `next_cursor` to page.
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          schema: { $ref: "#/components/schemas/DatasourceId" }
+      responses:
+        "200":
+          description: One page of datasources.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DatasourceList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      tags: [datasources]
+      summary: Register a datasource for the principal's tenant
+      operationId: createDatasource
+      description: |
+        Requires scope `datasources:write`. Registration stores metadata only.
+        `generation_only` datasources need no credentials and must not send
+        `credential_ref`. `execution` datasources require a credential
+        *reference* (`env:`, `file:` or `vault:`), never a secret, and are
+        refused with `execution_disabled` while execution is disabled.
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DatasourceCreate" }
+      responses:
+        "201":
+          description: Datasource registered.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Datasource" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/datasources/{id}:
+    get:
+      tags: [datasources]
+      summary: Get one datasource of the principal's tenant
+      operationId: getDatasource
+      description: Requires scope `datasources:read`. Another tenant's id returns 404.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      responses:
+        "200":
+          description: The datasource.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Datasource" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/queries/generate:
+    post:
+      tags: [queries]
+      summary: Generate a typed query plan from natural language
+      operationId: generateQuery
+      description: |
+        Requires scope `query:generate`. Returns IR and a parameterized query
+        preview, or a clarification. Values are only ever bind parameters.
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenerateRequest" }
+      responses:
+        "200":
+          description: Query plan or clarification.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GenerateResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/queries/validate:
+    post:
+      tags: [queries]
+      summary: Validate (possibly user-edited) IR and compile it
+      operationId: validateQuery
+      description: |
+        Requires scope `query:generate`. Every edit made by an end user must
+        be revalidated here; the server never trusts client-returned SQL.
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ValidateRequest" }
+      responses:
+        "200":
+          description: Validation result (valid or with issues).
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ValidateResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/queries/execute:
+    post:
+      tags: [queries]
+      summary: Execute validated IR (disabled in generation-only mode)
+      operationId: executeQuery
+      description: |
+        Requires scope `query:execute`. Takes IR, never SQL. While the gateway
+        runs in generation-only mode this returns 403 `execution_disabled`
+        after authentication, authorization and request validation.
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExecuteRequest" }
+      responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      bearerFormat: "qbk_<16 hex>.<43 base64url>"
+      description: Server-side API key. Never expose it to browsers.
+  parameters:
+    Tenant:
+      name: QB-Tenant
+      in: header
+      required: true
+      description: Tenant of the end user. Must be bound to the API key; repeated headers are rejected.
+      schema: { type: string, pattern: "^[a-z][a-z0-9_]{2,31}$" }
+    Subject:
+      name: QB-Subject
+      in: header
+      required: true
+      description: Opaque end-user identifier from the host application.
+      schema: { type: string, pattern: "^[A-Za-z0-9._:@|+-]{1,128}$" }
+    Roles:
+      name: QB-Roles
+      in: header
+      required: false
+      description: Comma-separated end-user roles (max 32), passed to the policy engine.
+      schema: { type: string }
+    ApiVersion:
+      name: QB-API-Version
+      in: header
+      required: false
+      description: Optional pin of the API major version. Only "1" is supported.
+      schema: { type: string, enum: ["1"] }
+  headers:
+    ApiVersion:
+      description: API major version that served the response.
+      schema: { type: string, enum: ["1"] }
+  responses:
+    BadRequest:
+      description: "Invalid request: invalid_request, forbidden_field, invalid_principal, unsupported_api_version."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthenticated:
+      description: Missing, malformed, unknown, disabled or expired API key. All cases are indistinguishable.
+      headers:
+        WWW-Authenticate:
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: "tenant_not_allowed, insufficient_scope or execution_disabled."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Resource does not exist in the principal's tenant (or the path is unknown).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: Name already used in this tenant.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    PayloadTooLarge:
+      description: Body exceeds 64 KiB.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    UnsupportedMediaType:
+      description: Content-Type is not application/json.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unavailable:
+      description: "engine_unavailable or service_unavailable (metadata store not configured)."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Liveness:
+      type: object
+      additionalProperties: false
+      required: [status, service, version]
+      properties:
+        status: { type: string, enum: [ok] }
+        service: { type: string }
+        version: { type: string }
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [status, checks]
+      properties:
+        status: { type: string, enum: [ready, not_ready] }
+        checks:
+          type: object
+          additionalProperties: { type: string, enum: [ok, unavailable, timeout] }
+    ErrorCode:
+      type: string
+      enum:
+        - invalid_request
+        - forbidden_field
+        - unauthenticated
+        - invalid_principal
+        - tenant_not_allowed
+        - insufficient_scope
+        - not_found
+        - method_not_allowed
+        - conflict
+        - payload_too_large
+        - unsupported_media_type
+        - unsupported_api_version
+        - execution_disabled
+        - engine_unavailable
+        - service_unavailable
+        - internal_error
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, request_id]
+          properties:
+            code: { $ref: "#/components/schemas/ErrorCode" }
+            message: { type: string }
+            request_id: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [field, reason]
+                properties:
+                  field: { type: string }
+                  reason: { type: string }
+    Scope:
+      type: string
+      enum: ["datasources:read", "datasources:write", "query:generate", "query:execute"]
+    WhoAmI:
+      type: object
+      additionalProperties: false
+      required: [application_id, key_id, tenant, subject, roles, scopes, api_version, engine, execution_enabled]
+      properties:
+        application_id: { type: string }
+        key_id: { type: string }
+        tenant: { type: string }
+        subject: { type: string }
+        roles: { type: array, items: { type: string } }
+        scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
+        api_version: { type: string, enum: ["1"] }
+        engine: { type: string, description: "Engine name, e.g. unavailable or fake." }
+        execution_enabled: { type: boolean }
+    DatasourceId:
+      type: string
+      pattern: "^ds_[0-9a-f]{32}$"
+    DatasourceMode:
+      type: string
+      enum: [generation_only, execution]
+    DatasourceCreate:
+      type: object
+      additionalProperties: false
+      required: [name, kind]
+      properties:
+        name: { type: string, pattern: "^[a-z][a-z0-9_-]{2,63}$" }
+        kind: { type: string, enum: [postgresql] }
+        mode: { $ref: "#/components/schemas/DatasourceMode" }
+        credential_ref:
+          type: string
+          pattern: "^(env|file|vault):[A-Za-z0-9_./-]{1,200}$"
+          description: Reference to execution credentials. Required for execution mode, forbidden otherwise.
+        description: { type: string, maxLength: 500 }
+    Datasource:
+      type: object
+      additionalProperties: false
+      required: [id, tenant_id, name, kind, mode, credential_ref, description,
+                 created_by_application, created_by_subject, created_at, updated_at]
+      properties:
+        id: { $ref: "#/components/schemas/DatasourceId" }
+        tenant_id: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [postgresql] }
+        mode: { $ref: "#/components/schemas/DatasourceMode" }
+        credential_ref: { type: string, nullable: true }
+        description: { type: string }
+        created_by_application: { type: string }
+        created_by_subject: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    DatasourceList:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Datasource" } }
+        next_cursor: { type: string, nullable: true }
+    IR:
+      type: object
+      description: |
+        Provisional intermediate representation. Only `version` is
+        contractual until phase 04 defines the typed IR schema.
+      required: [version]
+      additionalProperties: true
+      properties:
+        version: { type: string, example: qb.ir/v0-draft }
+    GenerateRequest:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, question]
+      properties:
+        datasource_id: { type: string }
+        question: { type: string, minLength: 1, maxLength: 2000 }
+        options:
+          type: object
+          additionalProperties: false
+          properties:
+            max_rows: { type: integer, minimum: 1, maximum: 1000 }
+    CompiledQuery:
+      type: object
+      additionalProperties: false
+      required: [dialect, text, parameters]
+      properties:
+        dialect: { type: string, enum: [postgresql] }
+        text: { type: string, description: "Query text with positional placeholders only ($1, $2, ...)." }
+        parameters:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [position, type, value]
+            properties:
+              position: { type: integer, minimum: 1 }
+              type: { type: string }
+              value: { nullable: true }
+    Warning:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+    Clarification:
+      type: object
+      additionalProperties: false
+      required: [question, options]
+      properties:
+        question: { type: string }
+        options: { type: array, items: { type: string } }
+    GenerateResponse:
+      type: object
+      additionalProperties: false
+      required: [status, mode, datasource_id, engine, simulated, warnings]
+      properties:
+        status: { type: string, enum: [ok, clarification_needed] }
+        mode: { type: string, enum: [generation_only] }
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        engine: { type: string }
+        simulated:
+          type: boolean
+          description: True when produced by the fake engine; such output must not be treated as real.
+        ir: { $ref: "#/components/schemas/IR" }
+        query: { $ref: "#/components/schemas/CompiledQuery" }
+        clarification: { $ref: "#/components/schemas/Clarification" }
+        warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }
+    ValidateRequest:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, ir]
+      properties:
+        datasource_id: { type: string }
+        ir: { $ref: "#/components/schemas/IR" }
+    ValidateResponse:
+      type: object
+      additionalProperties: false
+      required: [valid, datasource_id, engine, simulated, issues]
+      properties:
+        valid: { type: boolean }
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        engine: { type: string }
+        simulated: { type: boolean }
+        issues:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, code, message]
+            properties:
+              path: { type: string, description: JSON pointer into the IR. }
+              code: { type: string }
+              message: { type: string }
+        query: { $ref: "#/components/schemas/CompiledQuery" }
+    ExecuteRequest:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, ir]
+      properties:
+        datasource_id: { type: string }
+        ir: { $ref: "#/components/schemas/IR" }

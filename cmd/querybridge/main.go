@@ -2,9 +2,11 @@
 //
 // Usage:
 //
-//	querybridge                 # serve HTTP (configured via QB_* env vars)
+//	querybridge [serve]         # serve HTTP (configured via QB_* env vars)
 //	querybridge -healthcheck    # probe the local /healthz endpoint; exit 0 if healthy
 //	querybridge -version        # print version and exit
+//	querybridge migrate         # apply metadata store migrations
+//	querybridge keygen ...      # create an API key (see keygen -h)
 package main
 
 import (
@@ -21,11 +23,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/api"
+	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/buildinfo"
 	"github.com/saurabhraghuvanshii/querybridge/internal/config"
+	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/health"
 	"github.com/saurabhraghuvanshii/querybridge/internal/httpserver"
 	"github.com/saurabhraghuvanshii/querybridge/internal/metastore"
+	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 )
 
 func main() {
@@ -40,6 +46,16 @@ func main() {
 // run is the testable entry point. If ready is non-nil, the bound listener
 // address is sent on it once the server is accepting connections.
 func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stderr io.Writer, ready chan<- string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "serve":
+			args = args[1:]
+		case "migrate":
+			return runMigrate(ctx, args[1:], lookup, stdout, stderr)
+		case "keygen":
+			return runKeygen(args[1:], stdout, stderr)
+		}
+	}
 	fs := flag.NewFlagSet("querybridge", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	showVersion := fs.Bool("version", false, "print version and exit")
@@ -62,6 +78,20 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 
 	logger := newLogger(stdout, cfg.LogLevel)
 
+	authenticator, err := loadAuthenticator(cfg, logger)
+	if err != nil {
+		return err
+	}
+	engine, err := query.NewEngine(cfg.Engine)
+	if err != nil {
+		return err
+	}
+	if cfg.Engine == config.EngineFake {
+		logger.Warn("FAKE query engine enabled: responses are simulated and must not be used as real query plans",
+			"env", config.EnvEngine)
+	}
+
+	deps := api.Deps{Auth: authenticator, Engine: engine, Logger: logger}
 	var check health.Check = metastore.NotConfiguredCheck{}
 	if cfg.MetadataDSN != "" {
 		store, err := metastore.Open(ctx, cfg.MetadataDSN)
@@ -70,13 +100,15 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 		}
 		defer store.Close()
 		check = store
+		deps.Datasources = datasource.NewPGStore(store.Pool())
 	} else {
-		logger.Warn("metadata store not configured; /readyz will report not_ready",
+		logger.Warn("metadata store not configured; /readyz will report not_ready and datasource APIs return 503",
 			"env", config.EnvMetadataDSN)
 	}
 
 	hh := health.NewHandler(buildinfo.ServiceName, buildinfo.Version, cfg.ReadinessTimeout, logger, check)
-	srv := httpserver.NewServer(cfg.HTTPAddr, httpserver.NewHandler(hh, logger), cfg.ReadHeaderTimeout, logger)
+	srv := httpserver.NewServer(cfg.HTTPAddr, httpserver.NewHandler(hh, api.NewHandler(deps), logger),
+		cfg.ReadHeaderTimeout, logger)
 
 	ln, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
@@ -86,7 +118,10 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 		"addr", ln.Addr().String(),
 		"version", buildinfo.Version,
 		"metadata_store", config.RedactDSN(cfg.MetadataDSN),
-		"readiness_checks", hh.CheckNames())
+		"readiness_checks", hh.CheckNames(),
+		"engine", engine.Name(),
+		"api_keys", authenticator.KeyCount(),
+		"execution_enabled", false)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
@@ -147,4 +182,19 @@ func probe(ctx context.Context, addr string) error {
 		return fmt.Errorf("healthcheck: status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// loadAuthenticator loads the API key file. A missing setting yields an
+// empty key set (every /v1 request is rejected); an invalid file aborts
+// startup.
+func loadAuthenticator(cfg config.Config, logger *slog.Logger) (*auth.Authenticator, error) {
+	if cfg.APIKeysFile == "" {
+		logger.Warn("no API key file configured; every /v1 request will be rejected", "env", config.EnvAPIKeysFile)
+		return auth.NewAuthenticator(auth.KeyFile{Version: auth.KeyFileVersion}, nil), nil
+	}
+	kf, err := auth.LoadKeyFile(cfg.APIKeysFile)
+	if err != nil {
+		return nil, err
+	}
+	return auth.NewAuthenticator(kf, nil), nil
 }

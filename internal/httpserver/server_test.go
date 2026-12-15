@@ -18,7 +18,7 @@ func newTestServer(t *testing.T, checks ...health.Check) (*httptest.Server, *byt
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	h := health.NewHandler("querybridge-gateway", "test", time.Second, logger, checks...)
-	srv := httptest.NewServer(NewHandler(h, logger))
+	srv := httptest.NewServer(NewHandler(h, nil, logger))
 	t.Cleanup(srv.Close)
 	return srv, &logs
 }

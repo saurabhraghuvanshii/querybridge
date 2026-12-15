@@ -53,12 +53,16 @@ func TestMetadataStoreReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	// Readiness requires all migrations (phase 02); apply them first.
+	if _, err := store.Migrate(ctx(t)); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Check(ctx(t)); err != nil {
 		t.Fatalf("metadata store check failed: %v", err)
 	}
 
 	h := health.NewHandler("querybridge-gateway", "it", 2*time.Second, nil, store)
-	srv := httptest.NewServer(httpserver.NewHandler(h, nil))
+	srv := httptest.NewServer(httpserver.NewHandler(h, nil, nil))
 	defer srv.Close()
 	resp, err := http.Get(srv.URL + "/readyz")
 	if err != nil {

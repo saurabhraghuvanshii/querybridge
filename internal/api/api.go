@@ -1,0 +1,212 @@
+// Package api implements the versioned /v1 HTTP API described by
+// api/openapi.yaml. Every /v1 request is authenticated first; handlers obtain
+// tenant and identity only from the authenticated principal.
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
+	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
+	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
+	"github.com/saurabhraghuvanshii/querybridge/internal/query"
+)
+
+// Versioning. The major API version is in the path; QB-API-Version lets a
+// client pin it explicitly and is echoed on every /v1 response.
+const (
+	VersionHeader  = "QB-API-Version"
+	CurrentVersion = "1"
+	MaxBodyBytes   = 64 << 10
+	defaultLimit   = 50
+	maxLimit       = 100
+)
+
+// forbiddenBodyFields are identity fields a client might try to smuggle into
+// a body. They get a specific error so integrators learn identity is derived
+// from authentication, not request content.
+var forbiddenBodyFields = []string{
+	"tenant", "tenant_id", "tenantid", "principal", "subject", "roles",
+	"application_id", "app_id", "user_id", "scopes",
+}
+
+// Deps are the API's injected dependencies.
+type Deps struct {
+	Auth *auth.Authenticator
+	// Datasources may be nil when no metadata store is configured; dependent
+	// endpoints then return 503 service_unavailable.
+	Datasources      datasource.Store
+	Engine           query.Engine
+	ExecutionEnabled bool
+	Logger           *slog.Logger
+}
+
+type server struct{ Deps }
+
+// Route is one method+path the API serves (used by the contract test to
+// check router and OpenAPI document agree).
+type Route struct{ Method, Path string }
+
+type route struct {
+	method, pattern string     // pattern uses OpenAPI-compatible {param} syntax
+	scope           auth.Scope // empty: authentication only
+	handler         http.HandlerFunc
+}
+
+func (s *server) routes() []route {
+	return []route{
+		{http.MethodGet, "/v1/whoami", "", s.whoami},
+		{http.MethodGet, "/v1/datasources", auth.ScopeDatasourcesRead, s.listDatasources},
+		{http.MethodPost, "/v1/datasources", auth.ScopeDatasourcesWrite, s.createDatasource},
+		{http.MethodGet, "/v1/datasources/{id}", auth.ScopeDatasourcesRead, s.getDatasource},
+		{http.MethodPost, "/v1/queries/generate", auth.ScopeQueryGenerate, s.generate},
+		{http.MethodPost, "/v1/queries/validate", auth.ScopeQueryGenerate, s.validate},
+		{http.MethodPost, "/v1/queries/execute", auth.ScopeQueryExecute, s.execute},
+	}
+}
+
+// Routes lists every served method+path in OpenAPI path syntax.
+func Routes() []Route {
+	var out []Route
+	for _, r := range (&server{}).routes() {
+		out = append(out, Route{r.method, r.pattern})
+	}
+	return out
+}
+
+// NewHandler returns the /v1 handler. Mount it at "/v1/".
+func NewHandler(d Deps) http.Handler {
+	if d.Logger == nil {
+		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	if d.Engine == nil {
+		d.Engine = query.UnavailableEngine{}
+	}
+	if d.Auth == nil {
+		d.Auth = auth.NewAuthenticator(auth.KeyFile{Version: auth.KeyFileVersion}, nil)
+	}
+	s := &server{d}
+
+	// Group by pattern so wrong methods get a JSON 405 with Allow.
+	byPattern := map[string]map[string]http.HandlerFunc{}
+	var order []string
+	for _, r := range s.routes() {
+		h := r.handler
+		if r.scope != "" {
+			h = auth.RequireScope(r.scope, s.Logger, h)
+		}
+		if byPattern[r.pattern] == nil {
+			byPattern[r.pattern] = map[string]http.HandlerFunc{}
+			order = append(order, r.pattern)
+		}
+		byPattern[r.pattern][r.method] = h
+	}
+	mux := http.NewServeMux()
+	for _, p := range order {
+		mux.HandleFunc(p, s.dispatch(byPattern[p]))
+	}
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		s.fail(w, r, apierror.NotFound("no such API endpoint"))
+	})
+	// Version handling wraps authentication so every /v1 response, including
+	// 401s, carries QB-API-Version.
+	return s.versioned(auth.Middleware(s.Auth, s.Logger, mux))
+}
+
+func (s *server) dispatch(methods map[string]http.HandlerFunc) http.HandlerFunc {
+	allow := make([]string, 0, len(methods))
+	for m := range methods {
+		allow = append(allow, m)
+	}
+	sort.Strings(allow)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if h, ok := methods[r.Method]; ok {
+			h(w, r)
+			return
+		}
+		w.Header().Set("Allow", strings.Join(allow, ", "))
+		s.fail(w, r, apierror.New(http.StatusMethodNotAllowed, apierror.CodeMethodNotAllowed, "method not allowed"))
+	}
+}
+
+// versioned echoes the API version and rejects unsupported pins.
+func (s *server) versioned(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(VersionHeader, CurrentVersion)
+		if v := r.Header.Values(VersionHeader); len(v) > 1 || (len(v) == 1 && strings.TrimSpace(v[0]) != CurrentVersion) {
+			s.fail(w, r, apierror.New(http.StatusBadRequest, apierror.CodeUnsupportedAPIVersion,
+				"unsupported API version; this gateway supports "+CurrentVersion,
+				apierror.Detail{Field: VersionHeader, Reason: "must be " + CurrentVersion}))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	apierror.Write(w, r, s.Logger, err)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// decode enforces content type, a body size cap, strict field matching and a
+// single JSON value. Identity fields in the body are explicitly forbidden.
+func decode(w http.ResponseWriter, r *http.Request, dst any) *apierror.Error {
+	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mt != "application/json" {
+		return apierror.New(http.StatusUnsupportedMediaType, apierror.CodeUnsupportedMediaType,
+			"Content-Type must be application/json")
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBodyBytes))
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return apierror.New(http.StatusRequestEntityTooLarge, apierror.CodePayloadTooLarge,
+				"request body exceeds "+strconv.Itoa(MaxBodyBytes)+" bytes")
+		}
+		return apierror.InvalidRequest("could not read request body")
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+			field = strings.Trim(field, `"`)
+			if slices.Contains(forbiddenBodyFields, strings.ToLower(field)) {
+				return apierror.New(http.StatusBadRequest, apierror.CodeForbiddenField,
+					"identity fields are not accepted in request bodies; tenant and identity are derived from authentication",
+					apierror.Detail{Field: field, Reason: "forbidden"})
+			}
+			return apierror.InvalidRequest("unknown field in request body",
+				apierror.Detail{Field: field, Reason: "unknown field"})
+		}
+		var typeErr *json.UnmarshalTypeError
+		if errors.As(err, &typeErr) {
+			return apierror.InvalidRequest("wrong type in request body",
+				apierror.Detail{Field: typeErr.Field, Reason: "expected " + typeErr.Type.String()})
+		}
+		return apierror.InvalidRequest("request body must be a single valid JSON object")
+	}
+	if dec.More() {
+		return apierror.InvalidRequest("request body must be a single valid JSON object")
+	}
+	return nil
+}
+
+func principal(r *http.Request) auth.Principal {
+	p, _ := auth.FromContext(r.Context())
+	return p
+}
