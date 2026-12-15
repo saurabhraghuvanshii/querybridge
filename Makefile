@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 SHELL := /usr/bin/env bash
 
-.PHONY: help check check-fast integration fmt test build run up down reset-db seed sdk-check
+.PHONY: help check check-fast integration fmt test build run migrate dev-keys up down reset-db seed sdk-check
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -26,11 +26,19 @@ test: ## Go unit tests with race detector
 build: ## Build gateway binary into bin/
 	go build -trimpath -o bin/querybridge ./cmd/querybridge
 
-run: ## Run gateway on the host against the local fixture DB (make up first)
-	QB_METADATA_DATABASE_URL="postgres://qb_meta:$${QB_DEV_META_PASSWORD:-qb_dev_only_meta}@127.0.0.1:$${QB_FIXTURE_DB_PORT:-55432}/querybridge_meta?sslmode=disable" \
+LOCAL_META_DSN = postgres://qb_meta:$${QB_DEV_META_PASSWORD:-qb_dev_only_meta}@127.0.0.1:$${QB_FIXTURE_DB_PORT:-55432}/querybridge_meta?sslmode=disable
+
+run: dev-keys migrate ## Run gateway on the host (fake engine) against the local fixture DB (make up first)
+	QB_METADATA_DATABASE_URL="$(LOCAL_META_DSN)" QB_API_KEYS_FILE=.local/api-keys.json QB_ENGINE=fake \
 	  go run ./cmd/querybridge
 
-up: ## Start local fixture DB and gateway containers
+migrate: ## Apply metadata migrations to the local fixture DB
+	QB_METADATA_DATABASE_URL="$(LOCAL_META_DSN)" go run ./cmd/querybridge migrate
+
+dev-keys: ## Create the local dev API key once (.local/dev-api-key)
+	scripts/dev-keys.sh
+
+up: dev-keys ## Start local fixture DB, run migrations, start gateway (fake engine)
 	docker compose up -d --build --wait
 
 down: ## Stop local containers (keeps data volume)

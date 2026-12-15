@@ -29,19 +29,41 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  gateway:
+  # One-shot: applies metadata migrations before the gateway starts.
+  migrate:
     build:
       context: .
       dockerfile: Dockerfile
     image: querybridge-gateway:dev
+    command: ["migrate"]
     depends_on:
       fixture-db:
         condition: service_healthy
+    environment:
+      QB_METADATA_DATABASE_URL: postgres://qb_meta:${QB_DEV_META_PASSWORD:-qb_dev_only_meta}@fixture-db:5432/querybridge_meta?sslmode=disable
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  gateway:
+    image: querybridge-gateway:dev
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     environment:
       QB_HTTP_ADDR: 0.0.0.0:8080
       QB_LOG_LEVEL: info
       # sslmode=disable is acceptable only on this private compose network.
       QB_METADATA_DATABASE_URL: postgres://qb_meta:${QB_DEV_META_PASSWORD:-qb_dev_only_meta}@fixture-db:5432/querybridge_meta?sslmode=disable
+      # Hashed API keys; generate with scripts/dev-keys.sh (make up does this).
+      QB_API_KEYS_FILE: /etc/querybridge/api-keys.json
+      # Local default is the FAKE engine (simulated responses). The binary's
+      # own default is "unavailable".
+      QB_ENGINE: ${QB_ENGINE:-fake}
+    volumes:
+      - ${QB_API_KEYS_FILE_HOST:-./.local/api-keys.json}:/etc/querybridge/api-keys.json:ro
     ports:
       - "127.0.0.1:${QB_GATEWAY_PORT:-8080}:8080"
     read_only: true

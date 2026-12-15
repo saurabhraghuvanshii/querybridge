@@ -3,9 +3,11 @@
 #
 # Creates an isolated compose project (fresh volume), builds the gateway
 # image, waits for the seeded fixture database and the gateway to be healthy,
-# then runs: seed assertions, seed idempotency + guard checks, Go integration
-# tests, HTTP health checks and the SDK smoke test. The environment is torn
-# down (including volumes) on exit unless QB_KEEP_ENV=1.
+# then runs: seed assertions, seed idempotency + guard checks, migration
+# checks, Go integration tests, HTTP health and /v1 checks, the SDK smoke test
+# and the example host integration against the fake gateway, persistence
+# across a gateway restart, and fail-closed readiness. The environment (and
+# its throwaway API key) is removed on exit unless QB_KEEP_ENV=1.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT_DIR"
@@ -22,17 +24,32 @@ META_PW="${QB_DEV_META_PASSWORD:-qb_dev_only_meta}"
 RO_PW="${QB_DEV_READONLY_PASSWORD:-qb_dev_only_readonly}"
 COMPOSE=(docker compose -p "$PROJECT" -f compose.yaml)
 
+# Throwaway API key for this run only (never the developer's .local key).
+IT_DIR="$ROOT_DIR/.local/it-$PROJECT"
+rm -rf "$IT_DIR"
+mkdir -p "$IT_DIR"
+export QB_API_KEYS_FILE_HOST="$IT_DIR/api-keys.json"
+export QB_ENGINE=fake
+
 cleanup() {
   local code=$?
   if [ "${QB_KEEP_ENV:-0}" = "1" ]; then
-    echo "QB_KEEP_ENV=1: leaving compose project '$PROJECT' running"
+    echo "QB_KEEP_ENV=1: leaving compose project '$PROJECT' running (key in $IT_DIR)"
   else
-    log "teardown (removing containers and volumes of '$PROJECT')"
+    log "teardown (removing containers and volumes of '$PROJECT', throwaway key)"
     "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+    rm -rf "$IT_DIR"
   fi
   exit "$code"
 }
 trap cleanup EXIT
+
+log "throwaway API key"
+API_KEY="$(go run ./cmd/querybridge keygen -keys-file "$QB_API_KEYS_FILE_HOST" -app it_host \
+  -tenant alpha_outfitters -tenant beta_books \
+  -scope datasources:read -scope datasources:write -scope query:generate -scope query:execute 2>/dev/null)"
+chmod 644 "$QB_API_KEYS_FILE_HOST"
+echo "key id: $(echo "$API_KEY" | cut -c5-20)"
 
 log "fresh environment: down -v, then up --build --wait"
 "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
@@ -58,6 +75,13 @@ if fixture_psql "$PROJECT" querybridge_meta < fixtures/postgres/sql/04_shop_seed
 fi
 echo "ok: guard rejected querybridge_meta"
 
+log "migrations applied by the one-shot migrate service"
+migrate_exit="$(docker inspect --format '{{.State.ExitCode}}' "$("${COMPOSE[@]}" ps -aq migrate)")"
+[ "$migrate_exit" = "0" ] || fail "migrate service exited with $migrate_exit"
+"${COMPOSE[@]}" logs --no-log-prefix migrate | tail -1
+fixture_psql "$PROJECT" querybridge_meta -At -c "SELECT version, name FROM qb_meta.schema_migrations ORDER BY version"
+"${COMPOSE[@]}" run --rm --no-deps migrate | tail -1 # second run must apply nothing
+
 log "go integration tests"
 QB_TEST_METADATA_DATABASE_URL="postgres://qb_meta:${META_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/querybridge_meta?sslmode=disable" \
 QB_TEST_READONLY_DATABASE_URL="postgres://qb_readonly:${RO_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/shop_fixture?sslmode=disable" \
@@ -74,9 +98,34 @@ status="$(docker inspect --format '{{.State.Health.Status}}' "$("${COMPOSE[@]}" 
 [ "$status" = "healthy" ] || fail "gateway container health is '$status'"
 echo "ok: gateway container HEALTHCHECK reports healthy"
 
+log "gateway container: /v1 identity checks"
+v1() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+code="$(v1 "$GATEWAY/v1/whoami")"
+[ "$code" = "401" ] || fail "/v1/whoami without key returned $code, want 401"
+code="$(v1 -H "Authorization: Bearer $API_KEY" -H "QB-Tenant: gamma_gadgets" -H "QB-Subject: it" "$GATEWAY/v1/whoami")"
+[ "$code" = "403" ] || fail "/v1/whoami with spoofed tenant returned $code, want 403"
+curl -fsS -H "Authorization: Bearer $API_KEY" -H "QB-Tenant: alpha_outfitters" -H "QB-Subject: it" "$GATEWAY/v1/whoami"; echo
+echo "ok: missing key -> 401, spoofed tenant -> 403, valid principal -> 200"
+
 log "sdk smoke test against gateway container"
 (cd sdk/typescript && npm ci --ignore-scripts --no-fund --no-audit >/dev/null && npm run build >/dev/null \
   && QB_GATEWAY_URL="$GATEWAY" node examples/smoke.mjs)
+
+log "example host integration (SDK) against the fake gateway"
+(cd sdk/typescript && QB_GATEWAY_URL="$GATEWAY" QB_API_KEY="$API_KEY" node examples/host-integration.mjs)
+
+log "registered datasources persist across a gateway restart"
+list() {
+  curl -fsS -H "Authorization: Bearer $API_KEY" -H "QB-Tenant: alpha_outfitters" -H "QB-Subject: it" \
+    "$GATEWAY/v1/datasources?limit=100" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).items.length))'
+}
+before_restart="$(list)"
+"${COMPOSE[@]}" restart gateway >/dev/null
+"${COMPOSE[@]}" up -d --wait gateway >/dev/null
+after_restart="$(list)"
+[ "$before_restart" -ge 1 ] && [ "$before_restart" = "$after_restart" ] \
+  || fail "datasource count changed across restart ($before_restart -> $after_restart)"
+echo "ok: $after_restart datasource(s) before and after restart"
 
 log "readiness fails closed when the metadata store goes away"
 "${COMPOSE[@]}" stop fixture-db >/dev/null
