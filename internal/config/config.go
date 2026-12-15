@@ -21,6 +21,14 @@ const (
 	EnvShutdownTimeout   = "QB_SHUTDOWN_TIMEOUT"
 	EnvReadinessTimeout  = "QB_READINESS_TIMEOUT"
 	EnvReadHeaderTimeout = "QB_READ_HEADER_TIMEOUT"
+	EnvAPIKeysFile       = "QB_API_KEYS_FILE"
+	EnvEngine            = "QB_ENGINE"
+)
+
+// Engine names (mirrors package query; duplicated to keep config dependency-free).
+const (
+	EngineUnavailable = "unavailable"
+	EngineFake        = "fake"
 )
 
 // Defaults. The HTTP listener binds to loopback unless explicitly overridden.
@@ -56,6 +64,8 @@ type Config struct {
 	ShutdownTimeout   time.Duration
 	ReadinessTimeout  time.Duration
 	ReadHeaderTimeout time.Duration
+	APIKeysFile       string // empty: no keys, every /v1 request is rejected
+	Engine            string
 }
 
 // Lookup abstracts os.LookupEnv so tests can inject environments.
@@ -76,6 +86,12 @@ func Load(lookup Lookup) (Config, error) {
 		HTTPAddr:    get(EnvHTTPAddr, DefaultHTTPAddr),
 		MetadataDSN: get(EnvMetadataDSN, ""),
 		LogLevel:    strings.ToLower(get(EnvLogLevel, DefaultLogLevel)),
+		APIKeysFile: get(EnvAPIKeysFile, ""),
+		Engine:      strings.ToLower(get(EnvEngine, EngineUnavailable)),
+	}
+
+	if cfg.Engine != EngineUnavailable && cfg.Engine != EngineFake {
+		errs = append(errs, &FieldError{EnvEngine, "must be unavailable or fake"})
 	}
 
 	if _, port, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {

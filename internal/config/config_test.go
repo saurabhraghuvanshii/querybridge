@@ -22,6 +22,7 @@ func TestLoadDefaults(t *testing.T) {
 		ShutdownTimeout:   DefaultShutdownTimeout,
 		ReadinessTimeout:  DefaultReadinessTimeout,
 		ReadHeaderTimeout: DefaultReadHeaderTimeout,
+		Engine:            EngineUnavailable,
 	}
 	if cfg != want {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -36,13 +37,16 @@ func TestLoadOverrides(t *testing.T) {
 		EnvShutdownTimeout:   "3s",
 		EnvReadinessTimeout:  "500ms",
 		EnvReadHeaderTimeout: "1s",
+		EnvAPIKeysFile:       "/etc/qb/keys.json",
+		EnvEngine:            "FAKE",
 	}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if cfg.HTTPAddr != "0.0.0.0:9090" || cfg.LogLevel != "debug" ||
 		cfg.ShutdownTimeout != 3*time.Second || cfg.ReadinessTimeout != 500*time.Millisecond ||
-		cfg.ReadHeaderTimeout != time.Second || cfg.MetadataDSN == "" {
+		cfg.ReadHeaderTimeout != time.Second || cfg.MetadataDSN == "" ||
+		cfg.APIKeysFile != "/etc/qb/keys.json" || cfg.Engine != EngineFake {
 		t.Fatalf("overrides not applied: %+v", cfg)
 	}
 }
@@ -65,6 +69,7 @@ func TestLoadInvalid(t *testing.T) {
 		{"zero timeout", map[string]string{EnvReadinessTimeout: "0s"}, EnvReadinessTimeout},
 		{"huge timeout", map[string]string{EnvReadHeaderTimeout: "1h"}, EnvReadHeaderTimeout},
 		{"unparseable timeout", map[string]string{EnvShutdownTimeout: "soon"}, EnvShutdownTimeout},
+		{"unknown engine", map[string]string{EnvEngine: "gpt"}, EnvEngine},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
