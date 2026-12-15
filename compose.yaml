@@ -1,0 +1,58 @@
+# Local development and integration-test environment. NOT a production
+# deployment: credentials below are dev-only defaults, every port binds to
+# loopback, and the database holds synthetic fixture data only.
+name: querybridge
+
+services:
+  fixture-db:
+    # pgvector 0.8.1 on PostgreSQL 18; tag and digest pinned for reproducibility.
+    image: pgvector/pgvector:0.8.1-pg18@sha256:508c5290cda481d4f5f846446a26e9c1b804766828a394a5861de1b348a18b4c
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${QB_DEV_POSTGRES_PASSWORD:-qb_dev_only_postgres}
+      POSTGRES_DB: postgres
+      QB_META_PASSWORD: ${QB_DEV_META_PASSWORD:-qb_dev_only_meta}
+      QB_READONLY_PASSWORD: ${QB_DEV_READONLY_PASSWORD:-qb_dev_only_readonly}
+    ports:
+      - "127.0.0.1:${QB_FIXTURE_DB_PORT:-55432}:5432"
+    volumes:
+      - ./fixtures/postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ./fixtures/postgres/sql:/qb-sql:ro
+      - fixture-db-data:/var/lib/postgresql
+    healthcheck:
+      # TCP probe: during first-boot init the server listens on the Unix
+      # socket only, so this succeeds only after the seed has completed.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d shop_fixture"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    security_opt:
+      - no-new-privileges:true
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: querybridge-gateway:dev
+    depends_on:
+      fixture-db:
+        condition: service_healthy
+    environment:
+      QB_HTTP_ADDR: 0.0.0.0:8080
+      QB_LOG_LEVEL: info
+      # sslmode=disable is acceptable only on this private compose network.
+      QB_METADATA_DATABASE_URL: postgres://qb_meta:${QB_DEV_META_PASSWORD:-qb_dev_only_meta}@fixture-db:5432/querybridge_meta?sslmode=disable
+    ports:
+      - "127.0.0.1:${QB_GATEWAY_PORT:-8080}:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/querybridge", "-healthcheck"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+volumes:
+  fixture-db-data:
