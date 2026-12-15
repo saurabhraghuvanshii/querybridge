@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,8 @@ const (
 	EnvReadHeaderTimeout = "QB_READ_HEADER_TIMEOUT"
 	EnvAPIKeysFile       = "QB_API_KEYS_FILE"
 	EnvEngine            = "QB_ENGINE"
+	EnvCredentialsDir    = "QB_CREDENTIALS_DIR"
+	EnvIntrospectTimeout = "QB_INTROSPECTION_TIMEOUT"
 )
 
 // Engine names (mirrors package query; duplicated to keep config dependency-free).
@@ -33,12 +36,13 @@ const (
 
 // Defaults. The HTTP listener binds to loopback unless explicitly overridden.
 const (
-	DefaultHTTPAddr          = "127.0.0.1:8080"
-	DefaultLogLevel          = "info"
-	DefaultShutdownTimeout   = 10 * time.Second
-	DefaultReadinessTimeout  = 2 * time.Second
-	DefaultReadHeaderTimeout = 5 * time.Second
-	maxTimeout               = 5 * time.Minute
+	DefaultHTTPAddr             = "127.0.0.1:8080"
+	DefaultLogLevel             = "info"
+	DefaultShutdownTimeout      = 10 * time.Second
+	DefaultReadinessTimeout     = 2 * time.Second
+	DefaultReadHeaderTimeout    = 5 * time.Second
+	DefaultIntrospectionTimeout = 30 * time.Second
+	maxTimeout                  = 5 * time.Minute
 )
 
 // ErrInvalid is the sentinel wrapped by every configuration validation error.
@@ -66,6 +70,10 @@ type Config struct {
 	ReadHeaderTimeout time.Duration
 	APIKeysFile       string // empty: no keys, every /v1 request is rejected
 	Engine            string
+	// CredentialsDir holds file: introspection credentials (optional,
+	// absolute path). env: references work without it.
+	CredentialsDir       string
+	IntrospectionTimeout time.Duration
 }
 
 // Lookup abstracts os.LookupEnv so tests can inject environments.
@@ -83,11 +91,16 @@ func Load(lookup Lookup) (Config, error) {
 
 	var errs []error
 	cfg := Config{
-		HTTPAddr:    get(EnvHTTPAddr, DefaultHTTPAddr),
-		MetadataDSN: get(EnvMetadataDSN, ""),
-		LogLevel:    strings.ToLower(get(EnvLogLevel, DefaultLogLevel)),
-		APIKeysFile: get(EnvAPIKeysFile, ""),
-		Engine:      strings.ToLower(get(EnvEngine, EngineUnavailable)),
+		HTTPAddr:       get(EnvHTTPAddr, DefaultHTTPAddr),
+		MetadataDSN:    get(EnvMetadataDSN, ""),
+		LogLevel:       strings.ToLower(get(EnvLogLevel, DefaultLogLevel)),
+		APIKeysFile:    get(EnvAPIKeysFile, ""),
+		Engine:         strings.ToLower(get(EnvEngine, EngineUnavailable)),
+		CredentialsDir: get(EnvCredentialsDir, ""),
+	}
+
+	if cfg.CredentialsDir != "" && !filepath.IsAbs(cfg.CredentialsDir) {
+		errs = append(errs, &FieldError{EnvCredentialsDir, "must be an absolute path"})
 	}
 
 	if cfg.Engine != EngineUnavailable && cfg.Engine != EngineFake {
@@ -120,6 +133,7 @@ func Load(lookup Lookup) (Config, error) {
 		{EnvShutdownTimeout, DefaultShutdownTimeout, &cfg.ShutdownTimeout},
 		{EnvReadinessTimeout, DefaultReadinessTimeout, &cfg.ReadinessTimeout},
 		{EnvReadHeaderTimeout, DefaultReadHeaderTimeout, &cfg.ReadHeaderTimeout},
+		{EnvIntrospectTimeout, DefaultIntrospectionTimeout, &cfg.IntrospectionTimeout},
 	}
 	for _, d := range durations {
 		raw := get(d.key, "")

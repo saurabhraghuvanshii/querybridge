@@ -23,6 +23,8 @@ func TestLoadDefaults(t *testing.T) {
 		ReadinessTimeout:  DefaultReadinessTimeout,
 		ReadHeaderTimeout: DefaultReadHeaderTimeout,
 		Engine:            EngineUnavailable,
+
+		IntrospectionTimeout: DefaultIntrospectionTimeout,
 	}
 	if cfg != want {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -39,6 +41,8 @@ func TestLoadOverrides(t *testing.T) {
 		EnvReadHeaderTimeout: "1s",
 		EnvAPIKeysFile:       "/etc/qb/keys.json",
 		EnvEngine:            "FAKE",
+		EnvCredentialsDir:    "/run/secrets/qb",
+		EnvIntrospectTimeout: "45s",
 	}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -46,7 +50,8 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.HTTPAddr != "0.0.0.0:9090" || cfg.LogLevel != "debug" ||
 		cfg.ShutdownTimeout != 3*time.Second || cfg.ReadinessTimeout != 500*time.Millisecond ||
 		cfg.ReadHeaderTimeout != time.Second || cfg.MetadataDSN == "" ||
-		cfg.APIKeysFile != "/etc/qb/keys.json" || cfg.Engine != EngineFake {
+		cfg.APIKeysFile != "/etc/qb/keys.json" || cfg.Engine != EngineFake ||
+		cfg.CredentialsDir != "/run/secrets/qb" || cfg.IntrospectionTimeout != 45*time.Second {
 		t.Fatalf("overrides not applied: %+v", cfg)
 	}
 }
@@ -70,6 +75,8 @@ func TestLoadInvalid(t *testing.T) {
 		{"huge timeout", map[string]string{EnvReadHeaderTimeout: "1h"}, EnvReadHeaderTimeout},
 		{"unparseable timeout", map[string]string{EnvShutdownTimeout: "soon"}, EnvShutdownTimeout},
 		{"unknown engine", map[string]string{EnvEngine: "gpt"}, EnvEngine},
+		{"relative credentials dir", map[string]string{EnvCredentialsDir: "creds"}, EnvCredentialsDir},
+		{"huge introspection timeout", map[string]string{EnvIntrospectTimeout: "10m"}, EnvIntrospectTimeout},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
