@@ -24,12 +24,15 @@ Legitimate end user; integrating application (trusted for identity assertions ov
 
 | # | Threat | Boundary | Mitigation | Phase | State |
 |---|---|---|---|---|---|
-| S1 | Spoofed tenant/principal in request body | 1 | Identity derived server-side from authenticated context; body tenant fields ignored/rejected | 02, 10 | planned |
+| S1 | Spoofed tenant/principal in request body | 1 | Identity derived server-side: API key (hash-only storage) + `QB-Tenant` checked against the key's tenant allowlist (403 `tenant_not_allowed`); repeated identity headers rejected; identity fields in bodies rejected (`forbidden_field`); strict JSON (unknown fields rejected). Contract test covers every endpoint | 02, 10 | **implemented** (authN/tenant); policy in 10 |
+| S3 | Stolen/guessed API key | 1 | 256-bit secrets; SHA-256 hash only at rest; constant-time compare incl. dummy compare for unknown ids; uniform 401 for every key failure; expiry/disable flags; secrets never logged (tested) | 02 | **implemented** (no hot reload/revocation API yet) |
+| S4 | Key used outside its authority | 1 | Per-key scopes enforced per route (403 `insufficient_scope`); empty/absent key file ⇒ everything 401 | 02 | **implemented** |
 | S2 | Gateway reachable from untrusted networks | 1 | Default listen `127.0.0.1:8080`; compose binds host ports to loopback | 01 | **implemented** |
 | T1 | SQL injection via values | 4 | Values only as bind parameters; compiler never interpolates | 05 | planned (pgx parameter use demonstrated in integration test) |
 | T2 | Injection via identifiers from model/metadata | 2, 4 | Identifiers only from trusted registry allowlist, always quoted | 03, 05 | planned |
 | T3 | Prompt injection in user text or schema comments | 2 | Model output parsed into typed IR; validated, policy-checked; no raw SQL in IR | 04, 06, 10 | planned |
-| T4 | Client returns modified SQL for execution | 1, 4 | Never execute client SQL; execution bound to IR, principal, schema/policy version, expiry | 11 | planned |
+| T4 | Client returns modified SQL for execution | 1, 4 | Never execute client SQL; execution bound to IR, principal, schema/policy version, expiry. Phase 02: `/v1/queries/execute` always 403 `execution_disabled`; the API accepts IR only, never SQL | 02 (disabled), 11 | **partial** |
+| T6 | Metadata schema drift / tampered migrations | 3 | Embedded checksummed migrations under advisory lock; readiness 503 on pending, drifted or unknown versions; DB CHECK constraints backstop validation | 02 | **implemented** |
 | T5 | Tampering with fixture/seed in wrong database | dev | Schema/seed scripts guarded to `shop_fixture` | 01 | **implemented** |
 | R1 | Unattributable queries | 6 | Request IDs on every response and log line; audit events | 01 (IDs), 11 (audit) | **partial** |
 | I1 | Cross-tenant data read | 4 | Tenant-scoped policy, RLS, pool tenant reset; fixture composite FKs reject cross-tenant references | 01 (structural), 10, 11 | **partial** |
@@ -41,15 +44,24 @@ Legitimate end user; integrating application (trusted for identity assertions ov
 | D1 | Slowloris / oversized headers | 1 | ReadHeaderTimeout, Read/Write/Idle timeouts, 32 KiB header cap | 01 | **implemented** |
 | D2 | Unbounded scans / runaway queries | 4 | Execution role `statement_timeout=5s`, idle-in-tx timeout, connection limit; complexity and row limits | 01 (role), 10, 11 | **partial** |
 | D3 | Readiness probe hangs | 3 | Per-probe deadline; concurrent checks; panic containment | 01 | **implemented** |
+| D5 | Oversized/abusive API input | 1 | 64 KiB body cap (413), content-type check (415), question ≤2000 chars, `max_rows` ≤1000, list limit ≤100, ≤32 roles | 02 | **implemented** (no rate limiting yet) |
 | D4 | LLM cost exhaustion | 2 | Token/step/time budgets, retry budgets | 06, 13, 16 | planned |
 | E1 | Generated write/DDL statements | 4 | `qb_readonly`: SELECT-only grants and read-only default transactions (tested: writes fail with 25006/42501); IR has no write operations | 01 (role), 04 | **partial** |
 | E2 | Execution role reaches control plane | 3, 4 | `qb_readonly` has no CONNECT on `querybridge_meta`; `PUBLIC` CONNECT revoked | 01 | **implemented** |
 | E3 | Container escape / privilege | — | Distroless static image, non-root user, read-only rootfs, `cap_drop: ALL`, `no-new-privileges` | 01 | **implemented** (compose) |
+| E6 | Fake engine enabled in production | 2 | Default engine is `unavailable` (503); `fake` must be set explicitly, logs a warning, and marks every response `simulated: true` | 02 | **implemented** |
 | E4 | Agent mode tool abuse | 2 | Typed tool registry, no shell/SQL/network tools, same policy engine | 13 | planned |
 | E5 | Malicious third-party adapter | 5 | Adapters are trusted developer code; isolate before hosting third-party adapters | 09 | planned |
 
+## Known gaps after phase 02
+- API keys are loaded at startup; rotation/revocation requires a restart (no hot reload, no admin API).
+- No rate limiting or per-key quotas.
+- `QB-Subject`/`QB-Roles` are asserted by the host application and trusted as-is; QueryBridge only bounds tenant authority per key. Role-based policy arrives in phase 10.
+- Migrations and runtime both use the owner role `qb_meta` (see below).
+- TLS termination is out of scope for the gateway; deploy behind a TLS proxy before exposing beyond loopback.
+
 ## Known gaps after phase 01
-- No authentication on any endpoint yet; only unauthenticated health endpoints exist, which expose service name and version. Acceptable while bound to loopback; revisit in phase 02.
+- ~~No authentication on any endpoint yet~~ — resolved in phase 02 for `/v1`; health endpoints remain unauthenticated by design.
 - No RLS on fixture tables yet; tenant isolation is only structural (FKs).
 - Dev passwords are static defaults in `compose.yaml` (`qb_dev_only_*`) and `sslmode=disable` is used on the private compose network — local use only.
 - The metadata pool connects as the schema owner `qb_meta`; a separate least-privilege runtime role for metadata reads/writes is deferred to the migration work in phase 03.

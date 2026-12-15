@@ -1,12 +1,14 @@
 # QueryBridge
 
-Embeddable developer infrastructure for turning natural language into validated, typed query plans over your own data sources. **Status: phase 01 foundation only** — a Go gateway with health/readiness endpoints, an ESM TypeScript SDK for those endpoints, and a synthetic multi-tenant PostgreSQL + pgvector fixture environment. No natural-language querying exists yet.
+Embeddable developer infrastructure for turning natural language into validated, typed query plans over your own data sources. **Status: phase 02 contracts** — a Go gateway with an authenticated, tenant-isolated, versioned `/v1` API (datasource registration, generate/validate contracts, execution disabled), an ESM TypeScript SDK, and a synthetic multi-tenant PostgreSQL + pgvector fixture environment. Query generation is served only by a deterministic **fake** engine; no real natural-language querying exists yet. API guide: [docs/api/README.md](docs/api/README.md).
 
 ## Quick start
 ```bash
 make check        # static analysis, unit tests, builds, vuln scans
 make integration  # disposable Docker environment + integration tests
-make up           # local DB (127.0.0.1:55432) + gateway (127.0.0.1:8080)
+make up           # dev API key + local DB (127.0.0.1:55432) + migrations + gateway (127.0.0.1:8080)
+QB_GATEWAY_URL=http://127.0.0.1:8080 QB_API_KEY=$(cat .local/dev-api-key) \
+  node sdk/typescript/examples/host-integration.mjs   # after building the SDK (cd sdk/typescript && npm ci && npm run build)
 curl -s http://127.0.0.1:8080/readyz
 ```
 

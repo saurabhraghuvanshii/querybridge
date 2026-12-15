@@ -1,0 +1,73 @@
+# Integrating with the QueryBridge API (v1, draft)
+
+The contract is [`api/openapi.yaml`](../../api/openapi.yaml). This page is the practical guide. Decisions: [ADR 0007](../adr/0007-api-key-and-principal-headers.md) (authentication), [ADR 0008](../adr/0008-versioned-api-contract-and-typed-errors.md) (versioning and errors), [ADR 0009](../adr/0009-deployment-modes-and-engines.md) (modes and engines).
+
+> **Current capability:** the contract, authentication, tenant isolation and datasource registration are real. Query generation is served by either the `unavailable` engine (production default, 503) or the deterministic **fake** engine (`QB_ENGINE=fake`, responses marked `simulated: true`). The real natural-language pipeline arrives in later phases.
+
+## 1. Get an API key
+```bash
+go run ./cmd/querybridge keygen -keys-file /etc/querybridge/api-keys.json \
+  -app my_admin_console -tenant alpha_outfitters -tenant beta_books \
+  -scope datasources:read -scope datasources:write -scope query:generate
+# prints qbk_<id>.<secret> once — store it in your server's secret manager
+```
+The key file contains only hashes. Point the gateway at it with `QB_API_KEYS_FILE`. Locally, `make up` creates `.local/dev-api-key` for you.
+
+## 2. Call from your server, never from a browser
+Every `/v1` request carries:
+
+| Header | Required | Meaning |
+|---|---|---|
+| `Authorization: Bearer qbk_…` | yes | Your application's key |
+| `QB-Tenant` | yes | Tenant of the end user. Must be one of the key's tenants, otherwise 403 `tenant_not_allowed` |
+| `QB-Subject` | yes | Your opaque end-user id |
+| `QB-Roles` | no | Comma-separated roles, for the policy engine (phase 10) |
+| `QB-API-Version: 1` | no | Pins the API version |
+
+Never put identity in request bodies. `tenant_id` and similar fields are rejected with `forbidden_field`.
+
+```ts
+import { QueryBridgeClient, isApiError } from "@querybridge/sdk";
+
+const gateway = new QueryBridgeClient({ baseUrl: process.env.QB_URL!, apiKey: process.env.QB_API_KEY! });
+
+// per request, after YOUR app authenticated the user:
+const qb = gateway.forPrincipal({ tenant: user.tenantId, subject: user.id, roles: user.roles });
+const ds = await qb.createDatasource({ name: "shop", kind: "postgresql" });     // once
+const plan = await qb.generate({ datasource_id: ds.id, question: "orders over 100 last week" });
+if (plan.status === "clarification_needed") { /* show plan.clarification.options */ }
+// user edits filters -> always revalidate before use
+const checked = await qb.validate({ datasource_id: ds.id, ir: editedIr });
+```
+A complete runnable walkthrough, including the rejection cases, is in [`sdk/typescript/examples/host-integration.mjs`](../../sdk/typescript/examples/host-integration.mjs).
+
+## 3. Endpoints
+| Method and path | Scope | Notes |
+|---|---|---|
+| `GET /v1/whoami` | any | Server-derived principal, engine, `execution_enabled` |
+| `POST /v1/datasources` | `datasources:write` | `generation_only` (default, no credentials) or `execution` (needs `credential_ref`, currently 403 `execution_disabled`) |
+| `GET /v1/datasources?limit=&cursor=` | `datasources:read` | Tenant-scoped, ordered by id; page with `next_cursor` |
+| `GET /v1/datasources/{id}` | `datasources:read` | Another tenant's id returns 404 |
+| `POST /v1/queries/generate` | `query:generate` | `{datasource_id, question, options.max_rows}` returns IR plus a parameterized query, or a clarification |
+| `POST /v1/queries/validate` | `query:generate` | Revalidates (edited) IR and returns issues or the compiled query |
+| `POST /v1/queries/execute` | `query:execute` | Disabled: 403 `execution_disabled` (generation-only mode) |
+
+Returned SQL contains only positional placeholders. Values, including the tenant, are in `parameters`. Bind them with your driver; never interpolate them.
+
+## 4. Errors
+`{"error":{"code","message","request_id","details":[{"field","reason"}]}}`. Branch on `code`:
+
+| Status | Codes |
+|---|---|
+| 400 | `invalid_request`, `forbidden_field`, `invalid_principal`, `unsupported_api_version` |
+| 401 | `unauthenticated` (all key problems look the same) |
+| 403 | `tenant_not_allowed`, `insufficient_scope`, `execution_disabled` |
+| 404 / 405 / 409 | `not_found`, `method_not_allowed`, `conflict` |
+| 413 / 415 | `payload_too_large` (64 KiB), `unsupported_media_type` |
+| 503 | `engine_unavailable`, `service_unavailable` |
+| 500 | `internal_error` |
+
+Quote `request_id` (also in the `X-Request-Id` header) when reporting problems.
+
+## 5. Compatibility
+v1 changes are additive. While the spec is `-draft`, breaking changes are possible and are listed in [CHANGELOG.md](CHANGELOG.md). The `ir` body is provisional (`qb.ir/v0-draft`) until phase 04.

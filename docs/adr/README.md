@@ -11,3 +11,7 @@ Phase 01 records are **proposed** until the owner approves the phase.
 | [0004](0004-generation-only-default-fail-closed.md) | Generation-only default and fail-closed posture | proposed |
 | [0005](0005-tool-pinning-and-local-ci.md) | Pinned toolchain and local CI scripts | proposed |
 | [0006](0006-deterministic-synthetic-multitenant-fixtures.md) | Deterministic synthetic multi-tenant fixtures | proposed |
+| [0007](0007-api-key-and-principal-headers.md) | API keys plus server-asserted principal headers | proposed |
+| [0008](0008-versioned-api-contract-and-typed-errors.md) | Versioned API contract and typed errors | proposed |
+| [0009](0009-deployment-modes-and-engines.md) | Deployment modes and query engines | proposed |
+| [0010](0010-embedded-metadata-migrations.md) | Embedded, checksummed metadata migrations | proposed |
