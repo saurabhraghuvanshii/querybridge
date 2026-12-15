@@ -14,10 +14,19 @@ import type {
   Datasource,
   DatasourceCreate,
   DatasourceList,
+  DatasourceUpdate,
+  EffectiveSchema,
   ExecuteRequest,
   GenerateRequest,
   GenerateResponse,
+  OverridesResponse,
   Principal,
+  SchemaDiff,
+  SchemaOverrides,
+  SchemaSnapshot,
+  SnapshotList,
+  SnapshotRecord,
+  SnapshotWriteResponse,
   ValidateRequest,
   ValidateResponse,
   WhoAmI,
@@ -67,7 +76,14 @@ export const API_VERSION = "1";
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 const MAX_TIMEOUT_MS = 300_000;
-const MAX_BODY_CHARS = 1024 * 1024;
+// Schema snapshots can be several MiB; bound responses at 8 MiB.
+type HttpMethod = "GET" | "POST" | "PATCH" | "PUT";
+
+function dsPath(id: string): string {
+  return `/v1/datasources/${encodeURIComponent(id)}`;
+}
+
+const MAX_BODY_CHARS = 8 * 1024 * 1024;
 
 const TOKEN_PATTERN = /^qbk_[0-9a-f]{16}\.[A-Za-z0-9_-]{43}$/;
 const TENANT_PATTERN = /^[a-z][a-z0-9_]{2,31}$/;
@@ -238,22 +254,151 @@ export class QueryBridgeClient {
     return this.#api("POST", "/v1/queries/execute", req, 200, options);
   }
 
+  /** Updates a datasource's description and/or introspection credential reference. */
+  async updateDatasource(
+    id: string,
+    patch: DatasourceUpdate,
+    options: RequestOptions = {},
+  ): Promise<Datasource> {
+    const body = await this.#api("PATCH", dsPath(id), patch, 200, options);
+    return expectShape<Datasource>(body, ["id", "tenant_id", "name", "mode"], "datasource");
+  }
+
+  /**
+   * Asks the gateway to introspect the datasource (requires an
+   * introspection_credential_ref). Resolves with `created: false` when the
+   * schema is unchanged.
+   */
+  async discoverSchema(
+    id: string,
+    req: { schemas: string[] },
+    options: RequestOptions = {},
+  ): Promise<SnapshotWriteResponse> {
+    const body = await this.#api("POST", `${dsPath(id)}/schema/discover`, req, [200, 201], options);
+    return expectShape<SnapshotWriteResponse>(body, ["created", "snapshot"], "snapshot write");
+  }
+
+  /** Uploads a snapshot produced by `querybridge introspect` or written by hand. */
+  async uploadSchemaSnapshot(
+    id: string,
+    snapshot: SchemaSnapshot,
+    options: RequestOptions = {},
+  ): Promise<SnapshotWriteResponse> {
+    const body = await this.#api(
+      "POST",
+      `${dsPath(id)}/schema/snapshots`,
+      snapshot,
+      [200, 201],
+      options,
+    );
+    return expectShape<SnapshotWriteResponse>(body, ["created", "snapshot"], "snapshot write");
+  }
+
+  /** Lists snapshot versions, newest first. */
+  async listSchemaSnapshots(
+    id: string,
+    page: { limit?: number; cursor?: string } = {},
+    options: RequestOptions = {},
+  ): Promise<SnapshotList> {
+    const qs = new URLSearchParams();
+    if (page.limit !== undefined) qs.set("limit", String(page.limit));
+    if (page.cursor !== undefined) qs.set("cursor", page.cursor);
+    const suffix = qs.size > 0 ? `?${qs.toString()}` : "";
+    const body = await this.#api(
+      "GET",
+      `${dsPath(id)}/schema/snapshots${suffix}`,
+      undefined,
+      200,
+      options,
+    );
+    if (!isRecord(body) || !Array.isArray(body.items)) {
+      throw new InvalidResponseError("unexpected snapshot list shape");
+    }
+    return body as unknown as SnapshotList;
+  }
+
+  /** Gets one snapshot version with its document. */
+  async getSchemaSnapshot(
+    id: string,
+    version: number,
+    options: RequestOptions = {},
+  ): Promise<SnapshotRecord> {
+    if (!Number.isSafeInteger(version) || version < 1) {
+      throw new ConfigError("version must be a positive integer");
+    }
+    const body = await this.#api(
+      "GET",
+      `${dsPath(id)}/schema/snapshots/${version}`,
+      undefined,
+      200,
+      options,
+    );
+    return expectShape<SnapshotRecord>(body, ["version", "document"], "snapshot");
+  }
+
+  /** Structural diff between versions; `to` defaults to the latest. */
+  async diffSchema(
+    id: string,
+    range: { from: number; to?: number },
+    options: RequestOptions = {},
+  ): Promise<SchemaDiff> {
+    const qs = new URLSearchParams({ from: String(range.from) });
+    if (range.to !== undefined) qs.set("to", String(range.to));
+    const body = await this.#api(
+      "GET",
+      `${dsPath(id)}/schema/diff?${qs.toString()}`,
+      undefined,
+      200,
+      options,
+    );
+    return expectShape<SchemaDiff>(body, ["from", "to", "changed_resources"], "schema diff");
+  }
+
+  /** Gets the effective schema: latest snapshot with overrides applied. */
+  async getSchema(id: string, options: RequestOptions = {}): Promise<EffectiveSchema> {
+    const body = await this.#api("GET", `${dsPath(id)}/schema`, undefined, 200, options);
+    return expectShape<EffectiveSchema>(
+      body,
+      ["snapshot_version", "resources", "issues"],
+      "effective schema",
+    );
+  }
+
+  /** Gets developer overrides (revision 0 when none exist). */
+  async getSchemaOverrides(id: string, options: RequestOptions = {}): Promise<OverridesResponse> {
+    const body = await this.#api("GET", `${dsPath(id)}/schema/overrides`, undefined, 200, options);
+    return expectShape<OverridesResponse>(body, ["revision", "overrides", "issues"], "overrides");
+  }
+
+  /**
+   * Replaces overrides. `revision` must be the current revision; a concurrent
+   * change rejects with ApiError `conflict`.
+   */
+  async putSchemaOverrides(
+    id: string,
+    req: { revision: number; overrides: SchemaOverrides },
+    options: RequestOptions = {},
+  ): Promise<OverridesResponse> {
+    const body = await this.#api("PUT", `${dsPath(id)}/schema/overrides`, req, 200, options);
+    return expectShape<OverridesResponse>(body, ["revision", "overrides", "issues"], "overrides");
+  }
+
   async #api(
-    method: "GET" | "POST",
+    method: HttpMethod,
     path: string,
     payload: unknown,
-    expected: number,
+    expected: number | number[],
     options: RequestOptions,
   ): Promise<unknown> {
     const { status, body, requestId } = await this.#send(method, path, payload, true, options);
-    if (status !== expected) {
+    if (!(Array.isArray(expected) ? expected.includes(status) : status === expected)) {
       throw errorFrom(status, body, requestId);
     }
     return body;
   }
 
   async #send(
-    method: "GET" | "POST",
+    method: HttpMethod,
     path: string,
     payload: unknown,
     authenticated: boolean,

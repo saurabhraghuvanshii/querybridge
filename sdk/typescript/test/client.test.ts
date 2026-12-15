@@ -103,7 +103,7 @@ describe("health()", () => {
     [
       "oversized body",
       200,
-      JSON.stringify({ status: "ok", service: "s", version: "v", pad: "x".repeat(1_100_000) }),
+      JSON.stringify({ status: "ok", service: "s", version: "v", pad: "x".repeat(8_500_000) }),
     ],
   ];
   for (const [name, status, body, headers] of invalid) {

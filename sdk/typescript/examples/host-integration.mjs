@@ -8,8 +8,8 @@
 //     node examples/host-integration.mjs
 //
 // The key must allow tenant alpha_outfitters with scopes datasources:read,
-// datasources:write and query:generate (query:execute optional), and must NOT
-// allow gamma_gadgets.
+// datasources:write and query:generate (query:execute, schema:read and
+// schema:write optional), and must NOT allow gamma_gadgets.
 import { isApiError, QueryBridgeClient } from "../dist/src/index.js";
 
 const baseUrl = process.env.QB_GATEWAY_URL ?? "http://127.0.0.1:8080";
@@ -78,6 +78,32 @@ if (me.scopes.includes("query:execute")) {
 } else {
   await expectApiError("execute requires the query:execute scope",
     alice.execute({ datasource_id: ds.id, ir: edited }), "insufficient_scope");
+}
+
+// Schema registry (phase 03): upload a snapshot (as `querybridge introspect`
+// would produce), curate it with overrides, and read the effective schema.
+if (me.scopes.includes("schema:write") && me.scopes.includes("schema:read")) {
+  const col = (name, type, category, nullable = false) => ({ name, position: 0, type, category, array: false,
+    nullable, has_default: false, generated: false, description: "" });
+  const snapshot = {
+    format: "qb.schema/v1", enums: [], relationships: [], warnings: [],
+    resources: [{ schema: "shop", name: "customers", kind: "table", description: "People who buy.",
+      columns: [col("id", "bigint", "integer"), col("email", "text", "text"), col("country", "character(2)", "text", true)],
+      primary_key: { name: "customers_pkey", columns: ["id"] }, unique_keys: [], checks: [], indexes: [] }],
+  };
+  const first = await alice.uploadSchemaSnapshot(ds.id, snapshot);
+  check("schema snapshot stored as version 1", first.created && first.snapshot.version === 1, first.snapshot.content_sha256);
+  const again = await alice.uploadSchemaSnapshot(ds.id, snapshot);
+  check("unchanged snapshot creates no new version", !again.created && again.snapshot.version === 1);
+  const ov = await alice.putSchemaOverrides(ds.id, { revision: 0, overrides: { resources: { "shop.customers": {
+    synonyms: ["shoppers"], columns: { email: { hidden: true } } } } } });
+  check("overrides stored", ov.revision === 1 && ov.issues.length === 0);
+  const eff = await alice.getSchema(ds.id);
+  const cols = eff.resources[0]?.columns.map((c) => c.name) ?? [];
+  check("effective schema applies overrides (email hidden, synonym added)",
+    !cols.includes("email") && eff.resources[0]?.synonyms.includes("shoppers"), cols.join(","));
+} else {
+  console.log("SKIP  schema registry steps (key lacks schema:read/schema:write)");
 }
 
 const mallory = gateway.forPrincipal({ tenant: "gamma_gadgets", subject: "mallory" });
