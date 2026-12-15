@@ -1,10 +1,16 @@
 # QueryBridge
 
-Planning-only starter for a schema-aware natural-language query gateway. No application code or live service is included yet.
+Embeddable developer infrastructure for turning natural language into validated, typed query plans over your own data sources. **Status: phase 01 foundation only** — a Go gateway with health/readiness endpoints, an ESM TypeScript SDK for those endpoints, and a synthetic multi-tenant PostgreSQL + pgvector fixture environment. No natural-language querying exists yet.
 
-1. Extract this archive and open the directory in your coding agent.
-2. Read `AGENTS.md` and `.plan/README.md`.
-3. Ask the agent: "Read AGENTS.md and the local .plan. Begin phase 01 only, verify all work, write the phase report, and stop for my review. Do not stage, commit or push."
-4. Review each phase report and diff before approving the next phase.
+## Quick start
+```bash
+make check        # static analysis, unit tests, builds, vuln scans
+make integration  # disposable Docker environment + integration tests
+make up           # local DB (127.0.0.1:55432) + gateway (127.0.0.1:8080)
+curl -s http://127.0.0.1:8080/readyz
+```
 
-`.plan/` is intentionally ignored by Git; keep a separate local backup. `AGENTS.md` is the canonical agent contract; `agent.md` is an identical compatibility copy. Keep both synchronized if editing them. No Git repository has been initialized.
+See [docs/development.md](docs/development.md) for prerequisites and commands, [docs/product/charter.md](docs/product/charter.md) for scope and non-goals, [docs/adr/](docs/adr/README.md) for decisions and [docs/security/threat-model.md](docs/security/threat-model.md) for the threat model.
+
+## Working on this repository
+`AGENTS.md` is the canonical coding-agent contract; `agent.md` is an identical compatibility copy — keep both synchronized. The phase plan lives in the local, Git-ignored `.plan/` directory; keep a separate backup of it. The owner performs all Git operations.
