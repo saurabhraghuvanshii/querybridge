@@ -19,12 +19,12 @@ type PGStore struct {
 // NewPGStore returns a Postgres-backed Store.
 func NewPGStore(pool *pgxpool.Pool) *PGStore { return &PGStore{pool: pool} }
 
-const columns = `id, tenant_id, name, kind, mode, credential_ref, description,
+const columns = `id, tenant_id, name, kind, mode, credential_ref, introspection_credential_ref, description,
   created_by_app, created_by_subject, created_at, updated_at`
 
 func scan(row pgx.Row) (Datasource, error) {
 	var d Datasource
-	err := row.Scan(&d.ID, &d.TenantID, &d.Name, &d.Kind, &d.Mode, &d.CredentialRef, &d.Description,
+	err := row.Scan(&d.ID, &d.TenantID, &d.Name, &d.Kind, &d.Mode, &d.CredentialRef, &d.IntrospectionCredentialRef, &d.Description,
 		&d.CreatedByApp, &d.CreatedBySubject, &d.CreatedAt, &d.UpdatedAt)
 	return d, err
 }
@@ -32,11 +32,12 @@ func scan(row pgx.Row) (Datasource, error) {
 // Create inserts ds. created_at/updated_at are assigned by the database.
 func (s *PGStore) Create(ctx context.Context, ds Datasource) (Datasource, error) {
 	row := s.pool.QueryRow(ctx, `INSERT INTO qb_meta.datasources
-	  (id, tenant_id, name, kind, mode, credential_ref, description, created_by_app, created_by_subject)
-	  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	  (id, tenant_id, name, kind, mode, credential_ref, introspection_credential_ref, description,
+	   created_by_app, created_by_subject)
+	  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 	  RETURNING `+columns,
-		ds.ID, ds.TenantID, ds.Name, ds.Kind, ds.Mode, ds.CredentialRef, ds.Description,
-		ds.CreatedByApp, ds.CreatedBySubject)
+		ds.ID, ds.TenantID, ds.Name, ds.Kind, ds.Mode, ds.CredentialRef, ds.IntrospectionCredentialRef,
+		ds.Description, ds.CreatedByApp, ds.CreatedBySubject)
 	out, err := scan(row)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -76,6 +77,24 @@ func (s *PGStore) List(ctx context.Context, tenantID string, opts ListOptions) (
 		return nil, "", fmt.Errorf("datasource: list: %w", err)
 	}
 	return page(items, opts.Limit)
+}
+
+// Update applies u to one datasource of tenantID.
+func (s *PGStore) Update(ctx context.Context, tenantID, id string, u Update) (Datasource, error) {
+	row := s.pool.QueryRow(ctx, `UPDATE qb_meta.datasources SET
+	    description = coalesce($3, description),
+	    introspection_credential_ref = CASE WHEN $4 THEN $5 ELSE introspection_credential_ref END,
+	    updated_at = now()
+	  WHERE tenant_id = $1 AND id = $2
+	  RETURNING `+columns, tenantID, id, u.Description, u.SetIntrospectionRef, u.IntrospectionRef)
+	d, err := scan(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Datasource{}, ErrNotFound
+	}
+	if err != nil {
+		return Datasource{}, fmt.Errorf("datasource: update: %w", err)
+	}
+	return d, nil
 }
 
 func page(items []Datasource, limit int) ([]Datasource, string, error) {

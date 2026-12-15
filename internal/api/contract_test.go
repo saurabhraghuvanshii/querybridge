@@ -30,6 +30,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/health"
 	"github.com/saurabhraghuvanshii/querybridge/internal/httpserver"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
+	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
 const (
@@ -50,6 +51,27 @@ type harness struct {
 	keys    keys
 	// validated counts responses checked against an OpenAPI operation.
 	validated int
+	disc      *fakeDiscoverer
+}
+
+// fakeDiscoverer records calls and returns a canned result.
+type fakeDiscoverer struct {
+	calls []string // tenant|ref|schemas
+	fn    func(tenant, ref string, schemas []string) (schema.Snapshot, error)
+}
+
+func (f *fakeDiscoverer) Discover(_ context.Context, tenant, ref string, schemas []string) (schema.Snapshot, error) {
+	f.calls = append(f.calls, tenant+"|"+ref+"|"+strings.Join(schemas, ","))
+	if f.fn != nil {
+		return f.fn(tenant, ref, schemas)
+	}
+	var doc schema.Snapshot
+	b, _ := json.Marshal(sampleSnapshot(false))
+	_ = json.Unmarshal(b, &doc)
+	if err := schema.Normalize(&doc); err != nil {
+		return schema.Snapshot{}, err
+	}
+	return doc, nil
 }
 
 func loadSpec(t *testing.T) *openapi3.T {
@@ -97,9 +119,16 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 	if opts.engine == nil {
 		opts.engine = query.FakeEngine{}
 	}
+	disc := &fakeDiscoverer{}
 	deps := api.Deps{Auth: auth.NewAuthenticator(kf, nil), Engine: opts.engine}
 	if !opts.noStore {
-		deps.Datasources = datasource.NewMemoryStore()
+		store := datasource.NewMemoryStore()
+		deps.Datasources = store
+		deps.Schemas = schema.NewMemoryRegistry(func(ctx context.Context, tenant, id string) bool {
+			_, err := store.Get(ctx, tenant, id)
+			return err == nil
+		})
+		deps.Discoverer = disc
 	}
 	ok := health.CheckFunc{CheckName: "metadata_store", Fn: func(context.Context) error { return nil }}
 	hh := health.NewHandler("querybridge-gateway", "test", time.Second, nil, ok)
@@ -107,6 +136,7 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 		t: t, doc: doc, router: router,
 		handler: httpserver.NewHandler(hh, api.NewHandler(deps), nil),
 		keys:    keys{full: full, readOnly: ro, betaOnly: beta},
+		disc:    disc,
 	}
 }
 
@@ -292,12 +322,26 @@ func sampleBody(route api.Route, dsID string) any {
 		return map[string]any{"datasource_id": dsID, "question": "recent orders"}
 	case "/v1/queries/validate", "/v1/queries/execute":
 		return map[string]any{"datasource_id": dsID, "ir": ir}
+	case "/v1/datasources/{id}":
+		if route.Method == "PATCH" {
+			return map[string]any{"description": "updated"}
+		}
+	case "/v1/datasources/{id}/schema/discover":
+		return map[string]any{"schemas": []string{"shop"}}
+	case "/v1/datasources/{id}/schema/snapshots":
+		if route.Method == "POST" {
+			return sampleSnapshot(false)
+		}
+	case "/v1/datasources/{id}/schema/overrides":
+		if route.Method == "PUT" {
+			return map[string]any{"revision": 0, "overrides": map[string]any{}}
+		}
 	}
 	return nil
 }
 
 func concretePath(route api.Route, dsID string) string {
-	return strings.ReplaceAll(route.Path, "{id}", dsID)
+	return strings.NewReplacer("{id}", dsID, "{version}", "1").Replace(route.Path)
 }
 
 func TestRoutesMatchSpec(t *testing.T) {

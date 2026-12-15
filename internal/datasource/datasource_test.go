@@ -2,6 +2,7 @@ package datasource
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -30,11 +31,19 @@ func TestCreateRequestValidate(t *testing.T) {
 		{"execution disabled", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Mode: ModeExecution, CredentialRef: ptr("env:SHOP_DSN")}, false, apierror.CodeExecutionDisabled, ""},
 		{"execution enabled ok", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Mode: ModeExecution, CredentialRef: ptr("vault:kv/shop")}, true, "", ""},
 		{"long description", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Description: strings.Repeat("é", 501)}, false, apierror.CodeInvalidRequest, "description"},
+		{"introspection ref in generation_only", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL,
+			IntrospectionCredentialRef: ptr("env:QB_DSN_ALPHA_OUTFITTERS__SHOP")}, false, "", ""},
+		{"introspection ref of other tenant", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL,
+			IntrospectionCredentialRef: ptr("env:QB_DSN_BETA_BOOKS__SHOP")}, false, apierror.CodeInvalidRequest, "introspection_credential_ref"},
+		{"introspection ref is gateway config", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL,
+			IntrospectionCredentialRef: ptr("env:QB_METADATA_DATABASE_URL")}, false, apierror.CodeInvalidRequest, "introspection_credential_ref"},
+		{"introspection ref raw DSN", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL,
+			IntrospectionCredentialRef: ptr("postgres://u:secret@db/x")}, false, apierror.CodeInvalidRequest, "introspection_credential_ref"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := tc.req
-			err := req.Validate(tc.execOK)
+			err := req.Validate(tc.execOK, "alpha_outfitters")
 			if tc.wantCode == "" {
 				if err != nil {
 					t.Fatalf("unexpected error %v", err)
@@ -117,5 +126,58 @@ func TestMemoryStoreTenantScoping(t *testing.T) {
 		if d.TenantID != "alpha_outfitters" {
 			t.Fatal("list leaked another tenant")
 		}
+	}
+}
+
+func TestUpdateRequestValidate(t *testing.T) {
+	raw := func(s string) json.RawMessage { return json.RawMessage(s) }
+	tests := []struct {
+		name    string
+		req     UpdateRequest
+		wantErr bool
+		want    Update
+	}{
+		{"empty", UpdateRequest{}, true, Update{}},
+		{"description", UpdateRequest{Description: ptr("d")}, false, Update{Description: ptr("d")}},
+		{"long description", UpdateRequest{Description: ptr(strings.Repeat("x", 501))}, true, Update{}},
+		{"set ref", UpdateRequest{IntrospectionCredentialRef: raw(`"file:alpha_outfitters/shop"`)}, false,
+			Update{SetIntrospectionRef: true, IntrospectionRef: ptr("file:alpha_outfitters/shop")}},
+		{"clear ref", UpdateRequest{IntrospectionCredentialRef: raw(`null`)}, false, Update{SetIntrospectionRef: true}},
+		{"foreign ref", UpdateRequest{IntrospectionCredentialRef: raw(`"file:beta_books/shop"`)}, true, Update{}},
+		{"non-string ref", UpdateRequest{IntrospectionCredentialRef: raw(`42`)}, true, Update{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := tc.req.Validate("alpha_outfitters")
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v", err)
+			}
+			if err != nil {
+				return
+			}
+			if got.SetIntrospectionRef != tc.want.SetIntrospectionRef ||
+				(got.IntrospectionRef == nil) != (tc.want.IntrospectionRef == nil) ||
+				(got.IntrospectionRef != nil && *got.IntrospectionRef != *tc.want.IntrospectionRef) ||
+				(got.Description == nil) != (tc.want.Description == nil) {
+				t.Fatalf("got %+v want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMemoryStoreUpdateIsTenantScoped(t *testing.T) {
+	ctx := context.Background()
+	s := NewMemoryStore()
+	ds, _ := s.Create(ctx, Datasource{ID: "ds_00000000000000000000000000000001", TenantID: "alpha_outfitters", Name: "shop"})
+	if _, err := s.Update(ctx, "beta_books", ds.ID, Update{Description: ptr("x")}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-tenant update: %v", err)
+	}
+	got, err := s.Update(ctx, "alpha_outfitters", ds.ID, Update{SetIntrospectionRef: true, IntrospectionRef: ptr("file:alpha_outfitters/shop")})
+	if err != nil || got.IntrospectionCredentialRef == nil || got.Description != "" {
+		t.Fatalf("update: %v %+v", err, got)
+	}
+	got, _ = s.Update(ctx, "alpha_outfitters", ds.ID, Update{Description: ptr("d")})
+	if got.IntrospectionCredentialRef == nil || got.Description != "d" {
+		t.Fatalf("partial update clobbered fields: %+v", got)
 	}
 }

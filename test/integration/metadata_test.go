@@ -210,9 +210,10 @@ func TestDatabaseConstraintsBackstopValidation(t *testing.T) {
 			d.Mode = datasource.ModeExecution
 			d.CredentialRef = &secret
 		},
-		"bad tenant": func(d *datasource.Datasource) { d.TenantID = "Alpha" },
-		"bad id":     func(d *datasource.Datasource) { d.ID = "1; DROP TABLE x" },
-		"bad kind":   func(d *datasource.Datasource) { d.Kind = "mysql" },
+		"bad tenant":                   func(d *datasource.Datasource) { d.TenantID = "Alpha" },
+		"bad id":                       func(d *datasource.Datasource) { d.ID = "1; DROP TABLE x" },
+		"bad kind":                     func(d *datasource.Datasource) { d.Kind = "mysql" },
+		"raw DSN as introspection ref": func(d *datasource.Datasource) { d.IntrospectionCredentialRef = &secret },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

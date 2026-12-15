@@ -60,3 +60,22 @@ func (m *MemoryStore) List(_ context.Context, tenantID string, opts ListOptions)
 	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
 	return page(items, opts.Limit)
 }
+
+// Update implements Store.
+func (m *MemoryStore) Update(_ context.Context, tenantID, id string, u Update) (Datasource, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.items[id]
+	if !ok || d.TenantID != tenantID {
+		return Datasource{}, ErrNotFound
+	}
+	if u.Description != nil {
+		d.Description = *u.Description
+	}
+	if u.SetIntrospectionRef {
+		d.IntrospectionCredentialRef = u.IntrospectionRef
+	}
+	d.UpdatedAt = m.now()
+	m.items[id] = d
+	return d, nil
+}

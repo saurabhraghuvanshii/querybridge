@@ -7,6 +7,7 @@
 //	querybridge -version        # print version and exit
 //	querybridge migrate         # apply metadata store migrations
 //	querybridge keygen ...      # create an API key (see keygen -h)
+//	querybridge introspect ...  # introspect a PostgreSQL schema; print or upload the snapshot
 package main
 
 import (
@@ -27,11 +28,14 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/buildinfo"
 	"github.com/saurabhraghuvanshii/querybridge/internal/config"
+	"github.com/saurabhraghuvanshii/querybridge/internal/credentials"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/health"
 	"github.com/saurabhraghuvanshii/querybridge/internal/httpserver"
+	"github.com/saurabhraghuvanshii/querybridge/internal/introspect"
 	"github.com/saurabhraghuvanshii/querybridge/internal/metastore"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
+	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
 func main() {
@@ -54,6 +58,8 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 			return runMigrate(ctx, args[1:], lookup, stdout, stderr)
 		case "keygen":
 			return runKeygen(args[1:], stdout, stderr)
+		case "introspect":
+			return runIntrospect(ctx, args[1:], lookup, stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("querybridge", flag.ContinueOnError)
@@ -101,6 +107,9 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 		defer store.Close()
 		check = store
 		deps.Datasources = datasource.NewPGStore(store.Pool())
+		deps.Schemas = schema.NewPGRegistry(store.Pool())
+		deps.Discoverer = introspect.NewGatewayDiscoverer(
+			credentials.Resolver{Dir: cfg.CredentialsDir}, maxConcurrentIntrospections, cfg.IntrospectionTimeout)
 	} else {
 		logger.Warn("metadata store not configured; /readyz will report not_ready and datasource APIs return 503",
 			"env", config.EnvMetadataDSN)
@@ -187,6 +196,10 @@ func probe(ctx context.Context, addr string) error {
 // loadAuthenticator loads the API key file. A missing setting yields an
 // empty key set (every /v1 request is rejected); an invalid file aborts
 // startup.
+// maxConcurrentIntrospections bounds gateway-side schema discovery, which
+// opens connections to customer databases.
+const maxConcurrentIntrospections = 2
+
 func loadAuthenticator(cfg config.Config, logger *slog.Logger) (*auth.Authenticator, error) {
 	if cfg.APIKeysFile == "" {
 		logger.Warn("no API key file configured; every /v1 request will be rejected", "env", config.EnvAPIKeysFile)

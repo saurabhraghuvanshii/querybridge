@@ -8,11 +8,13 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"time"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
+	"github.com/saurabhraghuvanshii/querybridge/internal/credentials"
 )
 
 // Kind is the datasource technology. Only PostgreSQL is supported in v1.
@@ -37,17 +39,20 @@ const maxDescription = 500
 
 // Datasource is a registered datasource.
 type Datasource struct {
-	ID               string    `json:"id"`
-	TenantID         string    `json:"tenant_id"`
-	Name             string    `json:"name"`
-	Kind             Kind      `json:"kind"`
-	Mode             Mode      `json:"mode"`
-	CredentialRef    *string   `json:"credential_ref"`
-	Description      string    `json:"description"`
-	CreatedByApp     string    `json:"created_by_application"`
-	CreatedBySubject string    `json:"created_by_subject"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID            string  `json:"id"`
+	TenantID      string  `json:"tenant_id"`
+	Name          string  `json:"name"`
+	Kind          Kind    `json:"kind"`
+	Mode          Mode    `json:"mode"`
+	CredentialRef *string `json:"credential_ref"`
+	// IntrospectionCredentialRef lets the gateway introspect the schema
+	// (phase 03). Tenant-namespaced; see internal/credentials.
+	IntrospectionCredentialRef *string   `json:"introspection_credential_ref"`
+	Description                string    `json:"description"`
+	CreatedByApp               string    `json:"created_by_application"`
+	CreatedBySubject           string    `json:"created_by_subject"`
+	CreatedAt                  time.Time `json:"created_at"`
+	UpdatedAt                  time.Time `json:"updated_at"`
 }
 
 // CreateRequest is the POST /v1/datasources body. There is deliberately no
@@ -57,13 +62,33 @@ type CreateRequest struct {
 	Kind          Kind    `json:"kind"`
 	Mode          Mode    `json:"mode,omitempty"`
 	CredentialRef *string `json:"credential_ref,omitempty"`
-	Description   string  `json:"description,omitempty"`
+	// IntrospectionCredentialRef is allowed in every mode: introspection
+	// reads catalog metadata only.
+	IntrospectionCredentialRef *string `json:"introspection_credential_ref,omitempty"`
+	Description                string  `json:"description,omitempty"`
+}
+
+// introspectionRefDetail validates an introspection credential reference
+// against the tenant namespace.
+func introspectionRefDetail(tenant string, ref *string) *apierror.Detail {
+	if ref == nil {
+		return nil
+	}
+	err := credentials.Check(tenant, *ref)
+	if err == nil && credentialRefPattern.MatchString(*ref) {
+		return nil
+	}
+	reason := "must be env:" + credentials.EnvPrefix(tenant) + "<NAME> or file:" + tenant + "/<name>; never a secret"
+	if errors.Is(err, credentials.ErrUnsupported) {
+		reason = "vault references are not supported yet"
+	}
+	return &apierror.Detail{Field: "introspection_credential_ref", Reason: reason}
 }
 
 // Validate normalises defaults and checks every field. executionEnabled
 // reflects gateway configuration; execution-mode datasources are refused
 // while execution is disabled (fail closed).
-func (c *CreateRequest) Validate(executionEnabled bool) *apierror.Error {
+func (c *CreateRequest) Validate(executionEnabled bool, tenant string) *apierror.Error {
 	if c.Mode == "" {
 		c.Mode = ModeGenerationOnly
 	}
@@ -91,6 +116,9 @@ func (c *CreateRequest) Validate(executionEnabled bool) *apierror.Error {
 	if len([]rune(c.Description)) > maxDescription {
 		details = append(details, apierror.Detail{Field: "description", Reason: "at most 500 characters"})
 	}
+	if d := introspectionRefDetail(tenant, c.IntrospectionCredentialRef); d != nil {
+		details = append(details, *d)
+	}
 	if len(details) > 0 {
 		return apierror.InvalidRequest("invalid datasource", details...)
 	}
@@ -99,6 +127,56 @@ func (c *CreateRequest) Validate(executionEnabled bool) *apierror.Error {
 			"query execution is disabled on this gateway; register the datasource in generation_only mode")
 	}
 	return nil
+}
+
+// UpdateRequest is the PATCH /v1/datasources/{id} body. Absent fields are
+// unchanged; introspection_credential_ref: null clears the reference.
+type UpdateRequest struct {
+	Description                *string         `json:"description,omitempty"`
+	IntrospectionCredentialRef json.RawMessage `json:"introspection_credential_ref,omitempty"`
+}
+
+// Update is a validated change set.
+type Update struct {
+	Description *string
+	// SetIntrospectionRef reports whether IntrospectionRef should be
+	// written (nil clears it).
+	SetIntrospectionRef bool
+	IntrospectionRef    *string
+}
+
+// Validate checks the request for tenant and returns the change set.
+func (u UpdateRequest) Validate(tenant string) (Update, *apierror.Error) {
+	var out Update
+	var details []apierror.Detail
+	if u.Description == nil && u.IntrospectionCredentialRef == nil {
+		return out, apierror.InvalidRequest("no updatable fields in request body",
+			apierror.Detail{Field: "body", Reason: "set description and/or introspection_credential_ref"})
+	}
+	if u.Description != nil {
+		if len([]rune(*u.Description)) > maxDescription {
+			details = append(details, apierror.Detail{Field: "description", Reason: "at most 500 characters"})
+		}
+		out.Description = u.Description
+	}
+	if u.IntrospectionCredentialRef != nil {
+		out.SetIntrospectionRef = true
+		if string(u.IntrospectionCredentialRef) != "null" {
+			var ref string
+			if err := json.Unmarshal(u.IntrospectionCredentialRef, &ref); err != nil {
+				details = append(details, apierror.Detail{Field: "introspection_credential_ref", Reason: "must be a string or null"})
+			} else {
+				out.IntrospectionRef = &ref
+				if d := introspectionRefDetail(tenant, &ref); d != nil {
+					details = append(details, *d)
+				}
+			}
+		}
+	}
+	if len(details) > 0 {
+		return Update{}, apierror.InvalidRequest("invalid datasource update", details...)
+	}
+	return out, nil
 }
 
 // ValidID reports whether id has the datasource ID format.
@@ -131,4 +209,5 @@ type Store interface {
 	Create(ctx context.Context, ds Datasource) (Datasource, error)
 	Get(ctx context.Context, tenantID, id string) (Datasource, error)
 	List(ctx context.Context, tenantID string, opts ListOptions) (items []Datasource, next string, err error)
+	Update(ctx context.Context, tenantID, id string, u Update) (Datasource, error)
 }

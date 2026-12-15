@@ -20,6 +20,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
+	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
 // Versioning. The major API version is in the path; QB-API-Version lets a
@@ -49,6 +50,12 @@ type Deps struct {
 	Engine           query.Engine
 	ExecutionEnabled bool
 	Logger           *slog.Logger
+	// Schemas is the schema registry; nil (no metadata store) makes schema
+	// endpoints return 503.
+	Schemas schema.Registry
+	// Discoverer performs gateway-side introspection; nil disables
+	// POST .../schema/discover (503).
+	Discoverer Discoverer
 }
 
 type server struct{ Deps }
@@ -69,6 +76,15 @@ func (s *server) routes() []route {
 		{http.MethodGet, "/v1/datasources", auth.ScopeDatasourcesRead, s.listDatasources},
 		{http.MethodPost, "/v1/datasources", auth.ScopeDatasourcesWrite, s.createDatasource},
 		{http.MethodGet, "/v1/datasources/{id}", auth.ScopeDatasourcesRead, s.getDatasource},
+		{http.MethodPatch, "/v1/datasources/{id}", auth.ScopeDatasourcesWrite, s.updateDatasource},
+		{http.MethodGet, "/v1/datasources/{id}/schema", auth.ScopeSchemaRead, s.getEffectiveSchema},
+		{http.MethodPost, "/v1/datasources/{id}/schema/discover", auth.ScopeSchemaWrite, s.discoverSchema},
+		{http.MethodGet, "/v1/datasources/{id}/schema/snapshots", auth.ScopeSchemaRead, s.listSnapshots},
+		{http.MethodPost, "/v1/datasources/{id}/schema/snapshots", auth.ScopeSchemaWrite, s.uploadSnapshot},
+		{http.MethodGet, "/v1/datasources/{id}/schema/snapshots/{version}", auth.ScopeSchemaRead, s.getSnapshot},
+		{http.MethodGet, "/v1/datasources/{id}/schema/diff", auth.ScopeSchemaRead, s.diffSnapshots},
+		{http.MethodGet, "/v1/datasources/{id}/schema/overrides", auth.ScopeSchemaRead, s.getOverrides},
+		{http.MethodPut, "/v1/datasources/{id}/schema/overrides", auth.ScopeSchemaWrite, s.putOverrides},
 		{http.MethodPost, "/v1/queries/generate", auth.ScopeQueryGenerate, s.generate},
 		{http.MethodPost, "/v1/queries/validate", auth.ScopeQueryGenerate, s.validate},
 		{http.MethodPost, "/v1/queries/execute", auth.ScopeQueryExecute, s.execute},
@@ -166,17 +182,22 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // decode enforces content type, a body size cap, strict field matching and a
 // single JSON value. Identity fields in the body are explicitly forbidden.
 func decode(w http.ResponseWriter, r *http.Request, dst any) *apierror.Error {
+	return decodeLimit(w, r, dst, MaxBodyBytes)
+}
+
+// decodeLimit is decode with a route-specific body size cap.
+func decodeLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) *apierror.Error {
 	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mt != "application/json" {
 		return apierror.New(http.StatusUnsupportedMediaType, apierror.CodeUnsupportedMediaType,
 			"Content-Type must be application/json")
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBodyBytes))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			return apierror.New(http.StatusRequestEntityTooLarge, apierror.CodePayloadTooLarge,
-				"request body exceeds "+strconv.Itoa(MaxBodyBytes)+" bytes")
+				"request body exceeds "+strconv.FormatInt(limit, 10)+" bytes")
 		}
 		return apierror.InvalidRequest("could not read request body")
 	}

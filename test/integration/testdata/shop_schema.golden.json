@@ -1,0 +1,1302 @@
+{
+  "format": "qb.schema/v1",
+  "source": {
+    "server_version": "18",
+    "schemas": [
+      "shop"
+    ]
+  },
+  "enums": [
+    {
+      "id": "shop.customer_tier",
+      "schema": "shop",
+      "name": "customer_tier",
+      "values": [
+        "standard",
+        "silver",
+        "gold"
+      ]
+    },
+    {
+      "id": "shop.order_status",
+      "schema": "shop",
+      "name": "order_status",
+      "values": [
+        "pending",
+        "paid",
+        "shipped",
+        "delivered",
+        "cancelled",
+        "refunded"
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "id": "shop.customers",
+      "schema": "shop",
+      "name": "customers",
+      "kind": "table",
+      "description": "People who buy from a tenant. Also called shoppers or buyers.",
+      "columns": [
+        {
+          "name": "id",
+          "position": 1,
+          "type": "bigint",
+          "category": "integer",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "tenant_id",
+          "position": 2,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "email",
+          "position": 3,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "full_name",
+          "position": 4,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "country",
+          "position": 5,
+          "type": "character(2)",
+          "category": "text",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "ISO 3166-1 alpha-2 country code; NULL when unknown.",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "tier",
+          "position": 6,
+          "type": "shop.customer_tier",
+          "category": "enum",
+          "array": false,
+          "enum": "shop.customer_tier",
+          "nullable": false,
+          "has_default": true,
+          "generated": false,
+          "description": "Loyalty tier.",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "created_at",
+          "position": 7,
+          "type": "timestamp with time zone",
+          "category": "timestamptz",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        }
+      ],
+      "primary_key": {
+        "name": "customers_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "unique_keys": [
+        {
+          "name": "customers_tenant_id_email_key",
+          "columns": [
+            "tenant_id",
+            "email"
+          ]
+        },
+        {
+          "name": "customers_tenant_id_id_key",
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "customers_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        },
+        {
+          "name": "customers_tenant_id_email_key",
+          "columns": [
+            "tenant_id",
+            "email"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        },
+        {
+          "name": "customers_tenant_id_id_key",
+          "columns": [
+            "tenant_id",
+            "id"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        }
+      ]
+    },
+    {
+      "id": "shop.order_items",
+      "schema": "shop",
+      "name": "order_items",
+      "kind": "table",
+      "description": "Order lines linking orders to products (many-to-many bridge).",
+      "columns": [
+        {
+          "name": "order_id",
+          "position": 1,
+          "type": "bigint",
+          "category": "integer",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "line_no",
+          "position": 2,
+          "type": "smallint",
+          "category": "integer",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "tenant_id",
+          "position": 3,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "product_id",
+          "position": 4,
+          "type": "bigint",
+          "category": "integer",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "quantity",
+          "position": 5,
+          "type": "integer",
+          "category": "integer",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "unit_price",
+          "position": 6,
+          "type": "numeric(12,2)",
+          "category": "decimal",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        }
+      ],
+      "primary_key": {
+        "name": "order_items_pkey",
+        "columns": [
+          "order_id",
+          "line_no"
+        ]
+      },
+      "unique_keys": [],
+      "checks": [
+        {
+          "name": "order_items_line_no_check",
+          "columns": [
+            "line_no"
+          ],
+          "expression": "CHECK (line_no \u003e 0)"
+        },
+        {
+          "name": "order_items_quantity_check",
+          "columns": [
+            "quantity"
+          ],
+          "expression": "CHECK (quantity \u003e 0)"
+        },
+        {
+          "name": "order_items_unit_price_check",
+          "columns": [
+            "unit_price"
+          ],
+          "expression": "CHECK (unit_price \u003e= 0::numeric)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "order_items_pkey",
+          "columns": [
+            "order_id",
+            "line_no"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        },
+        {
+          "name": "order_items_tenant_product_idx",
+          "columns": [
+            "tenant_id",
+            "product_id"
+          ],
+          "unique": false,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        }
+      ]
+    },
+    {
+      "id": "shop.orders",
+      "schema": "shop",
+      "name": "orders",
+      "kind": "table",
+      "description": "Purchases placed by customers. Revenue is the sum of total_amount for non-cancelled orders.",
+      "columns": [
+        {
+          "name": "id",
+          "position": 1,
+          "type": "bigint",
+          "category": "integer",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "tenant_id",
+          "position": 2,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "customer_id",
+          "position": 3,
+          "type": "bigint",
+          "category": "integer",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "status",
+          "position": 4,
+          "type": "shop.order_status",
+          "category": "enum",
+          "array": false,
+          "enum": "shop.order_status",
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "currency",
+          "position": 5,
+          "type": "character(3)",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": true,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "placed_at",
+          "position": 6,
+          "type": "timestamp with time zone",
+          "category": "timestamptz",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "total_amount",
+          "position": 7,
+          "type": "numeric(12,2)",
+          "category": "decimal",
+          "array": false,
+          "nullable": false,
+          "has_default": true,
+          "generated": false,
+          "description": "Sum of line amounts at time of purchase.",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        }
+      ],
+      "primary_key": {
+        "name": "orders_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "unique_keys": [
+        {
+          "name": "orders_tenant_id_id_key",
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "name": "orders_total_amount_check",
+          "columns": [
+            "total_amount"
+          ],
+          "expression": "CHECK (total_amount \u003e= 0::numeric)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "orders_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        },
+        {
+          "name": "orders_tenant_customer_idx",
+          "columns": [
+            "tenant_id",
+            "customer_id"
+          ],
+          "unique": false,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        },
+        {
+          "name": "orders_tenant_id_id_key",
+          "columns": [
+            "tenant_id",
+            "id"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        },
+        {
+          "name": "orders_tenant_placed_at_idx",
+          "columns": [
+            "tenant_id",
+            "placed_at"
+          ],
+          "unique": false,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        }
+      ]
+    },
+    {
+      "id": "shop.products",
+      "schema": "shop",
+      "name": "products",
+      "kind": "table",
+      "description": "Catalog items sold by a tenant. Also called items or SKUs.",
+      "columns": [
+        {
+          "name": "id",
+          "position": 1,
+          "type": "bigint",
+          "category": "integer",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "tenant_id",
+          "position": 2,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "sku",
+          "position": 3,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "name",
+          "position": 4,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "category",
+          "position": 5,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "unit_price",
+          "position": 6,
+          "type": "numeric(12,2)",
+          "category": "decimal",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "Current list price in the tenant currency.",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "active",
+          "position": 7,
+          "type": "boolean",
+          "category": "boolean",
+          "array": false,
+          "nullable": false,
+          "has_default": true,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count"
+            ]
+          }
+        }
+      ],
+      "primary_key": {
+        "name": "products_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "unique_keys": [
+        {
+          "name": "products_tenant_id_id_key",
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        },
+        {
+          "name": "products_tenant_id_sku_key",
+          "columns": [
+            "tenant_id",
+            "sku"
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "name": "products_unit_price_check",
+          "columns": [
+            "unit_price"
+          ],
+          "expression": "CHECK (unit_price \u003e= 0::numeric)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "products_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        },
+        {
+          "name": "products_tenant_id_id_key",
+          "columns": [
+            "tenant_id",
+            "id"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        },
+        {
+          "name": "products_tenant_id_sku_key",
+          "columns": [
+            "tenant_id",
+            "sku"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        }
+      ]
+    },
+    {
+      "id": "shop.refunds",
+      "schema": "shop",
+      "name": "refunds",
+      "kind": "table",
+      "description": "Money returned to customers for an order. An order may have multiple refunds.",
+      "columns": [
+        {
+          "name": "id",
+          "position": 1,
+          "type": "bigint",
+          "category": "integer",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "tenant_id",
+          "position": 2,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "order_id",
+          "position": 3,
+          "type": "bigint",
+          "category": "integer",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "amount",
+          "position": 4,
+          "type": "numeric(12,2)",
+          "category": "decimal",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "reason",
+          "position": 5,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "created_at",
+          "position": 6,
+          "type": "timestamp with time zone",
+          "category": "timestamptz",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        }
+      ],
+      "primary_key": {
+        "name": "refunds_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "unique_keys": [],
+      "checks": [
+        {
+          "name": "refunds_amount_check",
+          "columns": [
+            "amount"
+          ],
+          "expression": "CHECK (amount \u003e 0::numeric)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "refunds_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        },
+        {
+          "name": "refunds_tenant_order_idx",
+          "columns": [
+            "tenant_id",
+            "order_id"
+          ],
+          "unique": false,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        }
+      ]
+    },
+    {
+      "id": "shop.tenants",
+      "schema": "shop",
+      "name": "tenants",
+      "kind": "table",
+      "description": "Merchant accounts. Each tenant sees only its own data.",
+      "columns": [
+        {
+          "name": "id",
+          "position": 1,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "name",
+          "position": 2,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "region",
+          "position": 3,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "created_at",
+          "position": 4,
+          "type": "timestamp with time zone",
+          "category": "timestamptz",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        }
+      ],
+      "primary_key": {
+        "name": "tenants_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "unique_keys": [],
+      "checks": [
+        {
+          "name": "tenants_id_check",
+          "columns": [
+            "id"
+          ],
+          "expression": "CHECK (id ~ '^[a-z][a-z0-9_]{2,31}$'::text)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "tenants_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "shop.customers.customers_tenant_id_fkey",
+      "name": "customers_tenant_id_fkey",
+      "from": {
+        "resource": "shop.customers",
+        "columns": [
+          "tenant_id"
+        ]
+      },
+      "to": {
+        "resource": "shop.tenants",
+        "columns": [
+          "id"
+        ]
+      },
+      "cardinality": "many_to_one",
+      "optional": false,
+      "source": "foreign_key",
+      "description": ""
+    },
+    {
+      "id": "shop.order_items.order_items_tenant_id_order_id_fkey",
+      "name": "order_items_tenant_id_order_id_fkey",
+      "from": {
+        "resource": "shop.order_items",
+        "columns": [
+          "tenant_id",
+          "order_id"
+        ]
+      },
+      "to": {
+        "resource": "shop.orders",
+        "columns": [
+          "tenant_id",
+          "id"
+        ]
+      },
+      "cardinality": "many_to_one",
+      "optional": false,
+      "source": "foreign_key",
+      "description": ""
+    },
+    {
+      "id": "shop.order_items.order_items_tenant_id_product_id_fkey",
+      "name": "order_items_tenant_id_product_id_fkey",
+      "from": {
+        "resource": "shop.order_items",
+        "columns": [
+          "tenant_id",
+          "product_id"
+        ]
+      },
+      "to": {
+        "resource": "shop.products",
+        "columns": [
+          "tenant_id",
+          "id"
+        ]
+      },
+      "cardinality": "many_to_one",
+      "optional": false,
+      "source": "foreign_key",
+      "description": ""
+    },
+    {
+      "id": "shop.orders.orders_tenant_id_customer_id_fkey",
+      "name": "orders_tenant_id_customer_id_fkey",
+      "from": {
+        "resource": "shop.orders",
+        "columns": [
+          "tenant_id",
+          "customer_id"
+        ]
+      },
+      "to": {
+        "resource": "shop.customers",
+        "columns": [
+          "tenant_id",
+          "id"
+        ]
+      },
+      "cardinality": "many_to_one",
+      "optional": false,
+      "source": "foreign_key",
+      "description": ""
+    },
+    {
+      "id": "shop.products.products_tenant_id_fkey",
+      "name": "products_tenant_id_fkey",
+      "from": {
+        "resource": "shop.products",
+        "columns": [
+          "tenant_id"
+        ]
+      },
+      "to": {
+        "resource": "shop.tenants",
+        "columns": [
+          "id"
+        ]
+      },
+      "cardinality": "many_to_one",
+      "optional": false,
+      "source": "foreign_key",
+      "description": ""
+    },
+    {
+      "id": "shop.refunds.refunds_tenant_id_order_id_fkey",
+      "name": "refunds_tenant_id_order_id_fkey",
+      "from": {
+        "resource": "shop.refunds",
+        "columns": [
+          "tenant_id",
+          "order_id"
+        ]
+      },
+      "to": {
+        "resource": "shop.orders",
+        "columns": [
+          "tenant_id",
+          "id"
+        ]
+      },
+      "cardinality": "many_to_one",
+      "optional": false,
+      "source": "foreign_key",
+      "description": ""
+    }
+  ],
+  "warnings": []
+}

@@ -33,6 +33,9 @@ const (
 	CodeEngineUnavailable     Code = "engine_unavailable"
 	CodeServiceUnavailable    Code = "service_unavailable"
 	CodeInternal              Code = "internal_error"
+	// Phase 03: schema discovery.
+	CodeIntrospectionNotConfigured Code = "introspection_not_configured"
+	CodeIntrospectionFailed        Code = "introspection_failed"
 )
 
 // AllCodes lists every code the gateway can emit.
@@ -42,6 +45,7 @@ func AllCodes() []Code {
 		CodeTenantNotAllowed, CodeInsufficientScope, CodeNotFound, CodeMethodNotAllowed,
 		CodeConflict, CodePayloadTooLarge, CodeUnsupportedMediaType, CodeUnsupportedAPIVersion,
 		CodeExecutionDisabled, CodeEngineUnavailable, CodeServiceUnavailable, CodeInternal,
+		CodeIntrospectionNotConfigured, CodeIntrospectionFailed,
 	}
 }
 

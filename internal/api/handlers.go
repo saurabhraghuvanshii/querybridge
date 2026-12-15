@@ -54,7 +54,7 @@ func (s *server) createDatasource(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if err := req.Validate(s.ExecutionEnabled); err != nil {
+	if err := req.Validate(s.ExecutionEnabled, principal(r).Tenant); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -69,7 +69,8 @@ func (s *server) createDatasource(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	ds, err := s.Datasources.Create(r.Context(), datasource.Datasource{
 		ID: id, TenantID: p.Tenant, Name: req.Name, Kind: req.Kind, Mode: req.Mode,
-		CredentialRef: req.CredentialRef, Description: req.Description,
+		CredentialRef: req.CredentialRef, IntrospectionCredentialRef: req.IntrospectionCredentialRef,
+		Description:  req.Description,
 		CreatedByApp: p.ApplicationID, CreatedBySubject: p.Subject,
 	})
 	if errors.Is(err, datasource.ErrConflict) {

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: QueryBridge Gateway API
-  version: 1.0.0-draft.1
+  version: 1.0.0-draft.2
   description: |
     Versioned HTTP API of the QueryBridge gateway.
 
@@ -34,6 +34,7 @@ tags:
   - name: identity
   - name: datasources
   - name: queries
+  - name: schema
 paths:
   /healthz:
     get:
@@ -179,6 +180,316 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
+    patch:
+      tags: [datasources]
+      summary: Update a datasource's description or introspection credential reference
+      operationId: updateDatasource
+      description: |
+        Requires scope `datasources:write`. Absent fields are unchanged;
+        `introspection_credential_ref: null` removes the reference.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DatasourceUpdate" }
+      responses:
+        "200":
+          description: The updated datasource.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Datasource" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/datasources/{id}/schema:
+    get:
+      tags: [schema]
+      summary: Get the effective schema (latest snapshot with overrides applied)
+      operationId: getEffectiveSchema
+      description: |
+        Requires scope `schema:read`. Hidden resources and columns are removed
+        together with keys, indexes, checks and relationships that reference
+        them. Overrides that no longer match the snapshot are listed in `issues`.
+        404 when the datasource has no snapshot yet.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      responses:
+        "200":
+          description: The effective schema.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EffectiveSchema" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/datasources/{id}/schema/discover:
+    post:
+      tags: [schema]
+      summary: Introspect the datasource from the gateway and store a snapshot
+      operationId: discoverSchema
+      description: |
+        Requires scope `schema:write`. Uses the datasource's
+        `introspection_credential_ref` (tenant-namespaced; resolved on the
+        gateway, never returned). Only the listed schemas are read, and only
+        objects the database role can SELECT appear in the snapshot. Returns 201
+        with a new version, or 200 when the schema is unchanged.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DiscoverRequest" }
+      responses:
+        "201":
+          description: New snapshot version stored.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnapshotWriteResponse" }
+        "200":
+          description: Schema unchanged; latest version returned.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnapshotWriteResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/IntrospectionNotConfigured" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/datasources/{id}/schema/snapshots:
+    get:
+      tags: [schema]
+      summary: List schema snapshot versions, newest first
+      operationId: listSchemaSnapshots
+      description: |
+        Requires scope `schema:read`.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          schema: { type: string, pattern: "^[1-9][0-9]*$" }
+      responses:
+        "200":
+          description: One page of snapshot summaries.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnapshotList" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      tags: [schema]
+      summary: Upload a schema snapshot (CLI introspection or hand-written)
+      operationId: uploadSchemaSnapshot
+      description: |
+        Requires scope `schema:write`. The document is validated and
+        normalized server-side: ids, positions, capabilities, cardinality and
+        optionality are recomputed, collections are sorted. Body limit 4 MiB.
+        Returns 201 with a new version, or 200 when the content is unchanged.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SchemaSnapshot" }
+      responses:
+        "201":
+          description: New snapshot version stored.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnapshotWriteResponse" }
+        "200":
+          description: Content unchanged; latest version returned.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnapshotWriteResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/datasources/{id}/schema/snapshots/{version}:
+    get:
+      tags: [schema]
+      summary: Get one schema snapshot version
+      operationId: getSchemaSnapshot
+      description: |
+        Requires scope `schema:read`.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+        - name: version
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: The snapshot.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnapshotRecord" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/datasources/{id}/schema/diff:
+    get:
+      tags: [schema]
+      summary: Structural diff between two snapshot versions
+      operationId: diffSchemaSnapshots
+      description: |
+        Requires scope `schema:read`. `to` defaults to the latest version. Column positions are ignored.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+        - name: from
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - name: to
+          in: query
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: The diff.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SchemaDiff" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/datasources/{id}/schema/overrides:
+    get:
+      tags: [schema]
+      summary: Get developer overrides
+      operationId: getSchemaOverrides
+      description: |
+        Requires scope `schema:read`. Revision 0 means no overrides have been stored.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      responses:
+        "200":
+          description: The overrides and issues against the latest snapshot.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverridesResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    put:
+      tags: [schema]
+      summary: Replace developer overrides
+      operationId: putSchemaOverrides
+      description: |
+        Requires scope `schema:write`. `revision` must equal the current
+        revision (optimistic concurrency); otherwise 409 `conflict`. Body limit
+        1 MiB. Hidden objects are a curation control, not authorization.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PutOverridesRequest" }
+      responses:
+        "200":
+          description: Stored; issues are computed against the latest snapshot.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OverridesResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /v1/queries/generate:
     post:
       tags: [queries]
@@ -298,6 +609,11 @@ components:
       required: false
       description: Comma-separated end-user roles (max 32), passed to the policy engine.
       schema: { type: string }
+    DatasourceIdPath:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
     ApiVersion:
       name: QB-API-Version
       in: header
@@ -338,7 +654,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     PayloadTooLarge:
-      description: Body exceeds 64 KiB.
+      description: Body exceeds the route limit (64 KiB; 4 MiB for snapshot uploads; 1 MiB for overrides).
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -347,8 +663,18 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    IntrospectionNotConfigured:
+      description: "introspection_not_configured: the datasource has no introspection_credential_ref."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    BadGateway:
+      description: "introspection_failed: the credential reference could not be resolved, or the datasource could not be introspected. Details are never exposed."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     Unavailable:
-      description: "engine_unavailable or service_unavailable (metadata store not configured)."
+      description: "engine_unavailable or service_unavailable (metadata store not configured, introspection busy)."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -389,6 +715,8 @@ components:
         - engine_unavailable
         - service_unavailable
         - internal_error
+        - introspection_not_configured
+        - introspection_failed
     Error:
       type: object
       additionalProperties: false
@@ -413,7 +741,7 @@ components:
                   reason: { type: string }
     Scope:
       type: string
-      enum: ["datasources:read", "datasources:write", "query:generate", "query:execute"]
+      enum: ["datasources:read", "datasources:write", "query:generate", "query:execute", "schema:read", "schema:write"]
     WhoAmI:
       type: object
       additionalProperties: false
@@ -446,11 +774,29 @@ components:
           type: string
           pattern: "^(env|file|vault):[A-Za-z0-9_./-]{1,200}$"
           description: Reference to execution credentials. Required for execution mode, forbidden otherwise.
+        introspection_credential_ref: { $ref: "#/components/schemas/IntrospectionCredentialRef" }
         description: { type: string, maxLength: 500 }
+    IntrospectionCredentialRef:
+      type: string
+      pattern: "^(env|file):[A-Za-z0-9_./-]{1,200}$"
+      description: |
+        Reference to a PostgreSQL DSN the gateway may use to introspect the
+        datasource (any mode). Must be in the caller's tenant namespace:
+        `env:QB_DSN_<TENANT>__<NAME>` (tenant upper-cased, NAME = [A-Z0-9]
+        groups joined by single underscores) or `file:<tenant>/<name>`
+        (relative to the gateway's QB_CREDENTIALS_DIR). Never a secret.
+    DatasourceUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        description: { type: string, maxLength: 500 }
+        introspection_credential_ref:
+          allOf: [{ $ref: "#/components/schemas/IntrospectionCredentialRef" }]
+          nullable: true
     Datasource:
       type: object
       additionalProperties: false
-      required: [id, tenant_id, name, kind, mode, credential_ref, description,
+      required: [id, tenant_id, name, kind, mode, credential_ref, introspection_credential_ref, description,
                  created_by_application, created_by_subject, created_at, updated_at]
       properties:
         id: { $ref: "#/components/schemas/DatasourceId" }
@@ -459,6 +805,7 @@ components:
         kind: { type: string, enum: [postgresql] }
         mode: { $ref: "#/components/schemas/DatasourceMode" }
         credential_ref: { type: string, nullable: true }
+        introspection_credential_ref: { type: string, nullable: true }
         description: { type: string }
         created_by_application: { type: string }
         created_by_subject: { type: string }
@@ -573,3 +920,381 @@ components:
       properties:
         datasource_id: { type: string }
         ir: { $ref: "#/components/schemas/IR" }
+    Identifier:
+      type: string
+      minLength: 1
+      maxLength: 63
+      pattern: "^[^.\\x00-\\x1f\\x7f]+$"
+      description: 1-63 bytes, no dots or control characters.
+    ResourceId:
+      type: string
+      description: "schema.name"
+    TypeCategory:
+      type: string
+      enum: [integer, decimal, float, text, boolean, date, timestamp, timestamptz, time, interval, uuid, json, enum, binary, other]
+    ResourceKind:
+      type: string
+      enum: [table, partitioned_table, view, materialized_view, foreign_table]
+    Cardinality:
+      type: string
+      enum: [many_to_one, one_to_one]
+    Aggregation:
+      type: string
+      enum: [count, sum, avg, min, max]
+    Capabilities:
+      type: object
+      additionalProperties: false
+      required: [filter, sort, aggregations]
+      properties:
+        filter: { type: boolean }
+        sort: { type: boolean }
+        aggregations: { type: array, items: { $ref: "#/components/schemas/Aggregation" } }
+    SchemaEnum:
+      type: object
+      additionalProperties: false
+      required: [id, schema, name, values]
+      properties:
+        id: { type: string, readOnly: true }
+        schema: { $ref: "#/components/schemas/Identifier" }
+        name: { $ref: "#/components/schemas/Identifier" }
+        values: { type: array, minItems: 1, maxItems: 1000, items: { type: string } }
+    SchemaColumn:
+      type: object
+      additionalProperties: false
+      required: [name, position, type, category, array, nullable, has_default, generated, description, capabilities]
+      properties:
+        name: { $ref: "#/components/schemas/Identifier" }
+        position: { type: integer, minimum: 0, description: "1-based order; recomputed densely. 0 or absent: use array order." }
+        type: { type: string, maxLength: 200, description: "Database type name, e.g. numeric(12,2)." }
+        category: { $ref: "#/components/schemas/TypeCategory" }
+        array: { type: boolean }
+        enum: { type: string, description: "Enum id when category is enum." }
+        nullable: { type: boolean }
+        has_default: { type: boolean }
+        generated: { type: boolean }
+        description: { type: string, maxLength: 2000 }
+        capabilities: { allOf: [{ $ref: "#/components/schemas/Capabilities" }], readOnly: true }
+    SchemaKey:
+      type: object
+      additionalProperties: false
+      required: [name, columns]
+      properties:
+        name: { $ref: "#/components/schemas/Identifier" }
+        columns: { type: array, minItems: 1, maxItems: 32, items: { type: string } }
+    SchemaCheck:
+      type: object
+      additionalProperties: false
+      required: [name, columns, expression]
+      properties:
+        name: { $ref: "#/components/schemas/Identifier" }
+        columns: { type: array, maxItems: 32, items: { type: string } }
+        expression: { type: string, maxLength: 2000 }
+    SchemaIndex:
+      type: object
+      additionalProperties: false
+      required: [name, columns, unique, partial, has_expressions, method]
+      properties:
+        name: { $ref: "#/components/schemas/Identifier" }
+        columns: { type: array, maxItems: 32, items: { type: string } }
+        unique: { type: boolean }
+        partial: { type: boolean }
+        has_expressions: { type: boolean }
+        method: { type: string }
+    SchemaResource:
+      type: object
+      additionalProperties: false
+      required: [id, schema, name, kind, description, columns, primary_key, unique_keys, checks, indexes]
+      properties:
+        id: { type: string, readOnly: true }
+        schema: { $ref: "#/components/schemas/Identifier" }
+        name: { $ref: "#/components/schemas/Identifier" }
+        kind: { $ref: "#/components/schemas/ResourceKind" }
+        description: { type: string, maxLength: 2000 }
+        columns: { type: array, maxItems: 1600, items: { $ref: "#/components/schemas/SchemaColumn" } }
+        primary_key: { allOf: [{ $ref: "#/components/schemas/SchemaKey" }], nullable: true }
+        unique_keys: { type: array, items: { $ref: "#/components/schemas/SchemaKey" } }
+        checks: { type: array, items: { $ref: "#/components/schemas/SchemaCheck" } }
+        indexes: { type: array, items: { $ref: "#/components/schemas/SchemaIndex" } }
+    Endpoint:
+      type: object
+      additionalProperties: false
+      required: [resource, columns]
+      properties:
+        resource: { $ref: "#/components/schemas/ResourceId" }
+        columns: { type: array, minItems: 1, maxItems: 32, items: { type: string } }
+    SchemaRelationship:
+      type: object
+      additionalProperties: false
+      required: [id, name, from, to, cardinality, optional, source, description]
+      properties:
+        id: { type: string, readOnly: true, description: "from.resource + '.' + name" }
+        name: { $ref: "#/components/schemas/Identifier" }
+        from: { $ref: "#/components/schemas/Endpoint" }
+        to: { $ref: "#/components/schemas/Endpoint" }
+        cardinality: { allOf: [{ $ref: "#/components/schemas/Cardinality" }], readOnly: true }
+        optional: { type: boolean, readOnly: true }
+        source: { type: string, enum: [foreign_key, declared] }
+        description: { type: string, maxLength: 2000 }
+    SchemaSnapshot:
+      type: object
+      additionalProperties: false
+      description: |
+        Normalized schema document (format qb.schema/v1). Metadata is
+        untrusted data. readOnly fields are recomputed by the server.
+      required: [format, enums, resources, relationships, warnings]
+      properties:
+        format: { type: string, enum: [qb.schema/v1] }
+        source:
+          type: object
+          additionalProperties: false
+          properties:
+            server_version: { type: string }
+            schemas: { type: array, items: { type: string } }
+        enums: { type: array, items: { $ref: "#/components/schemas/SchemaEnum" } }
+        resources: { type: array, maxItems: 2000, items: { $ref: "#/components/schemas/SchemaResource" } }
+        relationships: { type: array, items: { $ref: "#/components/schemas/SchemaRelationship" } }
+        warnings: { type: array, maxItems: 100, items: { type: string } }
+    SnapshotMeta:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, version, content_sha256, format, method, resource_count, relationship_count,
+                 warning_count, created_by_application, created_by_subject, created_at]
+      properties:
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        version: { type: integer, minimum: 1 }
+        content_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        format: { type: string }
+        method: { type: string, enum: [introspection, upload] }
+        resource_count: { type: integer }
+        relationship_count: { type: integer }
+        warning_count: { type: integer }
+        created_by_application: { type: string }
+        created_by_subject: { type: string }
+        created_at: { type: string, format: date-time }
+    SnapshotRecord:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, version, content_sha256, format, method, resource_count, relationship_count,
+                 warning_count, created_by_application, created_by_subject, created_at, document]
+      properties:
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        version: { type: integer, minimum: 1 }
+        content_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        format: { type: string }
+        method: { type: string, enum: [introspection, upload] }
+        resource_count: { type: integer }
+        relationship_count: { type: integer }
+        warning_count: { type: integer }
+        created_by_application: { type: string }
+        created_by_subject: { type: string }
+        created_at: { type: string, format: date-time }
+        document: { $ref: "#/components/schemas/SchemaSnapshot" }
+    SnapshotWriteResponse:
+      type: object
+      additionalProperties: false
+      required: [created, snapshot, warnings]
+      properties:
+        created: { type: boolean }
+        snapshot: { $ref: "#/components/schemas/SnapshotMeta" }
+        warnings: { type: array, items: { type: string } }
+    SnapshotList:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/SnapshotMeta" } }
+        next_cursor: { type: string, nullable: true }
+    DiscoverRequest:
+      type: object
+      additionalProperties: false
+      required: [schemas]
+      properties:
+        schemas:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items: { $ref: "#/components/schemas/Identifier" }
+          description: Explicit allowlist of database schemas. pg_* and information_schema are refused.
+    ResourceChange:
+      type: object
+      additionalProperties: false
+      required: [id, changed, added_columns, removed_columns, changed_columns]
+      properties:
+        id: { type: string }
+        changed: { type: array, items: { type: string, enum: [kind, description, primary_key, unique_keys, checks, indexes] } }
+        added_columns: { type: array, items: { type: string } }
+        removed_columns: { type: array, items: { type: string } }
+        changed_columns:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, changed]
+            properties:
+              name: { type: string }
+              changed:
+                type: array
+                items: { type: string, enum: [type, category, array, enum, nullable, has_default, generated, description] }
+    SchemaDiff:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, from, to, from_sha256, to_sha256, added_resources, removed_resources, changed_resources,
+                 added_relationships, removed_relationships, changed_relationships, added_enums, removed_enums, changed_enums]
+      properties:
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        from: { type: integer }
+        to: { type: integer }
+        from_sha256: { type: string }
+        to_sha256: { type: string }
+        added_resources: { type: array, items: { type: string } }
+        removed_resources: { type: array, items: { type: string } }
+        changed_resources: { type: array, items: { $ref: "#/components/schemas/ResourceChange" } }
+        added_relationships: { type: array, items: { type: string } }
+        removed_relationships: { type: array, items: { type: string } }
+        changed_relationships: { type: array, items: { type: string } }
+        added_enums: { type: array, items: { type: string } }
+        removed_enums: { type: array, items: { type: string } }
+        changed_enums: { type: array, items: { type: string } }
+    Synonyms:
+      type: array
+      maxItems: 20
+      items: { type: string, minLength: 1, maxLength: 64 }
+    SchemaOverrides:
+      type: object
+      additionalProperties: false
+      properties:
+        resources:
+          type: object
+          description: Keyed by resource id (schema.name).
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              description: { type: string, maxLength: 2000 }
+              synonyms: { $ref: "#/components/schemas/Synonyms" }
+              hidden: { type: boolean }
+              columns:
+                type: object
+                description: Keyed by column name.
+                additionalProperties:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    description: { type: string, maxLength: 2000 }
+                    synonyms: { $ref: "#/components/schemas/Synonyms" }
+                    hidden: { type: boolean }
+        relationships:
+          type: object
+          description: Keyed by relationship id (schema.resource.name).
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              description: { type: string, maxLength: 2000 }
+              hidden: { type: boolean }
+        declared_relationships:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, from, to, cardinality]
+            properties:
+              name: { $ref: "#/components/schemas/Identifier" }
+              from: { $ref: "#/components/schemas/Endpoint" }
+              to: { $ref: "#/components/schemas/Endpoint" }
+              cardinality: { $ref: "#/components/schemas/Cardinality" }
+              description: { type: string, maxLength: 2000 }
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [path, reason]
+      properties:
+        path: { type: string }
+        reason: { type: string }
+    PutOverridesRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, overrides]
+      properties:
+        revision: { type: integer, minimum: 0 }
+        overrides: { $ref: "#/components/schemas/SchemaOverrides" }
+    OverridesResponse:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, revision, overrides, updated_by_application, updated_by_subject, updated_at, issues]
+      properties:
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        revision: { type: integer, minimum: 0 }
+        overrides: { $ref: "#/components/schemas/SchemaOverrides" }
+        updated_by_application: { type: string, nullable: true }
+        updated_by_subject: { type: string, nullable: true }
+        updated_at: { type: string, format: date-time, nullable: true }
+        issues: { type: array, items: { $ref: "#/components/schemas/Problem" } }
+    EffectiveColumn:
+      type: object
+      additionalProperties: false
+      required: [name, position, type, category, array, nullable, has_default, generated, description, capabilities,
+                 description_source, synonyms]
+      properties:
+        name: { type: string }
+        position: { type: integer }
+        type: { type: string }
+        category: { $ref: "#/components/schemas/TypeCategory" }
+        array: { type: boolean }
+        enum: { type: string }
+        nullable: { type: boolean }
+        has_default: { type: boolean }
+        generated: { type: boolean }
+        description: { type: string }
+        capabilities: { $ref: "#/components/schemas/Capabilities" }
+        description_source: { type: string, enum: [database, override] }
+        synonyms: { type: array, items: { type: string } }
+    EffectiveResource:
+      type: object
+      additionalProperties: false
+      required: [id, schema, name, kind, description, columns, primary_key, unique_keys, checks, indexes,
+                 description_source, synonyms]
+      properties:
+        id: { type: string }
+        schema: { type: string }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/ResourceKind" }
+        description: { type: string }
+        columns: { type: array, items: { $ref: "#/components/schemas/EffectiveColumn" } }
+        primary_key: { allOf: [{ $ref: "#/components/schemas/SchemaKey" }], nullable: true }
+        unique_keys: { type: array, items: { $ref: "#/components/schemas/SchemaKey" } }
+        checks: { type: array, items: { $ref: "#/components/schemas/SchemaCheck" } }
+        indexes: { type: array, items: { $ref: "#/components/schemas/SchemaIndex" } }
+        description_source: { type: string, enum: [database, override] }
+        synonyms: { type: array, items: { type: string } }
+    EffectiveRelationship:
+      type: object
+      additionalProperties: false
+      required: [id, name, from, to, cardinality, optional, source, description, description_source]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        from: { $ref: "#/components/schemas/Endpoint" }
+        to: { $ref: "#/components/schemas/Endpoint" }
+        cardinality: { $ref: "#/components/schemas/Cardinality" }
+        optional: { type: boolean }
+        source: { type: string, enum: [foreign_key, declared] }
+        description: { type: string }
+        description_source: { type: string, enum: [database, override] }
+    EffectiveSchema:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, format, snapshot_version, snapshot_sha256, overrides_revision, effective_sha256,
+                 enums, resources, relationships, issues]
+      properties:
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        format: { type: string }
+        snapshot_version: { type: integer }
+        snapshot_sha256: { type: string }
+        overrides_revision: { type: integer }
+        effective_sha256: { type: string, description: "Hash of the effective view; changes when the snapshot or overrides change." }
+        enums: { type: array, items: { $ref: "#/components/schemas/SchemaEnum" } }
+        resources: { type: array, items: { $ref: "#/components/schemas/EffectiveResource" } }
+        relationships: { type: array, items: { $ref: "#/components/schemas/EffectiveRelationship" } }
+        issues: { type: array, items: { $ref: "#/components/schemas/Problem" } }
