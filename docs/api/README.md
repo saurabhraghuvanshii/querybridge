@@ -1,14 +1,15 @@
 # Integrating with the QueryBridge API (v1, draft)
 
-The contract is [`api/openapi.yaml`](../../api/openapi.yaml). This page is the practical guide. Decisions: [ADR 0007](../adr/0007-api-key-and-principal-headers.md) (authentication), [ADR 0008](../adr/0008-versioned-api-contract-and-typed-errors.md) (versioning and errors), [ADR 0009](../adr/0009-deployment-modes-and-engines.md) (modes and engines).
+The contract is [`api/openapi.yaml`](../../api/openapi.yaml). This page is the practical guide. Decisions: [ADR 0007](../adr/0007-api-key-and-principal-headers.md) (authentication), [ADR 0008](../adr/0008-versioned-api-contract-and-typed-errors.md) (versioning and errors), [ADR 0009](../adr/0009-deployment-modes-and-engines.md) (modes and engines), [ADR 0011](../adr/0011-schema-registry-and-introspection.md) (schema registry and introspection).
 
-> **Current capability:** the contract, authentication, tenant isolation and datasource registration are real. Query generation is served by either the `unavailable` engine (production default, 503) or the deterministic **fake** engine (`QB_ENGINE=fake`, responses marked `simulated: true`). The real natural-language pipeline arrives in later phases.
+> **Current capability:** the contract, authentication, tenant isolation, datasource registration and the schema registry (introspection, versioned snapshots, diffs, overrides) are real. Query generation is served by either the `unavailable` engine (production default, 503) or the deterministic **fake** engine (`QB_ENGINE=fake`, responses marked `simulated: true`). The real natural-language pipeline arrives in later phases.
 
 ## 1. Get an API key
 ```bash
 go run ./cmd/querybridge keygen -keys-file /etc/querybridge/api-keys.json \
   -app my_admin_console -tenant alpha_outfitters -tenant beta_books \
-  -scope datasources:read -scope datasources:write -scope query:generate
+  -scope datasources:read -scope datasources:write -scope query:generate \
+  -scope schema:read -scope schema:write
 # prints qbk_<id>.<secret> once — store it in your server's secret manager
 ```
 The key file contains only hashes. Point the gateway at it with `QB_API_KEYS_FILE`. Locally, `make up` creates `.local/dev-api-key` for you.
@@ -51,10 +52,46 @@ A complete runnable walkthrough, including the rejection cases, is in [`sdk/type
 | `POST /v1/queries/generate` | `query:generate` | `{datasource_id, question, options.max_rows}` returns IR plus a parameterized query, or a clarification |
 | `POST /v1/queries/validate` | `query:generate` | Revalidates (edited) IR and returns issues or the compiled query |
 | `POST /v1/queries/execute` | `query:execute` | Disabled: 403 `execution_disabled` (generation-only mode) |
+| `PATCH /v1/datasources/{id}` | `datasources:write` | Update `description` and/or `introspection_credential_ref` (`null` clears it) |
+| `GET /v1/datasources/{id}/schema` | `schema:read` | Effective schema: the latest snapshot with overrides applied, plus `issues` |
+| `POST /v1/datasources/{id}/schema/discover` | `schema:write` | `{schemas:[…]}`. The gateway introspects using `introspection_credential_ref`. Returns 201 for a new version, 200 if unchanged |
+| `GET`/`POST /v1/datasources/{id}/schema/snapshots` | `schema:read` / `schema:write` | List versions (newest first) / upload a snapshot (4 MiB max). Returns 201 for a new version, 200 if unchanged |
+| `GET /v1/datasources/{id}/schema/snapshots/{version}` | `schema:read` | One version with its document |
+| `GET /v1/datasources/{id}/schema/diff?from=&to=` | `schema:read` | Structural diff; `to` defaults to the latest |
+| `GET`/`PUT /v1/datasources/{id}/schema/overrides` | `schema:read` / `schema:write` | Descriptions, synonyms, hidden objects, declared relationships. `PUT` needs the current `revision` (409 on conflict) |
 
 Returned SQL contains only positional placeholders. Values, including the tenant, are in `parameters`. Bind them with your driver; never interpolate them.
 
-## 4. Errors
+## 4. Registering a schema
+There are two ways to get a schema into the registry. Both produce the same normalized `qb.schema/v1` document and the same content hash.
+
+**A. CLI with your own credentials (recommended; the gateway never sees them).** Use a read-only role. Only tables and columns it can `SELECT` appear in the snapshot.
+```bash
+export QB_INTROSPECT_DSN='postgres://readonly_role:…@db:5432/app?sslmode=require'   # env or -dsn-file, never a flag
+querybridge introspect -schema shop > shop.schema.json                              # inspect it first
+QB_API_KEY=… querybridge introspect -schema shop -upload \
+  -gateway https://qb.internal -datasource ds_… -tenant alpha_outfitters
+```
+
+**B. Gateway-side discovery.** The operator provides a DSN in the tenant's namespace: env var `QB_DSN_<TENANT>__<NAME>` (for example `QB_DSN_ALPHA_OUTFITTERS__SHOP`), or the file `$QB_CREDENTIALS_DIR/<tenant>/<name>`. The tenant then references it:
+```ts
+await qb.updateDatasource(ds.id, { introspection_credential_ref: "env:QB_DSN_ALPHA_OUTFITTERS__SHOP" });
+const { created, snapshot, warnings } = await qb.discoverSchema(ds.id, { schemas: ["shop"] });
+```
+References outside your tenant's namespace (another tenant's, or gateway settings such as `env:QB_METADATA_DATABASE_URL`) are rejected with 400. Unresolvable references and connection failures return 502 `introspection_failed` with no details.
+
+**Curate and read.**
+```ts
+const cur = await qb.getSchemaOverrides(ds.id);
+await qb.putSchemaOverrides(ds.id, { revision: cur.revision, overrides: {
+  resources: { "shop.customers": { synonyms: ["shoppers"], columns: { email: { hidden: true } } } },
+} });
+const schema = await qb.getSchema(ds.id);           // effective view: email removed, synonyms added
+const diff = await qb.diffSchema(ds.id, { from: 1 }); // what changed since version 1
+```
+Schema names, comments and check expressions are **untrusted metadata**. `hidden` curates what retrieval sees; it does not authorize anything (policy arrives in phase 10).
+
+## 5. Errors
 `{"error":{"code","message","request_id","details":[{"field","reason"}]}}`. Branch on `code`:
 
 | Status | Codes |
@@ -62,12 +99,13 @@ Returned SQL contains only positional placeholders. Values, including the tenant
 | 400 | `invalid_request`, `forbidden_field`, `invalid_principal`, `unsupported_api_version` |
 | 401 | `unauthenticated` (all key problems look the same) |
 | 403 | `tenant_not_allowed`, `insufficient_scope`, `execution_disabled` |
-| 404 / 405 / 409 | `not_found`, `method_not_allowed`, `conflict` |
-| 413 / 415 | `payload_too_large` (64 KiB), `unsupported_media_type` |
+| 404 / 405 / 409 | `not_found`, `method_not_allowed`, `conflict`, `introspection_not_configured` (409) |
+| 413 / 415 | `payload_too_large` (64 KiB; snapshots 4 MiB; overrides 1 MiB), `unsupported_media_type` |
+| 502 | `introspection_failed` |
 | 503 | `engine_unavailable`, `service_unavailable` |
 | 500 | `internal_error` |
 
 Quote `request_id` (also in the `X-Request-Id` header) when reporting problems.
 
-## 5. Compatibility
+## 6. Compatibility
 v1 changes are additive. While the spec is `-draft`, breaking changes are possible and are listed in [CHANGELOG.md](CHANGELOG.md). The `ir` body is provisional (`qb.ir/v0-draft`) until phase 04.

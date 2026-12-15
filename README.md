@@ -1,6 +1,6 @@
 # QueryBridge
 
-Embeddable developer infrastructure for turning natural language into validated, typed query plans over your own data sources. **Status: phase 02 contracts** — a Go gateway with an authenticated, tenant-isolated, versioned `/v1` API (datasource registration, generate/validate contracts, execution disabled), an ESM TypeScript SDK, and a synthetic multi-tenant PostgreSQL + pgvector fixture environment. Query generation is served only by a deterministic **fake** engine; no real natural-language querying exists yet. API guide: [docs/api/README.md](docs/api/README.md).
+Embeddable developer infrastructure for turning natural language into validated, typed query plans over your own data sources. **Status: phase 03 schema registry** — a Go gateway with an authenticated, tenant-isolated, versioned `/v1` API (datasource registration, permission-scoped PostgreSQL schema discovery via CLI or gateway, versioned snapshots with diffs and developer overrides, generate/validate contracts, execution disabled), an ESM TypeScript SDK, and a synthetic multi-tenant PostgreSQL + pgvector fixture environment. Query generation is served only by a deterministic **fake** engine; no real natural-language querying exists yet. API guide: [docs/api/README.md](docs/api/README.md).
 
 ## Quick start
 ```bash

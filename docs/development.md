@@ -19,6 +19,9 @@ internal/auth/            API keys, key file, principal headers, scopes
 internal/datasource/      datasource registration (Postgres + in-memory stores)
 internal/query/           generate/validate contracts, unavailable + fake engines
 internal/api/             /v1 handlers, strict JSON decoding, routing
+internal/schema/          qb.schema/v1 model, normalization, diff, overrides, registry (Postgres + memory)
+internal/introspect/      permission-scoped PostgreSQL introspection, gateway discoverer
+internal/credentials/     tenant-namespaced credential references (env:/file:)
 internal/buildinfo/       version stamping
 test/integration/         DB-backed tests (build tag `integration`)
 sdk/typescript/           ESM SDK (@querybridge/sdk, private)
@@ -33,14 +36,16 @@ docs/                     charter, ADRs, threat model, API guide (docs/api)
 |---|---|
 | `make check` / `scripts/check.sh` | tool versions, `go mod tidy -diff`, `go mod verify`, gofmt, go vet, staticcheck, race unit tests, build, SDK `npm ci` + lint + typecheck + tests + build, shell syntax, `docker compose config`, govulncheck, npm audit |
 | `scripts/check.sh --skip-vuln` | same, without the networked vulnerability scans (reported as skipped) |
-| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
-| `make dev-keys` / `scripts/dev-keys.sh` | create `.local/api-keys.json` and `.local/dev-api-key` once (app `dev_host`, tenants `alpha_outfitters`+`beta_books`, scopes read/write/generate); `--force` adds another key |
+| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
+| `make dev-keys` / `scripts/dev-keys.sh` | create `.local/api-keys.json` and `.local/dev-api-key` once (app `dev_host`, tenants `alpha_outfitters`+`beta_books`, scopes datasources read/write, query:generate, schema read/write); a pre-phase-03 key without schema scopes is replaced automatically; `--force` adds another key |
 | `make up` / `make down` | start/stop the local dev environment (DB on 127.0.0.1:55432, one-shot `migrate`, gateway on 127.0.0.1:8080 with the fake engine) |
 | `make reset-db` | destroy the local volume and re-initialise from fixtures |
 | `make seed` | re-create and re-seed `shop` in the running dev DB, then verify |
 | `make migrate` | apply metadata migrations to the dev DB from the host |
 | `make run` | dev keys + migrate, then run the gateway on the host (fake engine) |
 | `go run ./cmd/querybridge keygen -app A -tenant T -scope S [-keys-file F]` | create an API key; prints the token once |
+| `QB_INTROSPECT_DSN=… go run ./cmd/querybridge introspect -schema shop [-out f] [-upload -gateway URL -datasource ID -tenant T]` | introspect a schema with your own credentials; print, save (0600) or upload (API key from `QB_API_KEY`) |
+| `QB_IT_GO_TEST_ARGS=-update scripts/integration.sh` | regenerate `test/integration/testdata/shop_schema.golden.json` after an intended fixture change — review the diff |
 
 ## Gateway configuration
 | Variable | Default | Notes |
@@ -53,6 +58,9 @@ docs/                     charter, ADRs, threat model, API guide (docs/api)
 | `QB_READ_HEADER_TIMEOUT` | `5s` | HTTP header read bound |
 | `QB_API_KEYS_FILE` | unset | JSON key file (hashes only). Unset ⇒ every `/v1` request is 401; invalid ⇒ startup aborts |
 | `QB_ENGINE` | `unavailable` | `unavailable` (503 `engine_unavailable`) or `fake` (deterministic, `simulated: true`) |
+| `QB_CREDENTIALS_DIR` | unset | absolute directory for `file:<tenant>/<name>` introspection DSNs |
+| `QB_INTROSPECTION_TIMEOUT` | `30s` | bound for one gateway-side discovery (≤ 5m) |
+| `QB_DSN_<TENANT>__<NAME>` | unset | operator-provided introspection DSNs referenced as `env:QB_DSN_…`; compose sets `QB_DSN_ALPHA_OUTFITTERS__SHOP` (read-only fixture role) |
 
 Durations must be positive and ≤ 5m. Invalid values abort startup with every error listed.
 

@@ -15,3 +15,4 @@ Phase 01 records are **proposed** until the owner approves the phase.
 | [0008](0008-versioned-api-contract-and-typed-errors.md) | Versioned API contract and typed errors | proposed |
 | [0009](0009-deployment-modes-and-engines.md) | Deployment modes and query engines | proposed |
 | [0010](0010-embedded-metadata-migrations.md) | Embedded, checksummed metadata migrations | proposed |
+| [0011](0011-schema-registry-and-introspection.md) | Schema registry, permission-scoped introspection, two discovery paths | proposed |
