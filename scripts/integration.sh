@@ -139,6 +139,25 @@ code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $API_KE
 [ "$code" = "404" ] || fail "beta reading alpha's schema returned $code, want 404"
 echo "ok: effective schema has 6 resources; other tenant -> 404"
 
+log "typed IR (phase 04): offline validation against a freshly introspected snapshot"
+IR_TMP="$(mktemp -d)"
+QB_INTROSPECT_DSN="postgres://qb_readonly:${RO_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/shop_fixture?sslmode=disable" \
+  go run ./cmd/querybridge introspect -schema shop -out "$IR_TMP/shop.json"
+for plan in internal/ir/testdata/valid/*.json; do
+  go run ./cmd/querybridge ir validate -schema "$IR_TMP/shop.json" "$plan" > "$IR_TMP/out.json" \
+    || fail "ir validate rejected $plan"
+  [ "$(json_field valid < "$IR_TMP/out.json")" = "true" ] || fail "ir validate: $plan not valid"
+done
+echo "ok: $(ls internal/ir/testdata/valid/*.json | wc -l) corpus plans valid against the live snapshot"
+if echo '{"version":"qb.ir/v1","resource":"shop.orders","limit":1,"select":[{"field":{"column":"id"}}],"where":{"op":"raw","sql":"1=1"}}' \
+  | go run ./cmd/querybridge ir validate -schema "$IR_TMP/shop.json" - > "$IR_TMP/bad.json"; then
+  fail "ir validate accepted a raw expression"
+fi
+grep -q '"raw_expression_rejected"' "$IR_TMP/bad.json" && grep -q '"unsupported_operator"' "$IR_TMP/bad.json" \
+  || fail "raw expression not reported: $(cat "$IR_TMP/bad.json")"
+echo "ok: raw expression rejected (unsupported_operator, raw_expression_rejected), exit status non-zero"
+rm -rf "$IR_TMP"
+
 log "registered datasources persist across a gateway restart"
 list() {
   curl -fsS -H "Authorization: Bearer $API_KEY" -H "QB-Tenant: alpha_outfitters" -H "QB-Subject: it" \
