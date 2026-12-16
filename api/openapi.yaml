@@ -1,15 +1,17 @@
 openapi: 3.0.3
 info:
   title: QueryBridge Gateway API
-  version: 1.0.0-draft.2
+  version: 1.0.0-draft.3
   description: |
     Versioned HTTP API of the QueryBridge gateway.
 
     **Status: draft.** The v1 envelope (authentication, principal headers,
     error envelope, datasource registration, endpoint shapes) is stable within
-    draft releases except where noted. The IR body is provisional
-    (`qb.ir/v0-draft`) until the typed IR is finalised in phase 04; breaking
-    changes before v1 is declared stable are listed in docs/api/CHANGELOG.md.
+    draft releases except where noted. The typed IR `qb.ir/v1` is specified
+    by the `IRv1Query` schema; `/v1/queries/*` still take the provisional
+    `qb.ir/v0-draft` body until they adopt qb.ir/v1 together with the
+    compiler (phase 05). Breaking changes before v1 is declared stable are
+    listed in docs/api/CHANGELOG.md.
 
     **Authentication.** The integrating application's *server* authenticates
     with an API key (`Authorization: Bearer qbk_<id>.<secret>`) and asserts
@@ -821,12 +823,259 @@ components:
     IR:
       type: object
       description: |
-        Provisional intermediate representation. Only `version` is
-        contractual until phase 04 defines the typed IR schema.
+        Provisional intermediate representation accepted by /v1/queries/*
+        until phase 05. Only `version` is contractual. The typed successor is
+        `IRv1Query` (qb.ir/v1), which these endpoints adopt with the compiler.
       required: [version]
       additionalProperties: true
       properties:
         version: { type: string, example: qb.ir/v0-draft }
+    IRv1Query:
+      type: object
+      description: |
+        Typed query plan `qb.ir/v1` (phase 04). Not yet accepted by
+        `/v1/queries/*`, which keep the provisional `IR` until the compiler
+        lands in phase 05. This schema checks shape only; the gateway also
+        resolves every resource, column and relationship against the
+        datasource's effective schema, type-checks literals against their
+        columns and enforces per-type capabilities. Semantics (nulls, dates,
+        time zones, decimals, ordering) are specified in docs/ir/README.md.
+      additionalProperties: false
+      required: [version, resource, limit]
+      properties:
+        version: { type: string, enum: [qb.ir/v1] }
+        resource:
+          type: string
+          minLength: 1
+          description: Resource ID ("schema.name") from the schema registry.
+        select:
+          type: array
+          minItems: 1
+          maxItems: 100
+          description: Projection of a row query. Not allowed with group_by/aggregates.
+          items: { $ref: "#/components/schemas/IRv1SelectItem" }
+        where: { $ref: "#/components/schemas/IRv1Predicate" }
+        group_by:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: "#/components/schemas/IRv1GroupItem" }
+        aggregates:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: "#/components/schemas/IRv1Aggregate" }
+        having: { $ref: "#/components/schemas/IRv1Predicate" }
+        order_by:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: "#/components/schemas/IRv1OrderItem" }
+        limit: { type: integer, minimum: 1, maximum: 1000 }
+        offset: { type: integer, minimum: 0, maximum: 10000, default: 0 }
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          default: UTC
+          description: IANA time zone for relative times and buckets ("Local" is rejected).
+        extensions:
+          type: object
+          maxProperties: 0
+          description: Reserved for namespaced extensions ("vendor.name"). The core gateway supports none and rejects any.
+    IRv1Alias:
+      type: string
+      pattern: "^[a-z_][a-z0-9_]{0,62}$"
+    IRv1Step:
+      type: object
+      additionalProperties: false
+      required: [relationship]
+      properties:
+        relationship: { type: string, minLength: 1, description: Relationship ID from the schema registry. }
+        direction:
+          type: string
+          enum: [forward, reverse]
+          default: forward
+          description: forward follows the foreign key (always to-one); reverse goes back (to-one only for one_to_one).
+    IRv1Field:
+      type: object
+      additionalProperties: false
+      required: [column]
+      properties:
+        via:
+          type: array
+          maxItems: 3
+          description: To-one relationship steps from the query's resource.
+          items: { $ref: "#/components/schemas/IRv1Step" }
+        column: { $ref: "#/components/schemas/Identifier" }
+    IRv1SelectItem:
+      type: object
+      additionalProperties: false
+      required: [field]
+      properties:
+        field: { $ref: "#/components/schemas/IRv1Field" }
+        as: { $ref: "#/components/schemas/IRv1Alias" }
+    IRv1GroupItem:
+      type: object
+      additionalProperties: false
+      required: [field]
+      properties:
+        field: { $ref: "#/components/schemas/IRv1Field" }
+        bucket: { type: string, enum: [hour, day, week, month, quarter, year] }
+        as: { $ref: "#/components/schemas/IRv1Alias" }
+    IRv1Aggregate:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [fn, as]
+          properties:
+            fn: { type: string, enum: [count] }
+            field: { $ref: "#/components/schemas/IRv1Field" }
+            as: { $ref: "#/components/schemas/IRv1Alias" }
+        - type: object
+          additionalProperties: false
+          required: [fn, field, as]
+          properties:
+            fn: { type: string, enum: [count_distinct, sum, avg, min, max] }
+            field: { $ref: "#/components/schemas/IRv1Field" }
+            as: { $ref: "#/components/schemas/IRv1Alias" }
+    IRv1OrderItem:
+      type: object
+      additionalProperties: false
+      oneOf:
+        - required: [field]
+        - required: [ref]
+      properties:
+        field: { $ref: "#/components/schemas/IRv1Field" }
+        ref: { $ref: "#/components/schemas/Identifier" }
+        direction: { type: string, enum: [asc, desc], default: asc }
+        nulls: { type: string, enum: [first, last], default: last }
+    IRv1Predicate:
+      description: |
+        Recursive typed predicate, selected by `op`. Leaf operands are a
+        `field` (in where) or a `ref` to an output name (in having), never
+        both. Leaf comparisons are false when the operand is NULL; `not`
+        negates that two-valued result.
+      oneOf:
+        - $ref: "#/components/schemas/IRv1Logical"
+        - $ref: "#/components/schemas/IRv1Not"
+        - $ref: "#/components/schemas/IRv1Compare"
+        - $ref: "#/components/schemas/IRv1In"
+        - $ref: "#/components/schemas/IRv1TextMatch"
+        - $ref: "#/components/schemas/IRv1NullCheck"
+        - $ref: "#/components/schemas/IRv1Exists"
+    IRv1Logical:
+      type: object
+      additionalProperties: false
+      required: [op, args]
+      properties:
+        op: { type: string, enum: [and, or] }
+        args:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: "#/components/schemas/IRv1Predicate" }
+    IRv1Not:
+      type: object
+      additionalProperties: false
+      required: [op, arg]
+      properties:
+        op: { type: string, enum: [not] }
+        arg: { $ref: "#/components/schemas/IRv1Predicate" }
+    IRv1Compare:
+      type: object
+      additionalProperties: false
+      required: [op, value]
+      oneOf:
+        - required: [field]
+        - required: [ref]
+      properties:
+        op: { type: string, enum: [eq, ne, lt, lte, gt, gte] }
+        field: { $ref: "#/components/schemas/IRv1Field" }
+        ref: { $ref: "#/components/schemas/Identifier" }
+        value: { $ref: "#/components/schemas/IRv1Value" }
+    IRv1In:
+      type: object
+      additionalProperties: false
+      required: [op, values]
+      oneOf:
+        - required: [field]
+        - required: [ref]
+      properties:
+        op: { type: string, enum: [in, not_in] }
+        field: { $ref: "#/components/schemas/IRv1Field" }
+        ref: { $ref: "#/components/schemas/Identifier" }
+        values:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: "#/components/schemas/IRv1Scalar" }
+    IRv1TextMatch:
+      type: object
+      additionalProperties: false
+      required: [op, value]
+      oneOf:
+        - required: [field]
+        - required: [ref]
+      properties:
+        op: { type: string, enum: [contains, starts_with, ends_with] }
+        field: { $ref: "#/components/schemas/IRv1Field" }
+        ref: { $ref: "#/components/schemas/Identifier" }
+        value:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Literal text; % and _ have no special meaning.
+        case_sensitive: { type: boolean, default: false }
+    IRv1NullCheck:
+      type: object
+      additionalProperties: false
+      required: [op]
+      oneOf:
+        - required: [field]
+        - required: [ref]
+      properties:
+        op: { type: string, enum: [is_null, is_not_null] }
+        field: { $ref: "#/components/schemas/IRv1Field" }
+        ref: { $ref: "#/components/schemas/Identifier" }
+    IRv1Exists:
+      type: object
+      additionalProperties: false
+      required: [op, path]
+      properties:
+        op: { type: string, enum: [exists] }
+        path:
+          type: array
+          minItems: 1
+          maxItems: 3
+          description: Relationship steps of any cardinality; where applies to the resource reached.
+          items: { $ref: "#/components/schemas/IRv1Step" }
+        where: { $ref: "#/components/schemas/IRv1Predicate" }
+    IRv1Scalar:
+      description: A literal typed by its operand. Decimals should be strings ("12.50"). null is never a value.
+      oneOf:
+        - { type: string, maxLength: 1000 }
+        - { type: number }
+        - { type: boolean }
+    IRv1Value:
+      oneOf:
+        - { type: string, maxLength: 1000 }
+        - { type: number }
+        - { type: boolean }
+        - $ref: "#/components/schemas/IRv1Relative"
+    IRv1Relative:
+      type: object
+      additionalProperties: false
+      required: [relative]
+      properties:
+        relative:
+          type: object
+          additionalProperties: false
+          required: [unit, amount]
+          description: Start of the current unit in the query time zone, plus amount units.
+          properties:
+            unit: { type: string, enum: [minute, hour, day, week, month, quarter, year] }
+            amount: { type: integer, minimum: -10000, maximum: 10000 }
     GenerateRequest:
       type: object
       additionalProperties: false
