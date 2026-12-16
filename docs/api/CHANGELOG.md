@@ -1,5 +1,14 @@
 # API changelog
 
+## 1.0.0-draft.3 (phase 04)
+Additive. No endpoint, request or response changes.
+- New schema components `IRv1Query` and `IRv1*` describe the typed IR `qb.ir/v1` (specification: [docs/ir/README.md](../ir/README.md)).
+- `/v1/queries/*` still accept the provisional `qb.ir/v0-draft` body.
+
+### Upcoming breaking change (phase 05)
+- `/v1/queries/generate`, `validate` and `execute` will take and return `IRv1Query` instead of the provisional `IR`. `qb.ir/v0-draft` documents will then be rejected with `unsupported_version`.
+- `ValidateResponse.issues[].code` will use the IR issue codes listed in docs/ir/README.md.
+
 ## 1.0.0-draft.2 (phase 03)
 All changes are additive. Existing clients keep working, but existing API keys need the new scopes to use the schema endpoints.
 - New scopes: `schema:read` and `schema:write`.
@@ -22,4 +31,4 @@ All changes are additive. Existing clients keep working, but existing API keys n
 - `execute` always returns `execution_disabled`.
 
 ### Known upcoming breaking changes (before v1 is declared stable)
-- Phase 04 replaces the provisional `ir` with the typed IR schema and a new version string.
+- Phase 04 replaces the provisional `ir` with the typed IR schema and a new version string. (Done in draft.3 as a published schema; the endpoints switch in phase 05.)

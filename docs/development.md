@@ -22,12 +22,13 @@ internal/api/             /v1 handlers, strict JSON decoding, routing
 internal/schema/          qb.schema/v1 model, normalization, diff, overrides, registry (Postgres + memory)
 internal/introspect/      permission-scoped PostgreSQL introspection, gateway discoverer
 internal/credentials/     tenant-namespaced credential references (env:/file:)
+internal/ir/              qb.ir/v1 typed IR: strict parser, schema-aware validator, semantics (docs/ir)
 internal/buildinfo/       version stamping
 test/integration/         DB-backed tests (build tag `integration`)
 sdk/typescript/           ESM SDK (@querybridge/sdk, private)
 fixtures/postgres/        initdb script, schema/seed SQL, seed assertions
 scripts/                  check.sh, integration.sh, seed.sh, dev-keys.sh, lib.sh
-docs/                     charter, ADRs, threat model, API guide (docs/api)
+docs/                     charter, ADRs, threat model, API guide (docs/api), IR spec (docs/ir)
 .local/                   git-ignored dev secrets (API key file + token)
 ```
 
@@ -36,7 +37,7 @@ docs/                     charter, ADRs, threat model, API guide (docs/api)
 |---|---|
 | `make check` / `scripts/check.sh` | tool versions, `go mod tidy -diff`, `go mod verify`, gofmt, go vet, staticcheck, race unit tests, build, SDK `npm ci` + lint + typecheck + tests + build, shell syntax, `docker compose config`, govulncheck, npm audit |
 | `scripts/check.sh --skip-vuln` | same, without the networked vulnerability scans (reported as skipped) |
-| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
+| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
 | `make dev-keys` / `scripts/dev-keys.sh` | create `.local/api-keys.json` and `.local/dev-api-key` once (app `dev_host`, tenants `alpha_outfitters`+`beta_books`, scopes datasources read/write, query:generate, schema read/write); a pre-phase-03 key without schema scopes is replaced automatically; `--force` adds another key |
 | `make up` / `make down` | start/stop the local dev environment (DB on 127.0.0.1:55432, one-shot `migrate`, gateway on 127.0.0.1:8080 with the fake engine) |
 | `make reset-db` | destroy the local volume and re-initialise from fixtures |
@@ -45,6 +46,9 @@ docs/                     charter, ADRs, threat model, API guide (docs/api)
 | `make run` | dev keys + migrate, then run the gateway on the host (fake engine) |
 | `go run ./cmd/querybridge keygen -app A -tenant T -scope S [-keys-file F]` | create an API key; prints the token once |
 | `QB_INTROSPECT_DSN=… go run ./cmd/querybridge introspect -schema shop [-out f] [-upload -gateway URL -datasource ID -tenant T]` | introspect a schema with your own credentials; print, save (0600) or upload (API key from `QB_API_KEY`) |
+| `go run ./cmd/querybridge ir validate -schema snapshot.json [-overrides o.json] plan.json` | validate a qb.ir/v1 plan offline (`-` reads stdin); prints `{valid, issues, warnings, ir (canonical), snapshot_sha256, effective_sha256}`; exit 1 when invalid |
+| `go test ./internal/ir -run '^$' -fuzz FuzzCheck -fuzztime 60s` | fuzz the IR parser/validator (not part of `make check`) |
+| `go test ./internal/ir -update` | regenerate `internal/ir/testdata/canonical/` after an intended change to the IR canonical form — review the diff |
 | `QB_IT_GO_TEST_ARGS=-update scripts/integration.sh` | regenerate `test/integration/testdata/shop_schema.golden.json` after an intended fixture change — review the diff |
 
 ## Gateway configuration

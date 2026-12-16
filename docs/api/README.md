@@ -108,4 +108,4 @@ Schema names, comments and check expressions are **untrusted metadata**. `hidden
 Quote `request_id` (also in the `X-Request-Id` header) when reporting problems.
 
 ## 6. Compatibility
-v1 changes are additive. While the spec is `-draft`, breaking changes are possible and are listed in [CHANGELOG.md](CHANGELOG.md). The `ir` body is provisional (`qb.ir/v0-draft`) until phase 04.
+v1 changes are additive. While the spec is `-draft`, breaking changes are possible and are listed in [CHANGELOG.md](CHANGELOG.md). The `ir` body of `/v1/queries/*` is still the provisional `qb.ir/v0-draft`. Its typed successor `qb.ir/v1` is specified in [docs/ir/README.md](../ir/README.md) and published as the `IRv1Query` schema; the endpoints switch to it together with the compiler in phase 05. Until then you can check plans offline with `querybridge ir validate`.
