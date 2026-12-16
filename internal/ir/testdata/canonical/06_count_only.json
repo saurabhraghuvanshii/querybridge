@@ -1,0 +1,32 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.order_items",
+  "aggregates": [
+    {
+      "fn": "count",
+      "as": "line_items"
+    },
+    {
+      "fn": "avg",
+      "field": {
+        "column": "quantity"
+      },
+      "as": "avg_quantity"
+    },
+    {
+      "fn": "max",
+      "field": {
+        "via": [
+          {
+            "relationship": "shop.order_items.order_items_tenant_id_product_id_fkey",
+            "direction": "forward"
+          }
+        ],
+        "column": "unit_price"
+      },
+      "as": "max_list_price"
+    }
+  ],
+  "limit": 1,
+  "timezone": "UTC"
+}

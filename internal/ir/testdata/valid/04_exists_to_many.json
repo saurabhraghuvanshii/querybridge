@@ -1,0 +1,20 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.customers",
+  "select": [{"field": {"column": "id"}}, {"field": {"column": "full_name"}}],
+  "where": {
+    "op": "and",
+    "args": [
+      {"op": "exists",
+       "path": [{"relationship": "shop.orders.orders_tenant_id_customer_id_fkey", "direction": "reverse"}],
+       "where": {"op": "eq", "field": {"column": "status"}, "value": "refunded"}},
+      {"op": "not", "arg": {"op": "exists",
+       "path": [
+         {"relationship": "shop.orders.orders_tenant_id_customer_id_fkey", "direction": "reverse"},
+         {"relationship": "shop.refunds.refunds_tenant_id_order_id_fkey", "direction": "reverse"}
+       ],
+       "where": {"op": "gt", "field": {"column": "amount"}, "value": "500.00"}}}
+    ]
+  },
+  "limit": 20
+}

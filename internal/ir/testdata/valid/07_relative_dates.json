@@ -1,0 +1,12 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.orders",
+  "select": [{"field": {"column": "id"}}, {"field": {"column": "placed_at"}}],
+  "where": {"op": "and", "args": [
+    {"op": "gte", "field": {"column": "placed_at"}, "value": {"relative": {"unit": "day", "amount": -30}}},
+    {"op": "lt", "field": {"column": "placed_at"}, "value": {"relative": {"unit": "day", "amount": 0}}}
+  ]},
+  "order_by": [{"field": {"column": "placed_at"}, "direction": "desc"}, {"field": {"column": "id"}}],
+  "limit": 200,
+  "timezone": "America/New_York"
+}

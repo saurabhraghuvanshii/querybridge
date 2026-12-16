@@ -1,0 +1,40 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.products",
+  "select": [
+    {
+      "field": {
+        "column": "id"
+      }
+    },
+    {
+      "field": {
+        "column": "sku"
+      }
+    },
+    {
+      "field": {
+        "column": "name"
+      }
+    }
+  ],
+  "where": {
+    "op": "eq",
+    "field": {
+      "column": "active"
+    },
+    "value": true
+  },
+  "order_by": [
+    {
+      "field": {
+        "column": "id"
+      },
+      "direction": "asc",
+      "nulls": "last"
+    }
+  ],
+  "limit": 50,
+  "offset": 100,
+  "timezone": "UTC"
+}

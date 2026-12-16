@@ -1,0 +1,63 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.order_items",
+  "select": [
+    {
+      "field": {
+        "column": "order_id"
+      }
+    },
+    {
+      "field": {
+        "column": "line_no"
+      }
+    },
+    {
+      "field": {
+        "via": [
+          {
+            "relationship": "shop.order_items.order_items_tenant_id_product_id_fkey",
+            "direction": "forward"
+          }
+        ],
+        "column": "name"
+      },
+      "as": "product"
+    },
+    {
+      "field": {
+        "via": [
+          {
+            "relationship": "shop.order_items.order_items_tenant_id_order_id_fkey",
+            "direction": "forward"
+          },
+          {
+            "relationship": "shop.orders.orders_tenant_id_customer_id_fkey",
+            "direction": "forward"
+          }
+        ],
+        "column": "email"
+      },
+      "as": "customer_email"
+    }
+  ],
+  "where": {
+    "op": "ends_with",
+    "field": {
+      "via": [
+        {
+          "relationship": "shop.order_items.order_items_tenant_id_order_id_fkey",
+          "direction": "forward"
+        },
+        {
+          "relationship": "shop.orders.orders_tenant_id_customer_id_fkey",
+          "direction": "forward"
+        }
+      ],
+      "column": "email"
+    },
+    "value": ".test"
+  },
+  "limit": 10,
+  "timezone": "UTC"
+}

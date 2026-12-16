@@ -1,0 +1,20 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.customers",
+  "select": [{"field": {"column": "id"}}, {"field": {"column": "email"}}],
+  "where": {
+    "op": "and",
+    "args": [
+      {"op": "or", "args": [
+        {"op": "in", "field": {"column": "tier"}, "values": ["gold", "silver", "gold"]},
+        {"op": "is_null", "field": {"column": "country"}}
+      ]},
+      {"op": "not", "arg": {"op": "contains", "field": {"column": "email"}, "value": "%example_"}},
+      {"op": "starts_with", "field": {"column": "full_name"}, "value": "An", "case_sensitive": true},
+      {"op": "gte", "field": {"column": "created_at"}, "value": "2025-01-01T00:00:00+05:30"},
+      {"op": "lt", "field": {"column": "created_at"}, "value": "2026-01-01T00:00:00Z"},
+      {"op": "not_in", "field": {"column": "id"}, "values": [1, 2, 3]}
+    ]
+  },
+  "limit": 100
+}

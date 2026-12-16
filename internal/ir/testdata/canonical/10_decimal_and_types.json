@@ -1,0 +1,63 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.products",
+  "select": [
+    {
+      "field": {
+        "column": "sku"
+      }
+    },
+    {
+      "field": {
+        "column": "unit_price"
+      }
+    }
+  ],
+  "where": {
+    "op": "and",
+    "args": [
+      {
+        "op": "gte",
+        "field": {
+          "column": "unit_price"
+        },
+        "value": "10"
+      },
+      {
+        "op": "lte",
+        "field": {
+          "column": "unit_price"
+        },
+        "value": "99.990"
+      },
+      {
+        "op": "ne",
+        "field": {
+          "column": "unit_price"
+        },
+        "value": "0.00"
+      },
+      {
+        "op": "in",
+        "field": {
+          "column": "category"
+        },
+        "values": [
+          "Outerwear",
+          "Footwear"
+        ]
+      }
+    ]
+  },
+  "order_by": [
+    {
+      "field": {
+        "column": "unit_price"
+      },
+      "direction": "desc",
+      "nulls": "last"
+    }
+  ],
+  "limit": 1000,
+  "timezone": "UTC"
+}

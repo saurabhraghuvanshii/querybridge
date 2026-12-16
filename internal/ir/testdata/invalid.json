@@ -1,0 +1,2188 @@
+[
+ {
+  "name": "draft version",
+  "ir": {
+   "version": "qb.ir/v0-draft",
+   "resource": "orders",
+   "limit": 5
+  },
+  "issues": [
+   {
+    "path": "/version",
+    "code": "unsupported_version"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "missing version",
+  "ir": {
+   "resource": "shop.orders",
+   "limit": 5
+  },
+  "issues": [
+   {
+    "path": "/version",
+    "code": "missing_field"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "missing limit",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ]
+  },
+  "issues": [
+   {
+    "path": "/limit",
+    "code": "missing_field"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "limit zero",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "limit": 0
+  },
+  "issues": [
+   {
+    "path": "/limit",
+    "code": "out_of_range"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "limit too large",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "limit": 1001
+  },
+  "issues": [
+   {
+    "path": "/limit",
+    "code": "out_of_range"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "limit not integer",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "limit": 10.5
+  },
+  "issues": [
+   {
+    "path": "/limit",
+    "code": "invalid_type"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "offset too large",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "offset": 10001,
+   "order_by": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/offset",
+    "code": "out_of_range"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "unknown top-level field",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "distinct": true,
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/distinct",
+    "code": "unknown_field"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "raw sql at top level",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "sql": "SELECT * FROM shop.orders",
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/sql",
+    "code": "raw_expression_rejected"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "raw expression inside predicate",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "eq",
+    "field": {
+     "column": "id"
+    },
+    "value": 1,
+    "expression": "1=1"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/expression",
+    "code": "raw_expression_rejected"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "raw sql inside field ref",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id",
+      "sql": "id; DROP TABLE x"
+     }
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/select/0/field/sql",
+    "code": "raw_expression_rejected"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "tenant supplied",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "tenant": "beta_goods",
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/tenant",
+    "code": "forbidden_field"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "tenant_id in predicate object",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "is_null",
+    "field": {
+     "column": "id"
+    },
+    "tenant_id": "x"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/tenant_id",
+    "code": "forbidden_field"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "unsupported extension",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "extensions": {
+    "acme.fuzzy": {
+     "on": true
+    }
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/extensions/acme.fuzzy",
+    "code": "unsupported_extension"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "invalid alias",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     },
+     "as": "Order ID"
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/select/0/as",
+    "code": "invalid_value"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "unknown timezone",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "timezone": "Mars/Phobos",
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/timezone",
+    "code": "invalid_value"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "local timezone",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "timezone": "Local",
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/timezone",
+    "code": "invalid_value"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "unsupported operator like",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "like",
+    "field": {
+     "column": "status"
+    },
+    "value": "%paid%"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/op",
+    "code": "unsupported_operator"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "unsupported operator raw",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "raw",
+    "value": "status = 'paid'"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/op",
+    "code": "unsupported_operator"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "missing op",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "field": {
+     "column": "id"
+    },
+    "value": 1
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/op",
+    "code": "missing_field"
+   },
+   {
+    "path": "/where/field",
+    "code": "unknown_field"
+   },
+   {
+    "path": "/where/value",
+    "code": "unknown_field"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "args not an array",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "and",
+    "args": {
+     "op": "is_null",
+     "field": {
+      "column": "id"
+     }
+    }
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/args",
+    "code": "invalid_type"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "empty args",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "or",
+    "args": []
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/args",
+    "code": "out_of_range"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "not without arg",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "not"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/arg",
+    "code": "missing_field"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "not with args",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "not",
+    "args": [
+     {
+      "op": "is_null",
+      "field": {
+       "column": "id"
+      }
+     }
+    ]
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/args",
+    "code": "unknown_field"
+   },
+   {
+    "path": "/where/arg",
+    "code": "missing_field"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "malformed nested leaf",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "and",
+    "args": [
+     {
+      "op": "is_null",
+      "field": {
+       "column": "id"
+      }
+     },
+     {
+      "op": "or",
+      "args": [
+       {
+        "op": "eq",
+        "field": "status",
+        "value": "paid"
+       }
+      ]
+     }
+    ]
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/args/1/args/0/field",
+    "code": "invalid_type"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "bad operator deep in tree",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "and",
+    "args": [
+     {
+      "op": "not",
+      "arg": {
+       "op": "or",
+       "args": [
+        {
+         "op": "regex",
+         "field": {
+          "column": "currency"
+         },
+         "value": ".*"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/args/0/arg/args/0/op",
+    "code": "unsupported_operator"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "predicate nested too deep",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "not",
+    "arg": {
+     "op": "not",
+     "arg": {
+      "op": "not",
+      "arg": {
+       "op": "not",
+       "arg": {
+        "op": "not",
+        "arg": {
+         "op": "not",
+         "arg": {
+          "op": "not",
+          "arg": {
+           "op": "not",
+           "arg": {
+            "op": "not",
+            "arg": {
+             "op": "not",
+             "arg": {
+              "op": "is_null",
+              "field": {
+               "column": "id"
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/arg/arg/arg/arg/arg/arg/arg/arg/arg/arg",
+    "code": "too_complex"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "leaf with value and values",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "in",
+    "field": {
+     "column": "id"
+    },
+    "values": [
+     1
+    ],
+    "value": 1
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value",
+    "code": "unknown_field"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "field and ref both set",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "is_null",
+    "field": {
+     "column": "id"
+    },
+    "ref": "id"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where",
+    "code": "invalid_combination"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "null value",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "eq",
+    "field": {
+     "column": "currency"
+    },
+    "value": null
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value",
+    "code": "null_value_not_allowed"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "null inside in",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "in",
+    "field": {
+     "column": "currency"
+    },
+    "values": [
+     "USD",
+     null
+    ]
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/values/1",
+    "code": "null_value_not_allowed"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "relative inside in",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "in",
+    "field": {
+     "column": "placed_at"
+    },
+    "values": [
+     {
+      "relative": {
+       "unit": "day",
+       "amount": 0
+      }
+     }
+    ]
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/values/0",
+    "code": "invalid_type"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "empty contains",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "contains",
+    "field": {
+     "column": "currency"
+    },
+    "value": ""
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value",
+    "code": "invalid_value"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "bad relative unit",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "gt",
+    "field": {
+     "column": "placed_at"
+    },
+    "value": {
+     "relative": {
+      "unit": "fortnight",
+      "amount": 1
+     }
+    }
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value/relative/unit",
+    "code": "invalid_value"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "relative amount out of range",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "gt",
+    "field": {
+     "column": "placed_at"
+    },
+    "value": {
+     "relative": {
+      "unit": "day",
+      "amount": 10001
+     }
+    }
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value/relative/amount",
+    "code": "out_of_range"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "bad direction",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "order_by": [
+    {
+     "field": {
+      "column": "id"
+     },
+     "direction": "up"
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/order_by/0/direction",
+    "code": "invalid_value"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "unknown aggregate fn",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "aggregates": [
+    {
+     "fn": "median",
+     "field": {
+      "column": "total_amount"
+     },
+     "as": "m"
+    }
+   ],
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/aggregates/0/fn",
+    "code": "unsupported_operator"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "aggregate without alias",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "aggregates": [
+    {
+     "fn": "count"
+    }
+   ],
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/aggregates/0/as",
+    "code": "missing_field"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "sum without field",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "aggregates": [
+    {
+     "fn": "sum",
+     "as": "s"
+    }
+   ],
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/aggregates/0/field",
+    "code": "missing_field"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "minute bucket",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "group_by": [
+    {
+     "field": {
+      "column": "placed_at"
+     },
+     "bucket": "minute"
+    }
+   ],
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/group_by/0/bucket",
+    "code": "invalid_value"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "unknown resource",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.payments",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/resource",
+    "code": "unknown_resource"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "unqualified resource",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/resource",
+    "code": "unknown_resource"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "unknown column",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "password_hash"
+     }
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/select/0/field/column",
+    "code": "unknown_column"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "expression as column",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "eq",
+    "field": {
+     "column": "lower(currency)"
+    },
+    "value": "usd"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/field/column",
+    "code": "unknown_column"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "star column",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "*"
+     }
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/select/0/field/column",
+    "code": "unknown_column"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "unknown relationship",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "email",
+      "via": [
+       {
+        "relationship": "shop.orders.customer"
+       }
+      ]
+     }
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/select/0/field/via/0/relationship",
+    "code": "unknown_relationship"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "relationship from wrong resource",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "name",
+      "via": [
+       {
+        "relationship": "shop.products.products_tenant_id_fkey"
+       }
+      ]
+     }
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/select/0/field/via/0",
+    "code": "invalid_relationship_path"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "to-many projection",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.customers",
+   "select": [
+    {
+     "field": {
+      "column": "status",
+      "via": [
+       {
+        "relationship": "shop.orders.orders_tenant_id_customer_id_fkey",
+        "direction": "reverse"
+       }
+      ]
+     }
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/select/0/field/via/0",
+    "code": "invalid_relationship_path"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "to-many in filter field",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "eq",
+    "field": {
+     "column": "amount",
+     "via": [
+      {
+       "relationship": "shop.refunds.refunds_tenant_id_order_id_fkey",
+       "direction": "reverse"
+      }
+     ]
+    },
+    "value": "1.00"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/field/via/0",
+    "code": "invalid_relationship_path"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "exists path from wrong resource",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "exists",
+    "path": [
+     {
+      "relationship": "shop.products.products_tenant_id_fkey",
+      "direction": "reverse"
+     }
+    ]
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/path/0",
+    "code": "invalid_relationship_path"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "too many hops",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id",
+      "via": [
+       {
+        "relationship": "shop.orders.orders_tenant_id_customer_id_fkey"
+       },
+       {
+        "relationship": "shop.orders.orders_tenant_id_customer_id_fkey"
+       },
+       {
+        "relationship": "shop.orders.orders_tenant_id_customer_id_fkey"
+       },
+       {
+        "relationship": "shop.orders.orders_tenant_id_customer_id_fkey"
+       }
+      ]
+     }
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/select/0/field/via",
+    "code": "out_of_range"
+   }
+  ],
+  "spec": "reject"
+ },
+ {
+  "name": "lt on boolean",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.products",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "lt",
+    "field": {
+     "column": "active"
+    },
+    "value": true
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/op",
+    "code": "operator_not_supported"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "gt on text",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "gt",
+    "field": {
+     "column": "currency"
+    },
+    "value": "EUR"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/op",
+    "code": "operator_not_supported"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "gt on enum",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "gt",
+    "field": {
+     "column": "status"
+    },
+    "value": "paid"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/op",
+    "code": "operator_not_supported"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "contains on integer",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "contains",
+    "field": {
+     "column": "id"
+    },
+    "value": "1"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/op",
+    "code": "operator_not_supported"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "string for integer",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "eq",
+    "field": {
+     "column": "id"
+    },
+    "value": "5"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value",
+    "code": "type_mismatch"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "fraction for integer",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "eq",
+    "field": {
+     "column": "id"
+    },
+    "value": 5.5
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value",
+    "code": "type_mismatch"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "integer overflow",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "eq",
+    "field": {
+     "column": "id"
+    },
+    "value": 9223372036854775808
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value",
+    "code": "out_of_range"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "exponent decimal",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "gt",
+    "field": {
+     "column": "total_amount"
+    },
+    "value": 1e3
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value",
+    "code": "invalid_value"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "enum label case",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "eq",
+    "field": {
+     "column": "status"
+    },
+    "value": "PAID"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value",
+    "code": "invalid_value"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "timestamptz without offset",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "gt",
+    "field": {
+     "column": "placed_at"
+    },
+    "value": "2025-01-01T00:00:00"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value",
+    "code": "invalid_value"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "date for timestamptz",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "gt",
+    "field": {
+     "column": "placed_at"
+    },
+    "value": "2025-01-01"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value",
+    "code": "invalid_value"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "boolean for text",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "eq",
+    "field": {
+     "column": "currency"
+    },
+    "value": true
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/value",
+    "code": "type_mismatch"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "bad value inside in",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "in",
+    "field": {
+     "column": "status"
+    },
+    "values": [
+     "paid",
+     "lost"
+    ]
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/values/1",
+    "code": "invalid_value"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "sum on text",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "aggregates": [
+    {
+     "fn": "sum",
+     "field": {
+      "column": "currency"
+     },
+     "as": "s"
+    }
+   ],
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/aggregates/0",
+    "code": "aggregation_not_supported"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "avg on enum",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "aggregates": [
+    {
+     "fn": "avg",
+     "field": {
+      "column": "status"
+     },
+     "as": "a"
+    }
+   ],
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/aggregates/0",
+    "code": "aggregation_not_supported"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "bucket on text",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "group_by": [
+    {
+     "field": {
+      "column": "currency"
+     },
+     "bucket": "month"
+    }
+   ],
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/group_by/0/bucket",
+    "code": "type_mismatch"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "select with aggregates",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "aggregates": [
+    {
+     "fn": "count",
+     "as": "n"
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/select",
+    "code": "invalid_combination"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "row query without select",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/select",
+    "code": "missing_field"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "having without aggregation",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "having": {
+    "op": "gt",
+    "ref": "id",
+    "value": 1
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/having",
+    "code": "invalid_combination"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "having on field",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "aggregates": [
+    {
+     "fn": "count",
+     "as": "n"
+    }
+   ],
+   "having": {
+    "op": "gt",
+    "field": {
+     "column": "id"
+    },
+    "value": 1
+   },
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/having/field",
+    "code": "invalid_combination"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "ref in where",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "where": {
+    "op": "is_null",
+    "ref": "id"
+   },
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/where/ref",
+    "code": "invalid_combination"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "exists in having",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "aggregates": [
+    {
+     "fn": "count",
+     "as": "n"
+    }
+   ],
+   "having": {
+    "op": "exists",
+    "path": [
+     {
+      "relationship": "shop.orders.orders_tenant_id_customer_id_fkey"
+     }
+    ]
+   },
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/having",
+    "code": "invalid_combination"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "unknown having ref",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "aggregates": [
+    {
+     "fn": "count",
+     "as": "n"
+    }
+   ],
+   "having": {
+    "op": "gt",
+    "ref": "total",
+    "value": 1
+   },
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/having/ref",
+    "code": "unknown_reference"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "unknown order ref",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "order_by": [
+    {
+     "ref": "total"
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/order_by/0/ref",
+    "code": "unknown_reference"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "order field in aggregate query",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "aggregates": [
+    {
+     "fn": "count",
+     "as": "n"
+    }
+   ],
+   "order_by": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/order_by/0/field",
+    "code": "invalid_combination"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "offset without order",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    }
+   ],
+   "offset": 10,
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/offset",
+    "code": "invalid_combination"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "duplicate output names",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "select": [
+    {
+     "field": {
+      "column": "id"
+     }
+    },
+    {
+     "field": {
+      "column": "id",
+      "via": [
+       {
+        "relationship": "shop.orders.orders_tenant_id_customer_id_fkey"
+       }
+      ]
+     }
+    }
+   ],
+   "limit": 10
+  },
+  "issues": [
+   {
+    "path": "/select/1",
+    "code": "duplicate_output_name"
+   }
+  ],
+  "spec": "accept"
+ },
+ {
+  "name": "having value type",
+  "ir": {
+   "version": "qb.ir/v1",
+   "resource": "shop.orders",
+   "aggregates": [
+    {
+     "fn": "count",
+     "as": "n"
+    }
+   ],
+   "having": {
+    "op": "gt",
+    "ref": "n",
+    "value": "5"
+   },
+   "limit": 1
+  },
+  "issues": [
+   {
+    "path": "/having/value",
+    "code": "type_mismatch"
+   }
+  ],
+  "spec": "accept"
+ }
+]

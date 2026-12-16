@@ -1,0 +1,18 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.orders",
+  "where": {"op": "ne", "field": {"column": "status"}, "value": "cancelled"},
+  "group_by": [
+    {"field": {"column": "placed_at"}, "bucket": "month", "as": "month"},
+    {"field": {"column": "currency"}}
+  ],
+  "aggregates": [
+    {"fn": "count", "as": "orders"},
+    {"fn": "sum", "field": {"column": "total_amount"}, "as": "revenue"},
+    {"fn": "count_distinct", "field": {"column": "customer_id"}, "as": "customers"}
+  ],
+  "having": {"op": "gt", "ref": "revenue", "value": "1000.00"},
+  "order_by": [{"ref": "month"}, {"ref": "revenue", "direction": "desc"}],
+  "limit": 120,
+  "timezone": "Europe/Berlin"
+}

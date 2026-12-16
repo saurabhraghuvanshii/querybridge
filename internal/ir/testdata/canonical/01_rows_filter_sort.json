@@ -1,0 +1,40 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.orders",
+  "select": [
+    {
+      "field": {
+        "column": "id"
+      }
+    },
+    {
+      "field": {
+        "column": "status"
+      }
+    },
+    {
+      "field": {
+        "column": "total_amount"
+      },
+      "as": "total"
+    }
+  ],
+  "where": {
+    "op": "eq",
+    "field": {
+      "column": "status"
+    },
+    "value": "paid"
+  },
+  "order_by": [
+    {
+      "field": {
+        "column": "placed_at"
+      },
+      "direction": "desc",
+      "nulls": "last"
+    }
+  ],
+  "limit": 50,
+  "timezone": "UTC"
+}

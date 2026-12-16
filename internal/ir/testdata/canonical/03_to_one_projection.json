@@ -1,0 +1,57 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.orders",
+  "select": [
+    {
+      "field": {
+        "column": "id"
+      }
+    },
+    {
+      "field": {
+        "via": [
+          {
+            "relationship": "shop.orders.orders_tenant_id_customer_id_fkey",
+            "direction": "forward"
+          }
+        ],
+        "column": "full_name"
+      },
+      "as": "customer_name"
+    },
+    {
+      "field": {
+        "via": [
+          {
+            "relationship": "shop.orders.orders_tenant_id_customer_id_fkey",
+            "direction": "forward"
+          }
+        ],
+        "column": "tier"
+      },
+      "as": "customer_tier"
+    }
+  ],
+  "where": {
+    "op": "eq",
+    "field": {
+      "via": [
+        {
+          "relationship": "shop.orders.orders_tenant_id_customer_id_fkey",
+          "direction": "forward"
+        }
+      ],
+      "column": "tier"
+    },
+    "value": "gold"
+  },
+  "order_by": [
+    {
+      "ref": "customer_name",
+      "direction": "asc",
+      "nulls": "first"
+    }
+  ],
+  "limit": 25,
+  "timezone": "UTC"
+}
