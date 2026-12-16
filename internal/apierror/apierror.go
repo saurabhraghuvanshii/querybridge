@@ -36,6 +36,10 @@ const (
 	// Phase 03: schema discovery.
 	CodeIntrospectionNotConfigured Code = "introspection_not_configured"
 	CodeIntrospectionFailed        Code = "introspection_failed"
+	// Phase 05: generate/validate need a registered schema; an engine that
+	// produces IR failing validation is a gateway-side failure.
+	CodeSchemaNotRegistered Code = "schema_not_registered"
+	CodeGenerationFailed    Code = "generation_failed"
 )
 
 // AllCodes lists every code the gateway can emit.
@@ -45,7 +49,7 @@ func AllCodes() []Code {
 		CodeTenantNotAllowed, CodeInsufficientScope, CodeNotFound, CodeMethodNotAllowed,
 		CodeConflict, CodePayloadTooLarge, CodeUnsupportedMediaType, CodeUnsupportedAPIVersion,
 		CodeExecutionDisabled, CodeEngineUnavailable, CodeServiceUnavailable, CodeInternal,
-		CodeIntrospectionNotConfigured, CodeIntrospectionFailed,
+		CodeIntrospectionNotConfigured, CodeIntrospectionFailed, CodeSchemaNotRegistered, CodeGenerationFailed,
 	}
 }
 

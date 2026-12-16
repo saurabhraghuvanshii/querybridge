@@ -72,6 +72,9 @@ func (m *MemoryStore) Update(_ context.Context, tenantID, id string, u Update) (
 	if u.Description != nil {
 		d.Description = *u.Description
 	}
+	if u.SetTenantColumn {
+		d.TenantColumn = u.TenantColumn
+	}
 	if u.SetIntrospectionRef {
 		d.IntrospectionCredentialRef = u.IntrospectionRef
 	}

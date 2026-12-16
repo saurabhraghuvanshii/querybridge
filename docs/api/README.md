@@ -2,7 +2,7 @@
 
 The contract is [`api/openapi.yaml`](../../api/openapi.yaml). This page is the practical guide. Decisions: [ADR 0007](../adr/0007-api-key-and-principal-headers.md) (authentication), [ADR 0008](../adr/0008-versioned-api-contract-and-typed-errors.md) (versioning and errors), [ADR 0009](../adr/0009-deployment-modes-and-engines.md) (modes and engines), [ADR 0011](../adr/0011-schema-registry-and-introspection.md) (schema registry and introspection).
 
-> **Current capability:** the contract, authentication, tenant isolation, datasource registration and the schema registry (introspection, versioned snapshots, diffs, overrides) are real. Query generation is served by either the `unavailable` engine (production default, 503) or the deterministic **fake** engine (`QB_ENGINE=fake`, responses marked `simulated: true`). The real natural-language pipeline arrives in later phases.
+> **Current capability:** the contract, authentication, tenant isolation, datasource registration and the schema registry (introspection, versioned snapshots, diffs, overrides) are real. Generate and validate plan against the registered schema. They validate `qb.ir/v1` and compile it to parameterized PostgreSQL, scoped to the caller's tenant when the datasource has a `tenant_column`. The IR itself comes from either the `unavailable` engine (production default, 503) or the deterministic **fake** engine (`QB_ENGINE=fake`, responses marked `simulated: true`). The real natural-language pipeline arrives in later phases.
 
 ## 1. Get an API key
 ```bash
@@ -49,10 +49,10 @@ A complete runnable walkthrough, including the rejection cases, is in [`sdk/type
 | `POST /v1/datasources` | `datasources:write` | `generation_only` (default, no credentials) or `execution` (needs `credential_ref`, currently 403 `execution_disabled`) |
 | `GET /v1/datasources?limit=&cursor=` | `datasources:read` | Tenant-scoped, ordered by id; page with `next_cursor` |
 | `GET /v1/datasources/{id}` | `datasources:read` | Another tenant's id returns 404 |
-| `POST /v1/queries/generate` | `query:generate` | `{datasource_id, question, options.max_rows}` returns IR plus a parameterized query, or a clarification |
-| `POST /v1/queries/validate` | `query:generate` | Revalidates (edited) IR and returns issues or the compiled query |
+| `POST /v1/queries/generate` | `query:generate` | `{datasource_id, question, options.max_rows}` returns canonical `qb.ir/v1` plus the compiled query, or a clarification. Needs a registered schema (409 `schema_not_registered`); engine output that does not validate is 502 `generation_failed` |
+| `POST /v1/queries/validate` | `query:generate` | Revalidates (edited) `qb.ir/v1` and returns `issues`, or the canonical IR and compiled query |
 | `POST /v1/queries/execute` | `query:execute` | Disabled: 403 `execution_disabled` (generation-only mode) |
-| `PATCH /v1/datasources/{id}` | `datasources:write` | Update `description` and/or `introspection_credential_ref` (`null` clears it) |
+| `PATCH /v1/datasources/{id}` | `datasources:write` | Update `description`, `introspection_credential_ref` and/or `tenant_column` (`null` clears either) |
 | `GET /v1/datasources/{id}/schema` | `schema:read` | Effective schema: the latest snapshot with overrides applied, plus `issues` |
 | `POST /v1/datasources/{id}/schema/discover` | `schema:write` | `{schemas:[…]}`. The gateway introspects using `introspection_credential_ref`. Returns 201 for a new version, 200 if unchanged |
 | `GET`/`POST /v1/datasources/{id}/schema/snapshots` | `schema:read` / `schema:write` | List versions (newest first) / upload a snapshot (4 MiB max). Returns 201 for a new version, 200 if unchanged |
@@ -60,7 +60,9 @@ A complete runnable walkthrough, including the rejection cases, is in [`sdk/type
 | `GET /v1/datasources/{id}/schema/diff?from=&to=` | `schema:read` | Structural diff; `to` defaults to the latest |
 | `GET`/`PUT /v1/datasources/{id}/schema/overrides` | `schema:read` / `schema:write` | Descriptions, synonyms, hidden objects, declared relationships. `PUT` needs the current `revision` (409 on conflict) |
 
-Returned SQL contains only positional placeholders. Values, including the tenant, are in `parameters`. Bind them with your driver; never interpolate them.
+Returned SQL is a single `SELECT` with typed positional placeholders only (`$2::numeric`). Values are in `parameters`, and `columns` describes the result. Bind the parameters with your driver; never interpolate them. Every identifier comes from the registry and is quoted.
+
+**Tenant scoping.** Set `tenant_column` (for example `"tenant_id"`) on multi-tenant datasources. Every table a query reads (base table, joins and `EXISTS` subqueries) is then restricted to `<tenant_column> = $1`, and `$1` is always the authenticated `QB-Tenant`. A table without that column makes the IR invalid (`tenant_scope_unavailable`). Without `tenant_column`, queries are unscoped and carry a `not_tenant_scoped` warning. That is only appropriate for single-tenant databases or ones that enforce row-level security themselves.
 
 ## 4. Registering a schema
 There are two ways to get a schema into the registry. Both produce the same normalized `qb.schema/v1` document and the same content hash.
@@ -99,13 +101,13 @@ Schema names, comments and check expressions are **untrusted metadata**. `hidden
 | 400 | `invalid_request`, `forbidden_field`, `invalid_principal`, `unsupported_api_version` |
 | 401 | `unauthenticated` (all key problems look the same) |
 | 403 | `tenant_not_allowed`, `insufficient_scope`, `execution_disabled` |
-| 404 / 405 / 409 | `not_found`, `method_not_allowed`, `conflict`, `introspection_not_configured` (409) |
+| 404 / 405 / 409 | `not_found`, `method_not_allowed`, `conflict`, `introspection_not_configured` (409), `schema_not_registered` (409) |
 | 413 / 415 | `payload_too_large` (64 KiB; snapshots 4 MiB; overrides 1 MiB), `unsupported_media_type` |
-| 502 | `introspection_failed` |
+| 502 | `introspection_failed`, `generation_failed` |
 | 503 | `engine_unavailable`, `service_unavailable` |
 | 500 | `internal_error` |
 
 Quote `request_id` (also in the `X-Request-Id` header) when reporting problems.
 
 ## 6. Compatibility
-v1 changes are additive. While the spec is `-draft`, breaking changes are possible and are listed in [CHANGELOG.md](CHANGELOG.md). The `ir` body of `/v1/queries/*` is still the provisional `qb.ir/v0-draft`. Its typed successor `qb.ir/v1` is specified in [docs/ir/README.md](../ir/README.md) and published as the `IRv1Query` schema; the endpoints switch to it together with the compiler in phase 05. Until then you can check plans offline with `querybridge ir validate`.
+v1 changes are additive. While the spec is `-draft`, breaking changes are possible and are listed in [CHANGELOG.md](CHANGELOG.md). `/v1/queries/*` use `qb.ir/v1`, specified in [docs/ir/README.md](../ir/README.md) and published as the `IRv1Query` schema. The provisional `qb.ir/v0-draft` was removed in 1.0.0-draft.4. Plans can also be checked offline with `querybridge ir validate`.

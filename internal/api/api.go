@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
@@ -56,9 +57,14 @@ type Deps struct {
 	// Discoverer performs gateway-side introspection; nil disables
 	// POST .../schema/discover (503).
 	Discoverer Discoverer
+	// Clock supplies "now" for relative time values in IR; time.Now when nil.
+	Clock func() time.Time
 }
 
-type server struct{ Deps }
+type server struct {
+	Deps
+	planner *query.Planner
+}
 
 // Route is one method+path the API serves (used by the contract test to
 // check router and OpenAPI document agree).
@@ -111,7 +117,10 @@ func NewHandler(d Deps) http.Handler {
 	if d.Auth == nil {
 		d.Auth = auth.NewAuthenticator(auth.KeyFile{Version: auth.KeyFileVersion}, nil)
 	}
-	s := &server{d}
+	s := &server{Deps: d}
+	if d.Schemas != nil {
+		s.planner = &query.Planner{Registry: d.Schemas, Now: d.Clock}
+	}
 
 	// Group by pattern so wrong methods get a JSON 405 with Allow.
 	byPattern := map[string]map[string]http.HandlerFunc{}

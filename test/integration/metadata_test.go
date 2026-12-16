@@ -22,6 +22,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/httpserver"
 	"github.com/saurabhraghuvanshii/querybridge/internal/metastore"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
+	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
 func openMeta(t *testing.T) *metastore.Store {
@@ -214,6 +215,8 @@ func TestDatabaseConstraintsBackstopValidation(t *testing.T) {
 		"bad id":                       func(d *datasource.Datasource) { d.ID = "1; DROP TABLE x" },
 		"bad kind":                     func(d *datasource.Datasource) { d.Kind = "mysql" },
 		"raw DSN as introspection ref": func(d *datasource.Datasource) { d.IntrospectionCredentialRef = &secret },
+		"qualified tenant column":      func(d *datasource.Datasource) { c := "shop.tenant_id"; d.TenantColumn = &c },
+		"empty tenant column":          func(d *datasource.Datasource) { c := ""; d.TenantColumn = &c },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -241,7 +244,7 @@ func TestAPIOverPostgres(t *testing.T) {
 	kf := auth.KeyFile{Version: 1, Keys: []auth.KeyRecord{{ID: k.KeyID, ApplicationID: "it_app",
 		SecretSHA256: k.SecretSHA256, Tenants: []string{"alpha_outfitters", "beta_books"}, Scopes: auth.AllScopes()}}}
 	v1 := api.NewHandler(api.Deps{Auth: auth.NewAuthenticator(kf, nil),
-		Datasources: datasource.NewPGStore(s.Pool()), Engine: query.FakeEngine{}})
+		Datasources: datasource.NewPGStore(s.Pool()), Schemas: schema.NewPGRegistry(s.Pool()), Engine: query.FakeEngine{}})
 	hh := health.NewHandler("querybridge-gateway", "it", 2*time.Second, nil, s)
 	srv := httptest.NewServer(httpserver.NewHandler(hh, v1, nil))
 	defer srv.Close()
@@ -266,8 +269,8 @@ func TestAPIOverPostgres(t *testing.T) {
 	}
 
 	name := uniqueName("api")
-	code, ds := call("POST", "/v1/datasources", "alpha_outfitters", `{"name":"`+name+`","kind":"postgresql"}`)
-	if code != 201 {
+	code, ds := call("POST", "/v1/datasources", "alpha_outfitters", `{"name":"`+name+`","kind":"postgresql","tenant_column":"tenant_id"}`)
+	if code != 201 || ds["tenant_column"] != "tenant_id" {
 		t.Fatalf("create: %d %v", code, ds)
 	}
 	id := ds["id"].(string)
@@ -275,8 +278,30 @@ func TestAPIOverPostgres(t *testing.T) {
 		t.Fatalf("cross-tenant get: %d", code)
 	}
 	code, m := call("POST", "/v1/queries/generate", "alpha_outfitters", `{"datasource_id":"`+id+`","question":"orders"}`)
+	if code != 409 || m["error"].(map[string]any)["code"] != "schema_not_registered" {
+		t.Fatalf("generate without schema: %d %v", code, m)
+	}
+	snap, _ := json.Marshal(discover(t, mustEnv(t, envReadonlyDSN), "shop"))
+	if code, m := call("POST", "/v1/datasources/"+id+"/schema/snapshots", "alpha_outfitters", string(snap)); code != 201 {
+		t.Fatalf("upload: %d %v", code, m)
+	}
+	code, m = call("POST", "/v1/queries/generate", "alpha_outfitters", `{"datasource_id":"`+id+`","question":"orders"}`)
 	if code != 200 || m["simulated"] != true {
 		t.Fatalf("generate: %d %v", code, m)
+	}
+	q := m["query"].(map[string]any)
+	if !strings.Contains(q["text"].(string), `t0."tenant_id" = $1::text`) ||
+		q["parameters"].([]any)[0].(map[string]any)["value"] != "alpha_outfitters" {
+		t.Fatalf("generate not tenant scoped: %v", q)
+	}
+	// tenant_column persists, and clearing it is recorded (and warned about).
+	if code, m := call("PATCH", "/v1/datasources/"+id, "alpha_outfitters", `{"tenant_column":null}`); code != 200 || m["tenant_column"] != nil {
+		t.Fatalf("clear tenant_column: %d %v", code, m)
+	}
+	code, m = call("POST", "/v1/queries/validate", "alpha_outfitters",
+		`{"datasource_id":"`+id+`","ir":{"version":"qb.ir/v1","resource":"shop.orders","limit":1,"select":[{"field":{"column":"id"}}]}}`)
+	if code != 200 || m["valid"] != true || m["warnings"].([]any)[0].(map[string]any)["code"] != "not_tenant_scoped" {
+		t.Fatalf("validate unscoped: %d %v", code, m)
 	}
 	code, m = call("POST", "/v1/datasources", "alpha_outfitters", `{"name":"x_`+name+`","kind":"postgresql","tenant_id":"beta_books"}`)
 	if code != 400 || m["error"].(map[string]any)["code"] != "forbidden_field" {

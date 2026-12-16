@@ -1,5 +1,27 @@
 # API changelog
 
+## 1.0.0-draft.4 (phase 05)
+**Breaking** for `/v1/queries/*`, as announced in draft.3.
+- `generate`, `validate` and `execute` take `qb.ir/v1` (`IRv1Query`). The provisional `IR` component and `qb.ir/v0-draft` are removed, and v0 documents are now invalid (`unsupported_version`).
+- `generate` and `validate` now validate the IR against the datasource's latest registered schema and compile it to parameterized PostgreSQL:
+  - with no snapshot they return 409 `schema_not_registered`;
+  - `generate` returns 502 `generation_failed` when the engine's output does not validate or compile (the output is never returned).
+- `ValidateResponse`:
+  - removed `engine` and `simulated`;
+  - added `warnings`, `ir` (canonical, only when valid) and `schema`;
+  - `issues[].code` uses the IR issue codes plus `tenant_scope_unavailable` and `unsafe_join`.
+- `GenerateResponse`: `ir` is the canonical `IRv1Query`; new `schema` (`SchemaRef`).
+- `CompiledQuery`: new required `columns` (name, category, array, enum, nullable); `parameters[].type` is the PostgreSQL cast type.
+- `Warning`: new optional `path`. New warning code `not_tenant_scoped`.
+- `Datasource`: new `tenant_column` (nullable, required in responses). It can be set on create and changed or cleared with `PATCH`.
+- New error codes: `schema_not_registered` (409) and `generation_failed` (502).
+
+**Migration for clients**
+1. Register or upload a schema snapshot before calling generate or validate.
+2. Set `tenant_column` on multi-tenant datasources.
+3. Send `qb.ir/v1` documents.
+4. Stop reading `ValidateResponse.engine` and `simulated`.
+
 ## 1.0.0-draft.3 (phase 04)
 Additive. No endpoint, request or response changes.
 - New schema components `IRv1Query` and `IRv1*` describe the typed IR `qb.ir/v1` (specification: [docs/ir/README.md](../ir/README.md)).

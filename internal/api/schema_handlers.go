@@ -154,7 +154,7 @@ func (s *server) updateDatasource(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Logger.Info("datasource updated", "request_id", r.Header.Get("X-Request-Id"), "tenant", p.Tenant,
 		"application_id", p.ApplicationID, "datasource_id", ds.ID,
-		"introspection_ref_changed", u.SetIntrospectionRef)
+		"introspection_ref_changed", u.SetIntrospectionRef, "tenant_column_changed", u.SetTenantColumn)
 	writeJSON(w, http.StatusOK, ds)
 }
 

@@ -19,12 +19,12 @@ type PGStore struct {
 // NewPGStore returns a Postgres-backed Store.
 func NewPGStore(pool *pgxpool.Pool) *PGStore { return &PGStore{pool: pool} }
 
-const columns = `id, tenant_id, name, kind, mode, credential_ref, introspection_credential_ref, description,
-  created_by_app, created_by_subject, created_at, updated_at`
+const columns = `id, tenant_id, name, kind, mode, credential_ref, introspection_credential_ref, tenant_column,
+  description, created_by_app, created_by_subject, created_at, updated_at`
 
 func scan(row pgx.Row) (Datasource, error) {
 	var d Datasource
-	err := row.Scan(&d.ID, &d.TenantID, &d.Name, &d.Kind, &d.Mode, &d.CredentialRef, &d.IntrospectionCredentialRef, &d.Description,
+	err := row.Scan(&d.ID, &d.TenantID, &d.Name, &d.Kind, &d.Mode, &d.CredentialRef, &d.IntrospectionCredentialRef, &d.TenantColumn, &d.Description,
 		&d.CreatedByApp, &d.CreatedBySubject, &d.CreatedAt, &d.UpdatedAt)
 	return d, err
 }
@@ -32,12 +32,12 @@ func scan(row pgx.Row) (Datasource, error) {
 // Create inserts ds. created_at/updated_at are assigned by the database.
 func (s *PGStore) Create(ctx context.Context, ds Datasource) (Datasource, error) {
 	row := s.pool.QueryRow(ctx, `INSERT INTO qb_meta.datasources
-	  (id, tenant_id, name, kind, mode, credential_ref, introspection_credential_ref, description,
-	   created_by_app, created_by_subject)
-	  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	  (id, tenant_id, name, kind, mode, credential_ref, introspection_credential_ref, tenant_column,
+	   description, created_by_app, created_by_subject)
+	  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	  RETURNING `+columns,
 		ds.ID, ds.TenantID, ds.Name, ds.Kind, ds.Mode, ds.CredentialRef, ds.IntrospectionCredentialRef,
-		ds.Description, ds.CreatedByApp, ds.CreatedBySubject)
+		ds.TenantColumn, ds.Description, ds.CreatedByApp, ds.CreatedBySubject)
 	out, err := scan(row)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -84,9 +84,11 @@ func (s *PGStore) Update(ctx context.Context, tenantID, id string, u Update) (Da
 	row := s.pool.QueryRow(ctx, `UPDATE qb_meta.datasources SET
 	    description = coalesce($3, description),
 	    introspection_credential_ref = CASE WHEN $4 THEN $5 ELSE introspection_credential_ref END,
+	    tenant_column = CASE WHEN $6 THEN $7 ELSE tenant_column END,
 	    updated_at = now()
 	  WHERE tenant_id = $1 AND id = $2
-	  RETURNING `+columns, tenantID, id, u.Description, u.SetIntrospectionRef, u.IntrospectionRef)
+	  RETURNING `+columns, tenantID, id, u.Description, u.SetIntrospectionRef, u.IntrospectionRef,
+		u.SetTenantColumn, u.TenantColumn)
 	d, err := scan(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Datasource{}, ErrNotFound

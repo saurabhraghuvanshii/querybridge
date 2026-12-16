@@ -139,6 +139,17 @@ code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $API_KE
 [ "$code" = "404" ] || fail "beta reading alpha's schema returned $code, want 404"
 echo "ok: effective schema has 6 resources; other tenant -> 404"
 
+log "compiler (phase 05): gateway validates and compiles qb.ir/v1 for the discovered schema"
+curl -fsS "${hdr[@]}" -X PATCH "$GATEWAY/v1/datasources/$DS_ID" -d '{"tenant_column":"tenant_id"}' >/dev/null
+val="$(curl -fsS "${hdr[@]}" -X POST "$GATEWAY/v1/queries/validate" -d '{"datasource_id":"'"$DS_ID"'","ir":{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"select":[{"field":{"column":"id"}}],"where":{"op":"exists","path":[{"relationship":"shop.refunds.refunds_tenant_id_order_id_fkey","direction":"reverse"}]}}}')"
+[ "$(echo "$val" | json_field valid)" = "true" ] || fail "validate: $val"
+echo "$val" | json_field query.text | grep -q 'EXISTS (SELECT 1 FROM "shop"."refunds"' || fail "no EXISTS in compiled query: $val"
+[ "$(echo "$val" | json_field query.parameters.0.value)" = "alpha_outfitters" ] || fail "tenant not bound as \$1: $val"
+echo "compiled: $(echo "$val" | json_field query.text)"
+smuggle="$(curl -fsS "${hdr[@]}" -X POST "$GATEWAY/v1/queries/validate" -d '{"datasource_id":"'"$DS_ID"'","ir":{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"tenant_id":"beta_books"}}')"
+[ "$(echo "$smuggle" | json_field valid)" = "false" ] && echo "$smuggle" | grep -q forbidden_field || fail "smuggled tenant accepted: $smuggle"
+echo "ok: generate/validate compile against the registered schema; tenant bound as \$1; smuggled tenant -> forbidden_field"
+
 log "typed IR (phase 04): offline validation against a freshly introspected snapshot"
 IR_TMP="$(mktemp -d)"
 QB_INTROSPECT_DSN="postgres://qb_readonly:${RO_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/shop_fixture?sslmode=disable" \

@@ -4,18 +4,71 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
+	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
+	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
 var (
-	principal = auth.Principal{Tenant: "alpha_outfitters", Subject: "u1"}
-	ds        = datasource.Datasource{ID: "ds_00000000000000000000000000000001", TenantID: "alpha_outfitters"}
+	principal  = auth.Principal{Tenant: "alpha_outfitters", Subject: "u1"}
+	tenantCol  = "tenant_id"
+	ds         = datasource.Datasource{ID: "ds_00000000000000000000000000000001", TenantID: "alpha_outfitters", TenantColumn: &tenantCol}
+	unscopedDS = datasource.Datasource{ID: "ds_00000000000000000000000000000002", TenantID: "alpha_outfitters"}
+	fixedNow   = time.Date(2026, 3, 15, 10, 30, 0, 0, time.UTC)
 )
+
+func shopSnapshot(t *testing.T) schema.Snapshot {
+	t.Helper()
+	raw, err := os.ReadFile("../../test/integration/testdata/shop_schema.golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s schema.Snapshot
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// planner returns a Planner whose registry holds the shop snapshot for ds
+// and unscopedDS, plus overrides hiding customers.email for ds.
+func planner(t *testing.T) *Planner {
+	t.Helper()
+	reg := schema.NewMemoryRegistry(func(_ context.Context, tenant, id string) bool {
+		return tenant == "alpha_outfitters" && (id == ds.ID || id == unscopedDS.ID || id == "ds_00000000000000000000000000000003")
+	})
+	ctx := context.Background()
+	for _, id := range []string{ds.ID, unscopedDS.ID} {
+		if _, _, err := reg.PutSnapshot(ctx, "alpha_outfitters", id, schema.MethodUpload, shopSnapshot(t), schema.Actor{App: "a", Subject: "s"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	o := schema.Overrides{Resources: map[string]schema.ResourceOverride{
+		"shop.customers": {Columns: map[string]schema.ColumnOverride{"email": {Hidden: true}}}}}
+	if err := schema.ValidateOverrides(&o); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.PutOverrides(ctx, "alpha_outfitters", ds.ID, 0, o, schema.Actor{}); err != nil {
+		t.Fatal(err)
+	}
+	return &Planner{Registry: reg, Now: func() time.Time { return fixedNow }}
+}
+
+func load(t *testing.T, p *Planner, d datasource.Datasource) *SchemaContext {
+	t.Helper()
+	sc, err := p.Load(context.Background(), "alpha_outfitters", d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sc
+}
 
 func TestNewEngine(t *testing.T) {
 	for name, want := range map[string]string{"": EngineUnavailable, "unavailable": EngineUnavailable, "fake": EngineFake} {
@@ -30,19 +83,29 @@ func TestNewEngine(t *testing.T) {
 }
 
 func TestUnavailableEngineFailsClosed(t *testing.T) {
-	var e UnavailableEngine
-	_, err1 := e.Generate(context.Background(), principal, ds, GenerateRequest{})
-	_, err2 := e.Validate(context.Background(), principal, ds, json.RawMessage(`{}`))
-	for _, err := range []error{err1, err2} {
-		var apiErr *apierror.Error
-		if !errors.As(err, &apiErr) || apiErr.Code != apierror.CodeEngineUnavailable || apiErr.Status != 503 {
-			t.Fatalf("got %v", err)
-		}
+	_, err := UnavailableEngine{}.Generate(context.Background(), principal, ds, &schema.Effective{}, GenerateRequest{})
+	var apiErr *apierror.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != apierror.CodeEngineUnavailable || apiErr.Status != 503 {
+		t.Fatalf("got %v", err)
 	}
 }
 
-func TestFakeGenerate(t *testing.T) {
-	var e FakeEngine
+func TestLoadRequiresRegisteredSchema(t *testing.T) {
+	p := planner(t)
+	_, err := p.Load(context.Background(), "alpha_outfitters", datasource.Datasource{ID: "ds_00000000000000000000000000000003"})
+	var apiErr *apierror.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != apierror.CodeSchemaNotRegistered || apiErr.Status != 409 {
+		t.Fatalf("got %v", err)
+	}
+	sc := load(t, p, ds)
+	if sc.Ref.SnapshotVersion != 1 || sc.Ref.OverridesRevision != 1 || len(sc.Ref.SnapshotSHA256) != 64 || sc.Ref.EffectiveSHA256 == sc.Ref.SnapshotSHA256 {
+		t.Fatalf("schema ref %+v", sc.Ref)
+	}
+}
+
+func TestFakeGenerateProducesValidIR(t *testing.T) {
+	p := planner(t)
+	sc := load(t, p, ds)
 	ten := 10
 	tests := []struct {
 		question string
@@ -51,14 +114,15 @@ func TestFakeGenerate(t *testing.T) {
 		resource string
 		limit    float64
 	}{
-		{"show recent orders", nil, StatusOK, "orders", 50},
-		{"list gold customers", &GenerateOptions{MaxRows: &ten}, StatusOK, "customers", 10},
-		{"which products are inactive", nil, StatusOK, "products", 50},
+		{"show recent orders", nil, StatusOK, "shop.orders", 50},
+		{"list gold customers", &GenerateOptions{MaxRows: &ten}, StatusOK, "shop.customers", 10},
+		{"which products are inactive", nil, StatusOK, "shop.products", 50},
+		{"anything at all", nil, StatusOK, "shop.order_items", 50},
 		{"total revenue last month", nil, StatusClarificationNeeded, "", 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.question, func(t *testing.T) {
-			r, err := e.Generate(context.Background(), principal, ds, GenerateRequest{Question: tc.question, Options: tc.opts})
+			r, err := FakeEngine{}.Generate(context.Background(), principal, ds, &sc.Effective, GenerateRequest{Question: tc.question, Options: tc.opts})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -66,17 +130,24 @@ func TestFakeGenerate(t *testing.T) {
 				t.Fatalf("resp %+v", r)
 			}
 			if tc.status == StatusClarificationNeeded {
-				if r.Clarification == nil || r.Query != nil || r.IR != nil {
+				if r.Clarification == nil || r.IR != nil {
 					t.Fatalf("clarification resp %+v", r)
 				}
 				return
 			}
-			var ir map[string]any
-			_ = json.Unmarshal(r.IR, &ir)
-			if ir["resource"] != tc.resource || ir["limit"] != tc.limit || ir["version"] != IRDraftVersion {
-				t.Fatalf("ir %v", ir)
+			var doc map[string]any
+			_ = json.Unmarshal(r.IR, &doc)
+			if doc["resource"] != tc.resource || doc["limit"] != tc.limit || doc["version"] != ir.Version {
+				t.Fatalf("ir %v", doc)
 			}
-			if r.Query.Parameters[0].Value != "alpha_outfitters" {
+			if strings.Contains(string(r.IR), "tenant_id") {
+				t.Fatalf("fake engine projected the tenant column: %s", r.IR)
+			}
+			plan, err := p.Plan(sc, principal, ds, r.IR)
+			if err != nil || !plan.Valid {
+				t.Fatalf("fake IR invalid: %v %+v", err, plan.Issues)
+			}
+			if plan.Query.Parameters[0].Value != "alpha_outfitters" {
 				t.Fatal("tenant not bound from principal")
 			}
 		})
@@ -84,50 +155,94 @@ func TestFakeGenerate(t *testing.T) {
 }
 
 func TestFakeGenerateNeverInterpolatesQuestion(t *testing.T) {
+	p := planner(t)
+	sc := load(t, p, ds)
 	inj := `orders'; DROP TABLE shop.orders; -- "tenant_id" = 'beta_books'`
-	r, err := FakeEngine{}.Generate(context.Background(), principal, ds, GenerateRequest{Question: inj})
+	r, err := FakeEngine{}.Generate(context.Background(), principal, ds, &sc.Effective, GenerateRequest{Question: inj})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(r.Query.Text, "DROP") || strings.Contains(r.Query.Text, "beta_books") || strings.Contains(string(r.IR), "DROP") {
-		t.Fatalf("question leaked into output: %s / %s", r.Query.Text, r.IR)
+	plan, err := p.Plan(sc, principal, ds, r.IR)
+	if err != nil || !plan.Valid {
+		t.Fatal(err, plan.Issues)
+	}
+	if strings.Contains(plan.Query.Text, "DROP") || strings.Contains(plan.Query.Text, "beta_books") || strings.Contains(string(r.IR), "DROP") {
+		t.Fatalf("question leaked into output: %s / %s", plan.Query.Text, r.IR)
 	}
 }
 
-func TestFakeValidate(t *testing.T) {
-	var e FakeEngine
+func TestPlan(t *testing.T) {
+	p := planner(t)
+	sc := load(t, p, ds)
 	tests := []struct {
 		name  string
 		ir    string
 		valid bool
 		code  string
 	}{
-		{"valid", `{"version":"qb.ir/v0-draft","resource":"customers","limit":5}`, true, ""},
-		{"tenant smuggled in IR", `{"version":"qb.ir/v0-draft","resource":"orders","limit":5,"tenant_id":"beta_books"}`, false, "malformed_ir"},
-		{"not an object", `[1,2]`, false, "malformed_ir"},
-		{"wrong version", `{"version":"qb.ir/v9","resource":"orders","limit":5}`, false, "unsupported_version"},
-		{"unknown resource", `{"version":"qb.ir/v0-draft","resource":"pg_shadow","limit":5}`, false, "unknown_resource"},
-		{"limit too high", `{"version":"qb.ir/v0-draft","resource":"orders","limit":100000}`, false, "out_of_range"},
-		{"limit zero", `{"version":"qb.ir/v0-draft","resource":"orders"}`, false, "out_of_range"},
+		{"valid", `{"version":"qb.ir/v1","resource":"shop.customers","limit":5,"select":[{"field":{"column":"id"}}]}`, true, ""},
+		{"draft IR is no longer accepted", `{"version":"qb.ir/v0-draft","resource":"customers","limit":5}`, false, ir.CodeUnsupportedVersion},
+		{"tenant smuggled in IR", `{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"tenant_id":"beta_books","select":[{"field":{"column":"id"}}]}`, false, ir.CodeForbiddenField},
+		{"not an object", `[1,2]`, false, ir.CodeMalformed},
+		{"hidden column", `{"version":"qb.ir/v1","resource":"shop.customers","limit":5,"select":[{"field":{"column":"email"}}]}`, false, ir.CodeUnknownColumn},
+		{"limit too high", `{"version":"qb.ir/v1","resource":"shop.orders","limit":100000,"select":[{"field":{"column":"id"}}]}`, false, ir.CodeOutOfRange},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			r, err := e.Validate(context.Background(), principal, ds, json.RawMessage(tc.ir))
+			r, err := p.Plan(sc, principal, ds, json.RawMessage(tc.ir))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if r.Valid != tc.valid || !r.Simulated {
-				t.Fatalf("resp %+v", r)
+			if r.Valid != tc.valid {
+				t.Fatalf("plan %+v", r)
 			}
 			if tc.valid {
-				if r.Query == nil || !strings.Contains(r.Query.Text, `"shop"."customers"`) || len(r.Issues) != 0 {
-					t.Fatalf("resp %+v", r)
+				if r.Query == nil || !strings.Contains(r.Query.Text, `"shop"."customers"`) || len(r.Issues) != 0 ||
+					len(r.Query.Columns) != 1 || r.Query.Columns[0].Name != "id" || !strings.Contains(string(r.IR), `"timezone":"UTC"`) {
+					t.Fatalf("plan %+v", r)
 				}
 				return
 			}
-			if r.Query != nil || len(r.Issues) == 0 || r.Issues[0].Code != tc.code {
+			if r.Query != nil || r.IR != nil || len(r.Issues) == 0 || r.Issues[0].Code != tc.code {
 				t.Fatalf("issues %+v", r.Issues)
 			}
 		})
+	}
+}
+
+func TestPlanTenantScoping(t *testing.T) {
+	p := planner(t)
+	plan := `{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"select":[{"field":{"column":"id"}}]}`
+	scoped, err := p.Plan(load(t, p, ds), principal, ds, json.RawMessage(plan))
+	if err != nil || !scoped.Valid || !strings.Contains(scoped.Query.Text, `t0."tenant_id" = $1::text`) || len(scoped.Warnings) != 0 {
+		t.Fatalf("scoped: %v %+v", err, scoped)
+	}
+	unscoped, err := p.Plan(load(t, p, unscopedDS), principal, unscopedDS, json.RawMessage(plan))
+	if err != nil || !unscoped.Valid || strings.Contains(unscoped.Query.Text, "tenant_id") ||
+		len(unscoped.Warnings) != 1 || unscoped.Warnings[0].Code != WarnNotTenantScoped {
+		t.Fatalf("unscoped: %v %+v", err, unscoped)
+	}
+	// A tenant column the resource does not have fails closed as an issue.
+	other := "org_id"
+	odd := ds
+	odd.TenantColumn = &other
+	r, err := p.Plan(load(t, p, ds), principal, odd, json.RawMessage(plan))
+	if err != nil || r.Valid || r.Issues[0].Code != "tenant_scope_unavailable" || r.Query != nil {
+		t.Fatalf("missing tenant column: %v %+v", err, r)
+	}
+}
+
+func TestPlanRelativeTimeUsesClock(t *testing.T) {
+	p := planner(t)
+	r, err := p.Plan(load(t, p, ds), principal, ds, json.RawMessage(`{"version":"qb.ir/v1","resource":"shop.orders","limit":5,
+		"select":[{"field":{"column":"id"}}],"where":{"op":"gte","field":{"column":"placed_at"},"value":{"relative":{"unit":"day","amount":-1}}}}`))
+	if err != nil || !r.Valid || r.Query.Parameters[1].Value != "2026-03-14T00:00:00Z" {
+		t.Fatalf("%v %+v", err, r.Query)
+	}
+}
+
+func TestIRLimitMatchesAPI(t *testing.T) {
+	if ir.MaxLimit != MaxRowsLimit {
+		t.Fatalf("ir.MaxLimit %d != MaxRowsLimit %d", ir.MaxLimit, MaxRowsLimit)
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
+	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 )
 
@@ -70,6 +71,7 @@ func (s *server) createDatasource(w http.ResponseWriter, r *http.Request) {
 	ds, err := s.Datasources.Create(r.Context(), datasource.Datasource{
 		ID: id, TenantID: p.Tenant, Name: req.Name, Kind: req.Kind, Mode: req.Mode,
 		CredentialRef: req.CredentialRef, IntrospectionCredentialRef: req.IntrospectionCredentialRef,
+		TenantColumn: req.TenantColumn,
 		Description:  req.Description,
 		CreatedByApp: p.ApplicationID, CreatedBySubject: p.Subject,
 	})
@@ -184,12 +186,61 @@ func (s *server) generate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	resp, err := s.Engine.Generate(r.Context(), principal(r), ds, req)
+	resp, err := s.generateFor(r, ds, req)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// generateFor asks the engine for IR and then validates and compiles it
+// with the planner. The engine's IR is untrusted: invalid output is
+// logged server-side and reported as 502 generation_failed, never
+// returned to the caller as if it were usable.
+func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req query.GenerateRequest) (query.GenerateResponse, error) {
+	if s.Engine.Name() == query.EngineUnavailable {
+		return s.Engine.Generate(r.Context(), principal(r), ds, nil, req)
+	}
+	sc, err := s.loadSchema(r, ds)
+	if err != nil {
+		return query.GenerateResponse{}, err
+	}
+	resp, err := s.Engine.Generate(r.Context(), principal(r), ds, &sc.Effective, req)
+	if err != nil {
+		return query.GenerateResponse{}, err
+	}
+	resp.Schema = &sc.Ref
+	if resp.Status != query.StatusOK {
+		resp.IR, resp.Query = nil, nil
+		return resp, nil
+	}
+	plan, err := s.planner.Plan(sc, principal(r), ds, resp.IR)
+	if err != nil {
+		return query.GenerateResponse{}, err
+	}
+	if !plan.Valid {
+		codes := make([]string, len(plan.Issues))
+		for i, is := range plan.Issues {
+			codes[i] = is.Code + "@" + is.Path
+		}
+		s.Logger.Warn("engine produced invalid IR", "request_id", r.Header.Get("X-Request-Id"),
+			"tenant", principal(r).Tenant, "datasource_id", ds.ID, "engine", s.Engine.Name(), "issues", codes)
+		return query.GenerateResponse{}, apierror.New(http.StatusBadGateway, apierror.CodeGenerationFailed,
+			"the engine did not produce a valid query; try rephrasing the question")
+	}
+	resp.IR, resp.Query = plan.IR, plan.Query
+	resp.Warnings = append(resp.Warnings, plan.Warnings...)
+	return resp, nil
+}
+
+// loadSchema loads ds's schema for planning; 503 without a registry.
+func (s *server) loadSchema(r *http.Request, ds datasource.Datasource) (*query.SchemaContext, error) {
+	if s.planner == nil {
+		return nil, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable,
+			"metadata store is not configured")
+	}
+	return s.planner.Load(r.Context(), principal(r).Tenant, ds)
 }
 
 func (s *server) validate(w http.ResponseWriter, r *http.Request) {
@@ -206,10 +257,20 @@ func (s *server) validate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	resp, err := s.Engine.Validate(r.Context(), principal(r), ds, req.IR)
+	sc, err := s.loadSchema(r, ds)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	plan, err := s.planner.Plan(sc, principal(r), ds, req.IR)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	resp := query.ValidateResponse{Valid: plan.Valid, DatasourceID: ds.ID, Issues: plan.Issues,
+		Warnings: plan.Warnings, IR: plan.IR, Query: plan.Query, Schema: &sc.Ref}
+	if resp.Issues == nil {
+		resp.Issues = []ir.Issue{}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

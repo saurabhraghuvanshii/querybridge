@@ -8,9 +8,10 @@
 //     node examples/host-integration.mjs
 //
 // The key must allow tenant alpha_outfitters with scopes datasources:read,
-// datasources:write and query:generate (query:execute, schema:read and
-// schema:write optional), and must NOT allow gamma_gadgets.
-import { isApiError, QueryBridgeClient } from "../dist/src/index.js";
+// datasources:write, query:generate, schema:read and schema:write
+// (query:execute optional), and must NOT allow gamma_gadgets.
+import { readFile } from "node:fs/promises";
+import { IR_VERSION, isApiError, QueryBridgeClient } from "../dist/src/index.js";
 
 const baseUrl = process.env.QB_GATEWAY_URL ?? "http://127.0.0.1:8080";
 const apiKey = process.env.QB_API_KEY;
@@ -46,29 +47,72 @@ check("whoami reflects server-derived principal", me.tenant === "alpha_outfitter
   `app=${me.application_id} engine=${me.engine} execution_enabled=${me.execution_enabled}`);
 check("gateway runs the fake engine", me.engine === "fake");
 
+if (!me.scopes.includes("schema:write") || !me.scopes.includes("schema:read")) {
+  console.error("the key needs schema:read and schema:write (queries plan against a registered schema)");
+  process.exit(1);
+}
+
+// Register the datasource. tenant_column makes the compiler restrict every
+// table a query reads to the authenticated tenant.
 const name = `example_shop_${Date.now()}`;
-const ds = await alice.createDatasource({ name, kind: "postgresql", description: "synthetic shop fixture" });
-check("register generation_only datasource", ds.mode === "generation_only" && ds.credential_ref === null, ds.id);
+const ds = await alice.createDatasource({ name, kind: "postgresql", tenant_column: "tenant_id",
+  description: "synthetic shop fixture" });
+check("register tenant-scoped generation_only datasource",
+  ds.mode === "generation_only" && ds.credential_ref === null && ds.tenant_column === "tenant_id", ds.id);
 
 const page = await alice.listDatasources({ limit: 100 });
 check("datasource appears in tenant list", page.items.some((d) => d.id === ds.id));
 
+await expectApiError("generate needs a registered schema",
+  alice.generate({ datasource_id: ds.id, question: "recent orders" }), "schema_not_registered");
+
+// Schema registry: upload a snapshot (as `querybridge introspect` would
+// produce from the synthetic shop fixture), curate it, read it back.
+const snapshot = JSON.parse(await readFile(new URL("../../../test/integration/testdata/shop_schema.golden.json", import.meta.url), "utf8"));
+const first = await alice.uploadSchemaSnapshot(ds.id, snapshot);
+check("schema snapshot stored as version 1", first.created && first.snapshot.version === 1, first.snapshot.content_sha256);
+const again = await alice.uploadSchemaSnapshot(ds.id, snapshot);
+check("unchanged snapshot creates no new version", !again.created && again.snapshot.version === 1);
+const ov = await alice.putSchemaOverrides(ds.id, { revision: 0, overrides: { resources: { "shop.customers": {
+  synonyms: ["shoppers"], columns: { email: { hidden: true } } } } } });
+check("overrides stored", ov.revision === 1 && ov.issues.length === 0);
+const eff = await alice.getSchema(ds.id);
+const customers = eff.resources.find((r) => r.id === "shop.customers");
+const cols = customers?.columns.map((c) => c.name) ?? [];
+check("effective schema applies overrides (email hidden, synonym added)",
+  !cols.includes("email") && !!customers?.synonyms.includes("shoppers"), cols.join(","));
+
 const gen = await alice.generate({ datasource_id: ds.id, question: "show the 10 most recent orders", options: { max_rows: 10 } });
-check("generate returns IR + parameterized query", gen.status === "ok" && !!gen.query && gen.simulated === true,
+check("generate returns qb.ir/v1 + compiled query", gen.status === "ok" && gen.ir?.version === IR_VERSION &&
+  !!gen.query && gen.simulated === true && gen.schema?.snapshot_version === 1,
   gen.query ? `${gen.query.text} ${JSON.stringify(gen.query.parameters)}` : "");
-check("tenant is bound as a parameter from the principal",
-  gen.query?.parameters[0]?.value === "alpha_outfitters" && !gen.query.text.includes("alpha_outfitters"));
+check("tenant is bound as $1 from the principal",
+  gen.query?.parameters[0]?.value === "alpha_outfitters" && !gen.query.text.includes("alpha_outfitters") &&
+  gen.query.text.includes('"tenant_id" = $1::text'));
 
 const clar = await alice.generate({ datasource_id: ds.id, question: "total revenue last month" });
 check("ambiguous question yields clarification", clar.status === "clarification_needed",
   clar.clarification ? `${clar.clarification.question} ${clar.clarification.options.join("/")}` : "");
 
-// The end user edits a filter; the host must revalidate the edited IR.
-const edited = { ...gen.ir, limit: 25 };
+// The end user edits the plan; the host must revalidate the edited IR and
+// use only the query the gateway returns.
+const edited = { ...gen.ir, limit: 25,
+  where: { op: "eq", field: { column: "status" }, value: "shipped" } };
 const val = await alice.validate({ datasource_id: ds.id, ir: edited });
-check("edited IR revalidated", val.valid === true, `limit=${val.query?.parameters[1]?.value}`);
-const bad = await alice.validate({ datasource_id: ds.id, ir: { ...gen.ir, tenant_id: "beta_books" } });
-check("IR with smuggled tenant rejected", bad.valid === false, bad.issues.map((i) => i.code).join(","));
+const limitParam = val.query?.parameters.at(-1)?.value;
+check("edited IR revalidated and recompiled", val.valid === true && limitParam === 25 &&
+  val.query?.parameters.some((p) => p.value === "shipped") === true, val.query?.text ?? JSON.stringify(val.issues));
+const smuggled = await alice.validate({ datasource_id: ds.id, ir: { ...gen.ir, tenant_id: "beta_books" } });
+check("IR with smuggled tenant rejected", smuggled.valid === false && smuggled.query === undefined &&
+  smuggled.issues.some((i) => i.code === "forbidden_field"), smuggled.issues.map((i) => i.code).join(","));
+const hidden = await alice.validate({ datasource_id: ds.id, ir: { version: IR_VERSION, resource: "shop.customers",
+  select: [{ field: { column: "email" } }], limit: 5 } });
+check("hidden column is not queryable", hidden.valid === false, hidden.issues.map((i) => i.code).join(","));
+const hostile = await alice.validate({ datasource_id: ds.id, ir: { version: IR_VERSION, resource: "shop.customers",
+  select: [{ field: { column: "id" } }], limit: 5,
+  where: { op: "contains", field: { column: "full_name" }, value: "x' OR 1=1; --" } } });
+check("hostile literal is only a bind parameter", hostile.valid === true && !hostile.query?.text.includes("OR 1=1") &&
+  hostile.query?.parameters.some((p) => p.value === "%x' OR 1=1; --%") === true, hostile.query?.text ?? "");
 
 // Scope is checked before mode: without query:execute the key gets
 // insufficient_scope; with it, the gateway reports execution_disabled.
@@ -78,32 +122,6 @@ if (me.scopes.includes("query:execute")) {
 } else {
   await expectApiError("execute requires the query:execute scope",
     alice.execute({ datasource_id: ds.id, ir: edited }), "insufficient_scope");
-}
-
-// Schema registry (phase 03): upload a snapshot (as `querybridge introspect`
-// would produce), curate it with overrides, and read the effective schema.
-if (me.scopes.includes("schema:write") && me.scopes.includes("schema:read")) {
-  const col = (name, type, category, nullable = false) => ({ name, position: 0, type, category, array: false,
-    nullable, has_default: false, generated: false, description: "" });
-  const snapshot = {
-    format: "qb.schema/v1", enums: [], relationships: [], warnings: [],
-    resources: [{ schema: "shop", name: "customers", kind: "table", description: "People who buy.",
-      columns: [col("id", "bigint", "integer"), col("email", "text", "text"), col("country", "character(2)", "text", true)],
-      primary_key: { name: "customers_pkey", columns: ["id"] }, unique_keys: [], checks: [], indexes: [] }],
-  };
-  const first = await alice.uploadSchemaSnapshot(ds.id, snapshot);
-  check("schema snapshot stored as version 1", first.created && first.snapshot.version === 1, first.snapshot.content_sha256);
-  const again = await alice.uploadSchemaSnapshot(ds.id, snapshot);
-  check("unchanged snapshot creates no new version", !again.created && again.snapshot.version === 1);
-  const ov = await alice.putSchemaOverrides(ds.id, { revision: 0, overrides: { resources: { "shop.customers": {
-    synonyms: ["shoppers"], columns: { email: { hidden: true } } } } } });
-  check("overrides stored", ov.revision === 1 && ov.issues.length === 0);
-  const eff = await alice.getSchema(ds.id);
-  const cols = eff.resources[0]?.columns.map((c) => c.name) ?? [];
-  check("effective schema applies overrides (email hidden, synonym added)",
-    !cols.includes("email") && eff.resources[0]?.synonyms.includes("shoppers"), cols.join(","));
-} else {
-  console.log("SKIP  schema registry steps (key lacks schema:read/schema:write)");
 }
 
 const mallory = gateway.forPrincipal({ tenant: "gamma_gadgets", subject: "mallory" });

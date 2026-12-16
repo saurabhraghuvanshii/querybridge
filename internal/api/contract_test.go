@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -29,6 +30,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/health"
 	"github.com/saurabhraghuvanshii/querybridge/internal/httpserver"
+	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
@@ -311,8 +313,46 @@ func (h *harness) createDatasource(tenant, name string) string {
 	return res.json(h.t)["id"].(string)
 }
 
+// createShop registers a tenant-scoped datasource and uploads the
+// synthetic shop schema so generate and validate can plan against it.
+func (h *harness) createShop(tenant, name string, tenantColumn any) string {
+	h.t.Helper()
+	body := map[string]any{"name": name, "kind": "postgresql"}
+	if tenantColumn != nil {
+		body["tenant_column"] = tenantColumn
+	}
+	c := call{method: "POST", path: "/v1/datasources", key: h.keys.full, tenant: tenant, body: body}
+	h.validRequest(c)
+	res := h.do(c)
+	if res.status != 201 {
+		h.t.Fatalf("create: %d %s", res.status, res.body)
+	}
+	id := res.json(h.t)["id"].(string)
+	if tenantColumn != nil && res.json(h.t)["tenant_column"] != tenantColumn {
+		h.t.Fatalf("tenant_column not stored: %s", res.body)
+	}
+	snap, err := os.ReadFile("../../test/integration/testdata/shop_schema.golden.json")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	res = h.do(call{method: "POST", path: "/v1/datasources/" + id + "/schema/snapshots", key: h.keys.full, tenant: tenant, body: string(snap)})
+	if res.status != 201 {
+		h.t.Fatalf("upload: %d %s", res.status, res.body)
+	}
+	return id
+}
+
+func v1IR(extra map[string]any) map[string]any {
+	m := map[string]any{"version": ir.Version, "resource": "shop.orders", "limit": 5,
+		"select": []any{map[string]any{"field": map[string]any{"column": "id"}}}}
+	for k, v := range extra {
+		m[k] = v
+	}
+	return m
+}
+
 func sampleBody(route api.Route, dsID string) any {
-	ir := map[string]any{"version": query.IRDraftVersion, "resource": "orders", "limit": 5}
+	ir := v1IR(nil)
 	switch route.Path {
 	case "/v1/datasources":
 		if route.Method == "POST" {
@@ -481,8 +521,8 @@ func TestEveryEndpointRejectsSpoofedTenant(t *testing.T) {
 
 func TestCrossTenantDatasourceIsolation(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
-	alphaDS := h.createDatasource(alpha, "shop")
-	betaDS := h.createDatasource(beta, "shop") // same name, other tenant: allowed
+	alphaDS := h.createShop(alpha, "shop", "tenant_id")
+	betaDS := h.createShop(beta, "shop", "tenant_id") // same name, other tenant: allowed
 
 	// The full key may act for beta, but beta must not see alpha's datasource.
 	for _, c := range []call{
@@ -490,7 +530,7 @@ func TestCrossTenantDatasourceIsolation(t *testing.T) {
 		{method: "POST", path: "/v1/queries/generate", key: h.keys.full, tenant: beta,
 			body: map[string]any{"datasource_id": alphaDS, "question": "orders"}},
 		{method: "POST", path: "/v1/queries/validate", key: h.keys.betaOnly, tenant: beta,
-			body: map[string]any{"datasource_id": alphaDS, "ir": map[string]any{"version": query.IRDraftVersion}}},
+			body: map[string]any{"datasource_id": alphaDS, "ir": v1IR(nil)}},
 	} {
 		res := h.do(c)
 		if res.status != 404 || res.errorCode(t) != string(apierror.CodeNotFound) {
@@ -505,9 +545,10 @@ func TestCrossTenantDatasourceIsolation(t *testing.T) {
 	// Generated queries bind the authenticated tenant, never another.
 	res = h.do(call{method: "POST", path: "/v1/queries/generate", key: h.keys.betaOnly, tenant: beta,
 		body: map[string]any{"datasource_id": betaDS, "question": "orders"}})
-	params := res.json(t)["query"].(map[string]any)["parameters"].([]any)
-	if params[0].(map[string]any)["value"] != beta {
-		t.Fatalf("tenant parameter: %v", params)
+	q := res.json(t)["query"].(map[string]any)
+	params := q["parameters"].([]any)
+	if params[0].(map[string]any)["value"] != beta || !strings.Contains(q["text"].(string), `t0."tenant_id" = $1::text`) {
+		t.Fatalf("tenant parameter: %v", q)
 	}
 }
 
@@ -595,7 +636,7 @@ func TestDatasourceLifecycle(t *testing.T) {
 
 func TestQueryEndpoints(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
-	ds := h.createDatasource(alpha, "shop")
+	ds := h.createShop(alpha, "shop", "tenant_id")
 	gen := call{method: "POST", path: "/v1/queries/generate", key: h.keys.full, tenant: alpha,
 		body: map[string]any{"datasource_id": ds, "question": "show customers", "options": map[string]any{"max_rows": 10}}}
 	h.validRequest(gen)
@@ -605,10 +646,16 @@ func TestQueryEndpoints(t *testing.T) {
 		t.Fatalf("generate: %s", res.body)
 	}
 	ir := m["ir"]
+	q := m["query"].(map[string]any)
+	if ir.(map[string]any)["resource"] != "shop.customers" || q["dialect"] != "postgresql" ||
+		!strings.HasPrefix(q["text"].(string), "SELECT ") || len(q["columns"].([]any)) == 0 ||
+		m["schema"].(map[string]any)["snapshot_version"] != float64(1) {
+		t.Fatalf("generate payload: %s", res.body)
+	}
 
 	res = h.do(call{method: "POST", path: "/v1/queries/generate", key: h.keys.full, tenant: alpha,
 		body: map[string]any{"datasource_id": ds, "question": "total revenue by month"}})
-	if res.status != 200 || res.json(t)["status"] != "clarification_needed" {
+	if res.status != 200 || res.json(t)["status"] != "clarification_needed" || res.json(t)["ir"] != nil {
 		t.Fatalf("clarification: %s", res.body)
 	}
 
@@ -616,15 +663,31 @@ func TestQueryEndpoints(t *testing.T) {
 		body: map[string]any{"datasource_id": ds, "ir": ir}}
 	h.validRequest(val)
 	res = h.do(val)
-	if res.status != 200 || res.json(t)["valid"] != true {
+	vm := res.json(t)
+	if res.status != 200 || vm["valid"] != true || vm["query"].(map[string]any)["text"] != q["text"] {
 		t.Fatalf("validate: %s", res.body)
 	}
 
-	res = h.do(call{method: "POST", path: "/v1/queries/validate", key: h.keys.full, tenant: alpha,
-		body: map[string]any{"datasource_id": ds, "ir": map[string]any{
-			"version": query.IRDraftVersion, "resource": "orders", "limit": 5, "tenant_id": beta}}})
-	if res.status != 200 || res.json(t)["valid"] != false {
-		t.Fatalf("validate with smuggled tenant: %s", res.body)
+	for name, tc := range map[string]struct {
+		ir   map[string]any
+		code string
+	}{
+		"smuggled tenant":  {v1IR(map[string]any{"tenant_id": beta}), "forbidden_field"},
+		"draft version":    {v1IR(map[string]any{"version": "qb.ir/v0-draft"}), "unsupported_version"},
+		"unknown resource": {v1IR(map[string]any{"resource": "pg_catalog.pg_authid"}), "unknown_resource"},
+		"raw sql":          {v1IR(map[string]any{"where": map[string]any{"sql": "1=1"}}), "raw_expression_rejected"},
+	} {
+		res = h.do(call{method: "POST", path: "/v1/queries/validate", key: h.keys.full, tenant: alpha,
+			body: map[string]any{"datasource_id": ds, "ir": tc.ir}})
+		vm := res.json(t)
+		issues, _ := vm["issues"].([]any)
+		found := false
+		for _, is := range issues {
+			found = found || is.(map[string]any)["code"] == tc.code
+		}
+		if res.status != 200 || vm["valid"] != false || vm["query"] != nil || vm["ir"] != nil || !found {
+			t.Fatalf("validate %s: %s", name, res.body)
+		}
 	}
 
 	res = h.do(call{method: "POST", path: "/v1/queries/execute", key: h.keys.full, tenant: alpha,
@@ -709,6 +772,82 @@ func TestProtocolBehaviour(t *testing.T) {
 	// whoami 200, whoami 400, /healthz, /readyz resolve to spec operations.
 	if h.validated != 4 {
 		t.Fatalf("%d responses were validated against operations, want 4", h.validated)
+	}
+}
+
+func TestQueryEndpointsNeedARegisteredSchema(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	ds := h.createDatasource(alpha, "shop")
+	for _, c := range []call{
+		{method: "POST", path: "/v1/queries/generate", body: map[string]any{"datasource_id": ds, "question": "orders"}},
+		{method: "POST", path: "/v1/queries/validate", body: map[string]any{"datasource_id": ds, "ir": v1IR(nil)}},
+	} {
+		c.key, c.tenant = h.keys.full, alpha
+		res := h.do(c)
+		if res.status != 409 || res.errorCode(t) != string(apierror.CodeSchemaNotRegistered) {
+			t.Fatalf("%s without schema: %s", c.path, res.body)
+		}
+	}
+}
+
+func TestUnscopedDatasourceWarns(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	ds := h.createShop(alpha, "shop", nil)
+	res := h.do(call{method: "POST", path: "/v1/queries/validate", key: h.keys.full, tenant: alpha,
+		body: map[string]any{"datasource_id": ds, "ir": v1IR(nil)}})
+	m := res.json(t)
+	text := m["query"].(map[string]any)["text"].(string)
+	if res.status != 200 || m["valid"] != true || strings.Contains(text, "tenant_id") ||
+		!strings.Contains(string(res.body), `"not_tenant_scoped"`) {
+		t.Fatalf("unscoped: %s", res.body)
+	}
+	// Setting tenant_column later scopes subsequent queries.
+	res = h.do(call{method: "PATCH", path: "/v1/datasources/" + ds, key: h.keys.full, tenant: alpha,
+		body: map[string]any{"tenant_column": "tenant_id"}})
+	if res.status != 200 || res.json(t)["tenant_column"] != "tenant_id" {
+		t.Fatalf("patch: %s", res.body)
+	}
+	res = h.do(call{method: "POST", path: "/v1/queries/validate", key: h.keys.full, tenant: alpha,
+		body: map[string]any{"datasource_id": ds, "ir": v1IR(nil)}})
+	if !strings.Contains(string(res.body), `\"tenant_id\" = $1::text`) || strings.Contains(string(res.body), "not_tenant_scoped") {
+		t.Fatalf("scoped after patch: %s", res.body)
+	}
+	// A tenant column the schema lacks fails closed.
+	res = h.do(call{method: "PATCH", path: "/v1/datasources/" + ds, key: h.keys.full, tenant: alpha,
+		body: map[string]any{"tenant_column": "org_id"}})
+	if res.status != 200 {
+		t.Fatalf("patch: %s", res.body)
+	}
+	res = h.do(call{method: "POST", path: "/v1/queries/validate", key: h.keys.full, tenant: alpha,
+		body: map[string]any{"datasource_id": ds, "ir": v1IR(nil)}})
+	if m := res.json(t); m["valid"] != false || !strings.Contains(string(res.body), "tenant_scope_unavailable") || m["query"] != nil {
+		t.Fatalf("missing tenant column: %s", res.body)
+	}
+	res = h.do(call{method: "POST", path: "/v1/queries/generate", key: h.keys.full, tenant: alpha,
+		body: map[string]any{"datasource_id": ds, "question": "orders"}})
+	if res.status != 502 || res.errorCode(t) != string(apierror.CodeGenerationFailed) {
+		t.Fatalf("generate with missing tenant column: %s", res.body)
+	}
+}
+
+// badEngine returns IR that does not validate, as a misbehaving model might.
+type badEngine struct{ query.FakeEngine }
+
+func (badEngine) Name() string { return "bad" }
+
+func (badEngine) Generate(_ context.Context, _ auth.Principal, ds datasource.Datasource, _ *schema.Effective, _ query.GenerateRequest) (query.GenerateResponse, error) {
+	return query.GenerateResponse{Status: query.StatusOK, Mode: string(datasource.ModeGenerationOnly), DatasourceID: ds.ID, Engine: "bad",
+		IR:       json.RawMessage(`{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"select":[{"field":{"column":"id"}}],"where":{"sql":"1=1; DROP TABLE x"}}`),
+		Warnings: []query.Warning{}}, nil
+}
+
+func TestInvalidEngineOutputIsNotReturned(t *testing.T) {
+	h := newHarness(t, harnessOpts{engine: badEngine{}})
+	ds := h.createShop(alpha, "shop", "tenant_id")
+	res := h.do(call{method: "POST", path: "/v1/queries/generate", key: h.keys.full, tenant: alpha,
+		body: map[string]any{"datasource_id": ds, "question": "orders"}})
+	if res.status != 502 || res.errorCode(t) != string(apierror.CodeGenerationFailed) || strings.Contains(string(res.body), "DROP") {
+		t.Fatalf("bad engine: %s", res.body)
 	}
 }
 

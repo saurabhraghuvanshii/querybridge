@@ -5,7 +5,7 @@ model (from phase 06) or a person editing filters produces IR; the gateway
 parses it strictly, validates it against the datasource's **effective
 schema** (the schema registry snapshot with overrides applied and hidden
 objects removed) and only then compiles it to a parameterized query
-(phase 05). The IR never carries SQL, expressions, function calls, tenant or
+(`internal/pgsql`, [ADR 0013](../adr/0013-deterministic-postgresql-compiler.md)). The IR never carries SQL, expressions, function calls, tenant or
 identity.
 
 - Go implementation: `internal/ir` (parser, validator, semantics helpers).
@@ -15,9 +15,9 @@ identity.
 - Offline check: `querybridge ir validate -schema snapshot.json plan.json`.
 - Design rationale: [ADR 0012](../adr/0012-typed-query-ir.md).
 
-Status: specified and validated (phase 04). `/v1/queries/*` still take the
-provisional `qb.ir/v0-draft` body; they switch to `qb.ir/v1` together with
-the compiler in phase 05.
+Status: specified, validated and compiled. `/v1/queries/generate`,
+`validate` and `execute` take and return `qb.ir/v1` (API 1.0.0-draft.4);
+the provisional `qb.ir/v0-draft` is gone.
 
 ## Example
 
@@ -190,8 +190,10 @@ The IR uses **two-valued logic**, so editing filters never produces
 - Sorting puts NULLs **last** for both directions unless `nulls` says
   otherwise. Group-by puts all NULLs in one group.
 
-The compiler (phase 05) must implement these exactly, for example by
-compiling `not p` as `NOT COALESCE(p, false)`.
+The PostgreSQL compiler implements these exactly: `not p` compiles to
+`NOT COALESCE(p, false)`, and every ORDER BY item spells out `NULLS FIRST`
+or `NULLS LAST`. Integration tests compare the results with hand-written
+reference SQL over the NULL rows in the fixture.
 
 ## Ordering and pagination
 

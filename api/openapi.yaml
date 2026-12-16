@@ -1,17 +1,16 @@
 openapi: 3.0.3
 info:
   title: QueryBridge Gateway API
-  version: 1.0.0-draft.3
+  version: 1.0.0-draft.4
   description: |
     Versioned HTTP API of the QueryBridge gateway.
 
     **Status: draft.** The v1 envelope (authentication, principal headers,
     error envelope, datasource registration, endpoint shapes) is stable within
-    draft releases except where noted. The typed IR `qb.ir/v1` is specified
-    by the `IRv1Query` schema; `/v1/queries/*` still take the provisional
-    `qb.ir/v0-draft` body until they adopt qb.ir/v1 together with the
-    compiler (phase 05). Breaking changes before v1 is declared stable are
-    listed in docs/api/CHANGELOG.md.
+    draft releases except where noted. `/v1/queries/*` take the typed IR
+    `qb.ir/v1` (`IRv1Query`), validate it against the datasource's latest
+    registered schema and compile it to parameterized PostgreSQL. Breaking
+    changes before v1 is declared stable are listed in docs/api/CHANGELOG.md.
 
     **Authentication.** The integrating application's *server* authenticates
     with an API key (`Authorization: Bearer qbk_<id>.<secret>`) and asserts
@@ -184,11 +183,12 @@ paths:
         "503": { $ref: "#/components/responses/Unavailable" }
     patch:
       tags: [datasources]
-      summary: Update a datasource's description or introspection credential reference
+      summary: Update a datasource's description, introspection credential reference or tenant column
       operationId: updateDatasource
       description: |
         Requires scope `datasources:write`. Absent fields are unchanged;
-        `introspection_credential_ref: null` removes the reference.
+        `introspection_credential_ref: null` removes the reference and
+        `tenant_column: null` disables tenant scoping.
       parameters:
         - $ref: "#/components/parameters/DatasourceIdPath"
         - $ref: "#/components/parameters/Tenant"
@@ -498,8 +498,12 @@ paths:
       summary: Generate a typed query plan from natural language
       operationId: generateQuery
       description: |
-        Requires scope `query:generate`. Returns IR and a parameterized query
-        preview, or a clarification. Values are only ever bind parameters.
+        Requires scope `query:generate`. Returns canonical qb.ir/v1 and the
+        compiled, parameterized PostgreSQL, or a clarification. Values are
+        only ever bind parameters. Engine output is untrusted: it is
+        validated and compiled like client IR, and engine output that fails
+        is reported as 502 `generation_failed` (never returned). Requires a
+        registered schema snapshot (409 `schema_not_registered`).
       parameters:
         - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/Subject"
@@ -522,8 +526,10 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/SchemaNotRegistered" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "502": { $ref: "#/components/responses/GenerationFailed" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/queries/validate:
     post:
@@ -533,6 +539,9 @@ paths:
       description: |
         Requires scope `query:generate`. Every edit made by an end user must
         be revalidated here; the server never trusts client-returned SQL.
+        Validates qb.ir/v1 against the datasource's latest registered schema
+        and, when valid, returns the canonical IR and compiled query. Invalid
+        IR is a 200 with `valid: false` and `issues`.
       parameters:
         - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/Subject"
@@ -555,6 +564,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/SchemaNotRegistered" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -670,6 +680,16 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    SchemaNotRegistered:
+      description: "schema_not_registered: the datasource has no schema snapshot; discover or upload one first."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    GenerationFailed:
+      description: "generation_failed: the engine's output did not validate or compile. Details are logged server-side, never returned."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     BadGateway:
       description: "introspection_failed: the credential reference could not be resolved, or the datasource could not be introspected. Details are never exposed."
       content:
@@ -719,6 +739,8 @@ components:
         - internal_error
         - introspection_not_configured
         - introspection_failed
+        - schema_not_registered
+        - generation_failed
     Error:
       type: object
       additionalProperties: false
@@ -777,7 +799,21 @@ components:
           pattern: "^(env|file|vault):[A-Za-z0-9_./-]{1,200}$"
           description: Reference to execution credentials. Required for execution mode, forbidden otherwise.
         introspection_credential_ref: { $ref: "#/components/schemas/IntrospectionCredentialRef" }
+        tenant_column: { $ref: "#/components/schemas/TenantColumn" }
         description: { type: string, maxLength: 500 }
+    TenantColumn:
+      type: string
+      minLength: 1
+      maxLength: 63
+      pattern: "^[^.\\x00-\\x1f\\x7f]+$"
+      description: |
+        Column that holds the tenant ID in every table this datasource
+        exposes. When set, every compiled query adds
+        `<alias>.<tenant_column> = $1` (bound to the authenticated tenant)
+        for every table it reads, including joins and EXISTS subqueries; a
+        table without the column makes the query invalid
+        (`tenant_scope_unavailable`). When null, queries are not tenant
+        scoped and carry a `not_tenant_scoped` warning. Length is in bytes.
     IntrospectionCredentialRef:
       type: string
       pattern: "^(env|file):[A-Za-z0-9_./-]{1,200}$"
@@ -795,10 +831,13 @@ components:
         introspection_credential_ref:
           allOf: [{ $ref: "#/components/schemas/IntrospectionCredentialRef" }]
           nullable: true
+        tenant_column:
+          allOf: [{ $ref: "#/components/schemas/TenantColumn" }]
+          nullable: true
     Datasource:
       type: object
       additionalProperties: false
-      required: [id, tenant_id, name, kind, mode, credential_ref, introspection_credential_ref, description,
+      required: [id, tenant_id, name, kind, mode, credential_ref, introspection_credential_ref, tenant_column, description,
                  created_by_application, created_by_subject, created_at, updated_at]
       properties:
         id: { $ref: "#/components/schemas/DatasourceId" }
@@ -808,6 +847,7 @@ components:
         mode: { $ref: "#/components/schemas/DatasourceMode" }
         credential_ref: { type: string, nullable: true }
         introspection_credential_ref: { type: string, nullable: true }
+        tenant_column: { type: string, nullable: true }
         description: { type: string }
         created_by_application: { type: string }
         created_by_subject: { type: string }
@@ -820,22 +860,11 @@ components:
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/Datasource" } }
         next_cursor: { type: string, nullable: true }
-    IR:
-      type: object
-      description: |
-        Provisional intermediate representation accepted by /v1/queries/*
-        until phase 05. Only `version` is contractual. The typed successor is
-        `IRv1Query` (qb.ir/v1), which these endpoints adopt with the compiler.
-      required: [version]
-      additionalProperties: true
-      properties:
-        version: { type: string, example: qb.ir/v0-draft }
     IRv1Query:
       type: object
       description: |
-        Typed query plan `qb.ir/v1` (phase 04). Not yet accepted by
-        `/v1/queries/*`, which keep the provisional `IR` until the compiler
-        lands in phase 05. This schema checks shape only; the gateway also
+        Typed query plan `qb.ir/v1`, accepted and returned by
+        `/v1/queries/*`. This schema checks shape only; the gateway also
         resolves every resource, column and relationship against the
         datasource's effective schema, type-checks literals against their
         columns and enforces per-type capabilities. Semantics (nulls, dates,
@@ -1091,10 +1120,16 @@ components:
     CompiledQuery:
       type: object
       additionalProperties: false
-      required: [dialect, text, parameters]
+      required: [dialect, text, parameters, columns]
       properties:
         dialect: { type: string, enum: [postgresql] }
-        text: { type: string, description: "Query text with positional placeholders only ($1, $2, ...)." }
+        text:
+          type: string
+          description: |
+            A single SELECT with positional placeholders only ($1, $2, ...),
+            each cast to its type. Identifiers come from the schema registry
+            and are always quoted. When the datasource has a tenant_column,
+            $1 is the authenticated tenant.
         parameters:
           type: array
           items:
@@ -1103,15 +1138,55 @@ components:
             required: [position, type, value]
             properties:
               position: { type: integer, minimum: 1 }
-              type: { type: string }
-              value: { nullable: true }
+              type: { type: string, description: "PostgreSQL type of the placeholder cast, e.g. text, bigint, numeric, \"shop\".\"order_status\"." }
+              value:
+                nullable: true
+                description: "String, integer, number or boolean. Decimals, dates, timestamps (UTC, RFC 3339) and enum labels are strings."
+        columns:
+          type: array
+          description: Result columns, in order.
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, category, array, nullable]
+            properties:
+              name: { type: string }
+              category: { $ref: "#/components/schemas/TypeCategory" }
+              array: { type: boolean }
+              enum: { type: string, description: "Enum ID (schema.name) when category is enum." }
+              nullable: { type: boolean }
     Warning:
       type: object
       additionalProperties: false
       required: [code, message]
       properties:
-        code: { type: string }
+        code: { type: string, description: "e.g. simulated_engine, not_tenant_scoped, or an IR warning code." }
         message: { type: string }
+        path: { type: string, description: "JSON pointer into the IR, for IR warnings." }
+    SchemaRef:
+      type: object
+      additionalProperties: false
+      description: The schema version a plan was validated and compiled against.
+      required: [snapshot_version, snapshot_sha256, overrides_revision, effective_sha256]
+      properties:
+        snapshot_version: { type: integer, minimum: 1 }
+        snapshot_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        overrides_revision: { type: integer, minimum: 0 }
+        effective_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+    IRIssue:
+      type: object
+      additionalProperties: false
+      required: [path, code, message]
+      properties:
+        path: { type: string, description: JSON pointer into the IR. }
+        code: { type: string, description: "Issue code from docs/ir/README.md, or tenant_scope_unavailable / unsafe_join from the compiler." }
+        message: { type: string }
+    IRInput:
+      type: object
+      additionalProperties: true
+      description: |
+        A qb.ir/v1 document (see `IRv1Query`). Accepted as any JSON object
+        so that invalid IR is reported as `issues` rather than rejected.
     Clarification:
       type: object
       additionalProperties: false
@@ -1131,44 +1206,41 @@ components:
         simulated:
           type: boolean
           description: True when produced by the fake engine; such output must not be treated as real.
-        ir: { $ref: "#/components/schemas/IR" }
+        ir: { $ref: "#/components/schemas/IRv1Query" }
         query: { $ref: "#/components/schemas/CompiledQuery" }
         clarification: { $ref: "#/components/schemas/Clarification" }
         warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }
+        schema: { $ref: "#/components/schemas/SchemaRef" }
     ValidateRequest:
       type: object
       additionalProperties: false
       required: [datasource_id, ir]
       properties:
         datasource_id: { type: string }
-        ir: { $ref: "#/components/schemas/IR" }
+        ir: { $ref: "#/components/schemas/IRInput" }
     ValidateResponse:
       type: object
       additionalProperties: false
-      required: [valid, datasource_id, engine, simulated, issues]
+      required: [valid, datasource_id, issues, warnings, schema]
       properties:
         valid: { type: boolean }
         datasource_id: { $ref: "#/components/schemas/DatasourceId" }
-        engine: { type: string }
-        simulated: { type: boolean }
-        issues:
-          type: array
-          items:
-            type: object
-            additionalProperties: false
-            required: [path, code, message]
-            properties:
-              path: { type: string, description: JSON pointer into the IR. }
-              code: { type: string }
-              message: { type: string }
-        query: { $ref: "#/components/schemas/CompiledQuery" }
+        issues: { type: array, items: { $ref: "#/components/schemas/IRIssue" } }
+        warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }
+        ir:
+          allOf: [{ $ref: "#/components/schemas/IRv1Query" }]
+          description: Canonical form of the IR; present only when valid.
+        query:
+          allOf: [{ $ref: "#/components/schemas/CompiledQuery" }]
+          description: Present only when valid.
+        schema: { $ref: "#/components/schemas/SchemaRef" }
     ExecuteRequest:
       type: object
       additionalProperties: false
       required: [datasource_id, ir]
       properties:
         datasource_id: { type: string }
-        ir: { $ref: "#/components/schemas/IR" }
+        ir: { $ref: "#/components/schemas/IRInput" }
     Identifier:
       type: string
       minLength: 1

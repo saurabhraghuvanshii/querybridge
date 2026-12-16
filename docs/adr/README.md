@@ -17,3 +17,4 @@ Phase 01 records are **proposed** until the owner approves the phase.
 | [0010](0010-embedded-metadata-migrations.md) | Embedded, checksummed metadata migrations | proposed |
 | [0011](0011-schema-registry-and-introspection.md) | Schema registry, permission-scoped introspection, two discovery paths | proposed |
 | [0012](0012-typed-query-ir.md) | Typed query IR (qb.ir/v1): closed operators, explicit relationships, typed literals, two-valued nulls | proposed |
+| [0013](0013-deterministic-postgresql-compiler.md) | Deterministic PostgreSQL compiler; opt-in tenant_column scoping on every table | proposed |

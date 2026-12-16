@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
@@ -379,11 +378,5 @@ func TestResolutionAnnotations(t *testing.T) {
 	}
 	if ot := q.Where.OperandType(); ot == nil || ot.Category != schema.CategoryEnum || ot.Enum != "shop.customer_tier" {
 		t.Fatalf("operand type: %+v", ot)
-	}
-}
-
-func TestLimitMatchesAPI(t *testing.T) {
-	if MaxLimit != query.MaxRowsLimit {
-		t.Fatalf("ir.MaxLimit %d != query.MaxRowsLimit %d", MaxLimit, query.MaxRowsLimit)
 	}
 }

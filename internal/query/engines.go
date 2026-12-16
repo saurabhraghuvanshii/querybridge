@@ -1,7 +1,6 @@
 package query
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,6 +11,8 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
+	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
+	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
 // Engine names accepted by configuration (QB_ENGINE).
@@ -27,55 +28,38 @@ type UnavailableEngine struct{}
 // Name implements Engine.
 func (UnavailableEngine) Name() string { return EngineUnavailable }
 
-func unavailable() error {
-	return apierror.New(http.StatusServiceUnavailable, apierror.CodeEngineUnavailable,
+// Generate implements Engine.
+func (UnavailableEngine) Generate(context.Context, auth.Principal, datasource.Datasource, *schema.Effective, GenerateRequest) (GenerateResponse, error) {
+	return GenerateResponse{}, apierror.New(http.StatusServiceUnavailable, apierror.CodeEngineUnavailable,
 		"no query engine is configured on this gateway")
 }
 
-// Generate implements Engine.
-func (UnavailableEngine) Generate(context.Context, auth.Principal, datasource.Datasource, GenerateRequest) (GenerateResponse, error) {
-	return GenerateResponse{}, unavailable()
-}
-
-// Validate implements Engine.
-func (UnavailableEngine) Validate(context.Context, auth.Principal, datasource.Datasource, json.RawMessage) (ValidateResponse, error) {
-	return ValidateResponse{}, unavailable()
-}
-
 // FakeEngine is a deterministic stand-in used for SDK development, contract
-// tests and the example integration. It never calls a model, never reads
-// customer data and never interpolates input into query text. Every
-// response has simulated=true and a "simulated_engine" warning.
+// tests and the example integration. It never calls a model and never reads
+// customer data: it picks a resource of the effective schema by keyword and
+// projects a few of its columns. Every response has simulated=true and a
+// "simulated_engine" warning. Its IR is validated and compiled like any
+// other.
 type FakeEngine struct{}
 
 // Name implements Engine.
 func (FakeEngine) Name() string { return EngineFake }
 
-// fakeResources maps the IR resources the fake engine understands to fixed,
-// pre-quoted SQL. Identifiers come only from this allowlist.
-var fakeResources = map[string]string{
-	"orders":    `SELECT "id", "status", "total_amount", "placed_at" FROM "shop"."orders"`,
-	"customers": `SELECT "id", "full_name", "country", "tier" FROM "shop"."customers"`,
-	"products":  `SELECT "id", "sku", "name", "unit_price" FROM "shop"."products"`,
-}
-
-const defaultFakeLimit = 50
+const (
+	defaultFakeLimit   = 50
+	fakeProjectedLimit = 4
+)
 
 func simulatedWarning() Warning {
 	return Warning{Code: "simulated_engine",
-		Message: "response produced by the fake engine; it does not reflect the question or real schema"}
-}
-
-type fakeIR struct {
-	Version  string `json:"version"`
-	Resource string `json:"resource"`
-	Limit    int    `json:"limit"`
+		Message: "response produced by the fake engine; it does not reflect the question beyond simple keywords"}
 }
 
 // Generate implements Engine. "revenue" questions return a clarification
-// (the fixture mixes USD and EUR); a question naming customers or products
-// targets that resource; everything else targets orders.
-func (FakeEngine) Generate(_ context.Context, p auth.Principal, ds datasource.Datasource, req GenerateRequest) (GenerateResponse, error) {
+// (the fixture mixes USD and EUR). Otherwise the first resource (by ID)
+// whose name or synonyms match a word of the question is used, falling back
+// to a resource named like "orders", then to the first resource.
+func (FakeEngine) Generate(_ context.Context, _ auth.Principal, ds datasource.Datasource, eff *schema.Effective, req GenerateRequest) (GenerateResponse, error) {
 	resp := GenerateResponse{
 		Mode: string(datasource.ModeGenerationOnly), DatasourceID: ds.ID, Engine: EngineFake,
 		Simulated: true, Warnings: []Warning{simulatedWarning()},
@@ -89,84 +73,103 @@ func (FakeEngine) Generate(_ context.Context, p auth.Principal, ds datasource.Da
 		}
 		return resp, nil
 	}
-	ir := fakeIR{Version: IRDraftVersion, Resource: "orders", Limit: defaultFakeLimit}
-	switch {
-	case strings.Contains(q, "customer"):
-		ir.Resource = "customers"
-	case strings.Contains(q, "product"):
-		ir.Resource = "products"
+	res := pickResource(eff, q)
+	if res == nil {
+		resp.Status = StatusClarificationNeeded
+		resp.Clarification = &Clarification{Question: "This datasource has no queryable resources.", Options: []string{}}
+		return resp, nil
 	}
+	limit := defaultFakeLimit
 	if req.Options != nil && req.Options.MaxRows != nil {
-		ir.Limit = *req.Options.MaxRows
+		limit = *req.Options.MaxRows
 	}
-	raw, err := json.Marshal(ir)
+	raw, err := json.Marshal(fakePlan(res, ds.TenantColumn, limit))
 	if err != nil {
 		return GenerateResponse{}, err
 	}
 	resp.Status = StatusOK
 	resp.IR = raw
-	resp.Query = compileFake(ir, p.Tenant)
 	return resp, nil
 }
 
-// Validate implements Engine with a strict allowlist: unknown IR fields
-// (including any attempt to set tenant) are rejected.
-func (FakeEngine) Validate(_ context.Context, p auth.Principal, ds datasource.Datasource, raw json.RawMessage) (ValidateResponse, error) {
-	resp := ValidateResponse{DatasourceID: ds.ID, Engine: EngineFake, Simulated: true, Issues: []ValidationIssue{}}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	var ir fakeIR
-	if err := dec.Decode(&ir); err != nil {
-		resp.Issues = append(resp.Issues, ValidationIssue{Path: "", Code: "malformed_ir", Message: decodeMessage(err)})
-		return resp, nil
-	}
-	if ir.Version != IRDraftVersion {
-		resp.Issues = append(resp.Issues, ValidationIssue{Path: "/version", Code: "unsupported_version",
-			Message: fmt.Sprintf("version must be %q", IRDraftVersion)})
-	}
-	if _, ok := fakeResources[ir.Resource]; !ok {
-		resp.Issues = append(resp.Issues, ValidationIssue{Path: "/resource", Code: "unknown_resource",
-			Message: "resource must be one of " + strings.Join(sortedResources(), ", ")})
-	}
-	if ir.Limit < 1 || ir.Limit > MaxRowsLimit {
-		resp.Issues = append(resp.Issues, ValidationIssue{Path: "/limit", Code: "out_of_range",
-			Message: fmt.Sprintf("limit must be between 1 and %d", MaxRowsLimit)})
-	}
-	if len(resp.Issues) == 0 {
-		resp.Valid = true
-		resp.Query = compileFake(ir, p.Tenant)
-	}
-	return resp, nil
+func words(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') })
 }
 
-func decodeMessage(err error) string {
-	msg := err.Error()
-	if field, ok := strings.CutPrefix(msg, "json: unknown field "); ok {
-		return "unknown field " + field + " (tenant and identity are derived from authentication)"
+func pickResource(eff *schema.Effective, q string) *schema.EffectiveResource {
+	if len(eff.Resources) == 0 {
+		return nil
 	}
-	return "ir must be a JSON object matching the draft IR"
+	ws := words(q)
+	matches := func(name string) bool {
+		name = strings.ToLower(name)
+		single := strings.TrimSuffix(name, "s")
+		for _, w := range ws {
+			if w == name || w == single || strings.TrimSuffix(w, "s") == single {
+				return true
+			}
+		}
+		return false
+	}
+	for i := range eff.Resources {
+		r := &eff.Resources[i]
+		if matches(r.Name) || slices.ContainsFunc(r.Synonyms, matches) {
+			return r
+		}
+	}
+	for i := range eff.Resources {
+		if strings.Contains(eff.Resources[i].Name, "order") {
+			return &eff.Resources[i]
+		}
+	}
+	return &eff.Resources[0]
 }
 
-func sortedResources() []string {
-	names := make([]string, 0, len(fakeResources))
-	for k := range fakeResources {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	return names
+type fakeField struct {
+	Column string `json:"column"`
 }
 
-// compileFake builds a parameterized preview. The tenant is always bound
-// from the authenticated principal, never from input.
-func compileFake(ir fakeIR, tenant string) *CompiledQuery {
-	return &CompiledQuery{
-		Dialect: "postgresql",
-		Text:    fakeResources[ir.Resource] + ` WHERE "tenant_id" = $1 ORDER BY "id" LIMIT $2`,
-		Parameters: []Parameter{
-			{Position: 1, Type: "text", Value: tenant},
-			{Position: 2, Type: "integer", Value: ir.Limit},
-		},
+type fakeSelect struct {
+	Field fakeField `json:"field"`
+}
+
+type fakeOrder struct {
+	Field fakeField `json:"field"`
+}
+
+type fakeIR struct {
+	Version  string       `json:"version"`
+	Resource string       `json:"resource"`
+	Select   []fakeSelect `json:"select"`
+	OrderBy  []fakeOrder  `json:"order_by,omitempty"`
+	Limit    int          `json:"limit"`
+}
+
+// fakePlan projects up to four columns (skipping the tenant column) and
+// orders by the sortable primary key columns.
+func fakePlan(r *schema.EffectiveResource, tenantColumn *string, limit int) fakeIR {
+	plan := fakeIR{Version: ir.Version, Resource: r.ID, Limit: limit}
+	for _, c := range r.Columns {
+		if tenantColumn != nil && c.Name == *tenantColumn {
+			continue
+		}
+		if len(plan.Select) < fakeProjectedLimit {
+			plan.Select = append(plan.Select, fakeSelect{Field: fakeField{Column: c.Name}})
+		}
 	}
+	if len(plan.Select) == 0 && len(r.Columns) > 0 {
+		plan.Select = append(plan.Select, fakeSelect{Field: fakeField{Column: r.Columns[0].Name}})
+	}
+	if r.PrimaryKey != nil {
+		for _, k := range r.PrimaryKey.Columns {
+			for _, c := range r.Columns {
+				if c.Name == k && c.Capabilities.Sort {
+					plan.OrderBy = append(plan.OrderBy, fakeOrder{Field: fakeField{Column: k}})
+				}
+			}
+		}
+	}
+	return plan
 }
 
 // NewEngine returns the engine for a configured name.

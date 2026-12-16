@@ -1,8 +1,13 @@
-// Package query defines the generate/validate/execute contract types and the
-// Engine interface behind them. The real pipeline (retrieval, LLM, IR
-// validation, policy, compilation) is built in phases 04-12; until then the
-// gateway uses either UnavailableEngine (default, fails closed) or
-// FakeEngine (explicitly opted into, every response marked simulated).
+// Package query defines the generate/validate/execute contract types, the
+// Engine interface that turns questions into IR, and the Planner that
+// validates IR against a datasource's registered schema and compiles it
+// (internal/ir, internal/pgsql).
+//
+// Engines are untrusted producers: whatever IR an engine returns goes
+// through exactly the same validation and compilation as IR submitted by a
+// client. The default engine is UnavailableEngine (fails closed); FakeEngine
+// must be opted into and marks every response simulated. The real model
+// pipeline arrives in phase 06.
 package query
 
 import (
@@ -11,11 +16,9 @@ import (
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
+	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
+	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
-
-// IRDraftVersion identifies the provisional IR envelope. The IR body schema
-// is designed in phase 04; until then only the version field is contractual.
-const IRDraftVersion = "qb.ir/v0-draft"
 
 // Limits on question input.
 const (
@@ -53,21 +56,33 @@ type GenerateResponse struct {
 	Query         *CompiledQuery  `json:"query,omitempty"`
 	Clarification *Clarification  `json:"clarification,omitempty"`
 	Warnings      []Warning       `json:"warnings"`
+	Schema        *SchemaRef      `json:"schema,omitempty"`
 }
 
 // CompiledQuery is a parameterized query preview. Values never appear in
 // Text; they are only in Parameters.
 type CompiledQuery struct {
-	Dialect    string      `json:"dialect"`
-	Text       string      `json:"text"`
-	Parameters []Parameter `json:"parameters"`
+	Dialect    string         `json:"dialect"`
+	Text       string         `json:"text"`
+	Parameters []Parameter    `json:"parameters"`
+	Columns    []OutputColumn `json:"columns"`
 }
 
-// Parameter is one positional bind parameter ($1, $2, ...).
+// Parameter is one positional bind parameter ($1, $2, ...). Type is the
+// PostgreSQL type the placeholder is cast to.
 type Parameter struct {
 	Position int    `json:"position"`
 	Type     string `json:"type"`
 	Value    any    `json:"value"`
+}
+
+// OutputColumn describes one result column.
+type OutputColumn struct {
+	Name     string          `json:"name"`
+	Category schema.Category `json:"category"`
+	Array    bool            `json:"array"`
+	Enum     string          `json:"enum,omitempty"`
+	Nullable bool            `json:"nullable"`
 }
 
 // Clarification asks the end user to disambiguate.
@@ -76,10 +91,21 @@ type Clarification struct {
 	Options  []string `json:"options"`
 }
 
-// Warning is a non-fatal note about a response.
+// Warning is a non-fatal note about a response. Path, when set, is a JSON
+// pointer into the IR.
 type Warning struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	Path    string `json:"path,omitempty"`
+}
+
+// SchemaRef identifies the schema a plan was validated and compiled
+// against.
+type SchemaRef struct {
+	SnapshotVersion   int    `json:"snapshot_version"`
+	SnapshotSHA256    string `json:"snapshot_sha256"`
+	OverridesRevision int    `json:"overrides_revision"`
+	EffectiveSHA256   string `json:"effective_sha256"`
 }
 
 // ValidateRequest is the POST /v1/queries/validate body.
@@ -88,21 +114,16 @@ type ValidateRequest struct {
 	IR           json.RawMessage `json:"ir"`
 }
 
-// ValidateResponse reports IR validity and, when valid, the compiled query.
+// ValidateResponse reports IR validity and, when valid, the canonical IR
+// and the compiled query.
 type ValidateResponse struct {
-	Valid        bool              `json:"valid"`
-	DatasourceID string            `json:"datasource_id"`
-	Engine       string            `json:"engine"`
-	Simulated    bool              `json:"simulated"`
-	Issues       []ValidationIssue `json:"issues"`
-	Query        *CompiledQuery    `json:"query,omitempty"`
-}
-
-// ValidationIssue locates a problem in the IR with a JSON pointer.
-type ValidationIssue struct {
-	Path    string `json:"path"`
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Valid        bool            `json:"valid"`
+	DatasourceID string          `json:"datasource_id"`
+	Issues       []ir.Issue      `json:"issues"`
+	Warnings     []Warning       `json:"warnings"`
+	IR           json.RawMessage `json:"ir,omitempty"`
+	Query        *CompiledQuery  `json:"query,omitempty"`
+	Schema       *SchemaRef      `json:"schema"`
 }
 
 // ExecuteRequest is the POST /v1/queries/execute body. Execution takes IR,
@@ -112,11 +133,12 @@ type ExecuteRequest struct {
 	IR           json.RawMessage `json:"ir"`
 }
 
-// Engine produces and validates query plans for one authorized principal
-// and datasource. Implementations must honour ctx and return *apierror.Error
-// for caller-visible failures.
+// Engine turns a question into a qb.ir/v1 document (or a clarification)
+// for one authorized principal, datasource and effective schema. The IR it
+// returns is untrusted: callers validate and compile it with Planner.
+// Implementations must honour ctx and return *apierror.Error for
+// caller-visible failures.
 type Engine interface {
 	Name() string
-	Generate(ctx context.Context, p auth.Principal, ds datasource.Datasource, req GenerateRequest) (GenerateResponse, error)
-	Validate(ctx context.Context, p auth.Principal, ds datasource.Datasource, ir json.RawMessage) (ValidateResponse, error)
+	Generate(ctx context.Context, p auth.Principal, ds datasource.Datasource, eff *schema.Effective, req GenerateRequest) (GenerateResponse, error)
 }
