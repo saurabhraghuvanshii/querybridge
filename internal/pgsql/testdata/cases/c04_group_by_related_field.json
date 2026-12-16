@@ -1,0 +1,15 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.orders",
+  "where": {"op": "ne", "field": {"column": "status"}, "value": "cancelled"},
+  "group_by": [{"field": {"via": [{"relationship": "shop.orders.orders_tenant_id_customer_id_fkey"}], "column": "tier"}, "as": "tier"}],
+  "aggregates": [
+    {"fn": "count", "as": "orders"},
+    {"fn": "sum", "field": {"column": "total_amount"}, "as": "revenue"},
+    {"fn": "avg", "field": {"column": "id"}, "as": "avg_id"},
+    {"fn": "min", "field": {"column": "placed_at"}, "as": "first_order"}
+  ],
+  "having": {"op": "and", "args": [{"op": "gte", "ref": "orders", "value": 5}, {"op": "ne", "ref": "tier", "value": "silver"}]},
+  "order_by": [{"ref": "revenue", "direction": "desc"}],
+  "limit": 10
+}

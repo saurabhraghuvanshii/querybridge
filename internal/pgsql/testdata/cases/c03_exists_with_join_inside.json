@@ -1,0 +1,10 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.products",
+  "select": [{"field": {"column": "sku"}}],
+  "where": {"op": "exists",
+    "path": [{"relationship": "shop.order_items.order_items_tenant_id_product_id_fkey", "direction": "reverse"}],
+    "where": {"op": "eq", "field": {"via": [{"relationship": "shop.order_items.order_items_tenant_id_order_id_fkey"}], "column": "status"}, "value": "refunded"}},
+  "order_by": [{"field": {"column": "sku"}}],
+  "limit": 100
+}

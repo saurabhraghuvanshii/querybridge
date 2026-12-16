@@ -1,0 +1,14 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.customers",
+  "select": [{"field": {"column": "id"}}, {"field": {"column": "country"}}],
+  "where": {"op": "or", "args": [
+    {"op": "not", "arg": {"op": "in", "field": {"column": "country"}, "values": ["US", "IN", "DE", "BR"]}},
+    {"op": "and", "args": [
+      {"op": "ne", "field": {"column": "country"}, "value": "JP"},
+      {"op": "eq", "field": {"column": "tier"}, "value": "gold"}
+    ]}
+  ]},
+  "order_by": [{"field": {"column": "country"}, "direction": "desc", "nulls": "first"}, {"field": {"column": "id"}}],
+  "limit": 100
+}

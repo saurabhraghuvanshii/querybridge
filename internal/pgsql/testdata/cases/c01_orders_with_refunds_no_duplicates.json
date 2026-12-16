@@ -1,0 +1,8 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.orders",
+  "select": [{"field": {"column": "id"}}, {"field": {"column": "total_amount"}}],
+  "where": {"op": "exists", "path": [{"relationship": "shop.refunds.refunds_tenant_id_order_id_fkey", "direction": "reverse"}]},
+  "order_by": [{"field": {"column": "id"}}],
+  "limit": 100
+}

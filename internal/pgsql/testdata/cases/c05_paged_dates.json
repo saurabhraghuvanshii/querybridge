@@ -1,0 +1,13 @@
+{
+  "version": "qb.ir/v1",
+  "resource": "shop.refunds",
+  "select": [{"field": {"column": "id"}}, {"field": {"column": "amount"}}, {"field": {"column": "reason"}}],
+  "where": {"op": "and", "args": [
+    {"op": "gte", "field": {"column": "created_at"}, "value": "2026-01-01T00:00:00Z"},
+    {"op": "lt", "field": {"column": "created_at"}, "value": {"relative": {"unit": "month", "amount": 0}}},
+    {"op": "is_null", "field": {"column": "reason"}}
+  ]},
+  "order_by": [{"field": {"column": "id"}}],
+  "limit": 5,
+  "offset": 2
+}
