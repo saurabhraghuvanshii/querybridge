@@ -8,6 +8,7 @@
 //	querybridge migrate         # apply metadata store migrations
 //	querybridge keygen ...      # create an API key (see keygen -h)
 //	querybridge introspect ...  # introspect a PostgreSQL schema; print or upload the snapshot
+//	querybridge ir validate ... # validate a qb.ir/v1 document offline against a snapshot
 package main
 
 import (
@@ -60,6 +61,8 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 			return runKeygen(args[1:], stdout, stderr)
 		case "introspect":
 			return runIntrospect(ctx, args[1:], lookup, stdout, stderr)
+		case "ir":
+			return runIR(args[1:], os.Stdin, stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("querybridge", flag.ContinueOnError)
