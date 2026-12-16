@@ -7,6 +7,8 @@ import {
   type FetchLike,
   HttpError,
   InvalidResponseError,
+  type IR,
+  IR_VERSION,
   isApiError,
   QueryBridgeClient,
 } from "../src/index.js";
@@ -178,33 +180,90 @@ describe("requests", () => {
   });
 
   it("returns generate and validate results", async () => {
+    const ir: IR = {
+      version: IR_VERSION,
+      resource: "shop.orders",
+      select: [{ field: { column: "id" } }],
+      where: {
+        op: "gte",
+        field: { column: "placed_at" },
+        value: { relative: { unit: "day", amount: -7 } },
+      },
+      limit: 5,
+    };
+    const schema = {
+      snapshot_version: 1,
+      snapshot_sha256: "a".repeat(64),
+      overrides_revision: 0,
+      effective_sha256: "b".repeat(64),
+    };
+    const query = {
+      dialect: "postgresql",
+      text: 'SELECT t0."id" AS "id" FROM "shop"."orders" AS t0 WHERE t0."tenant_id" = $1::text LIMIT $2::bigint',
+      parameters: [
+        { position: 1, type: "text", value: "alpha_outfitters" },
+        { position: 2, type: "bigint", value: 5 },
+      ],
+      columns: [{ name: "id", category: "integer", array: false, nullable: false }],
+    };
     const gen = {
       status: "ok",
       mode: "generation_only",
       datasource_id: DS,
       engine: "fake",
       simulated: true,
-      ir: { version: "qb.ir/v0-draft", resource: "orders", limit: 5 },
-      query: { dialect: "postgresql", text: 'SELECT ... WHERE "tenant_id" = $1', parameters: [] },
+      ir,
+      query,
       warnings: [],
+      schema,
     };
     const g = fake(200, gen);
     const res = await client(g.fetch).generate({ datasource_id: DS, question: "orders" });
     assert.equal(res.simulated, true);
+    assert.equal(res.query?.columns[0]?.category, "integer");
+    assert.equal(res.schema?.snapshot_version, 1);
     assert.deepEqual(g.calls[0]?.body, { datasource_id: DS, question: "orders" });
 
-    const v = fake(200, {
+    const ok = fake(200, {
+      valid: true,
+      datasource_id: DS,
+      issues: [],
+      warnings: [],
+      ir,
+      query,
+      schema,
+    });
+    const vr = await client(ok.fetch).validate({ datasource_id: DS, ir });
+    assert.equal(vr.valid, true);
+    assert.deepEqual(ok.calls[0]?.body, { datasource_id: DS, ir });
+
+    const bad = fake(200, {
       valid: false,
       datasource_id: DS,
-      engine: "fake",
-      simulated: true,
-      issues: [],
+      issues: [{ path: "/tenant_id", code: "forbidden_field", message: "m" }],
+      warnings: [],
+      schema,
     });
-    const vr = await client(v.fetch).validate({
+    const br = await client(bad.fetch).validate({
       datasource_id: DS,
-      ir: { version: "qb.ir/v0-draft" },
+      ir: { ...ir, tenant_id: "beta_books" },
     });
-    assert.equal(vr.valid, false);
+    assert.equal(br.valid, false);
+    assert.equal(br.issues[0]?.code, "forbidden_field");
+    assert.equal(br.query, undefined);
+  });
+
+  it("maps schema_not_registered and generation_failed", async () => {
+    for (const [status, code] of [
+      [409, "schema_not_registered"],
+      [502, "generation_failed"],
+    ] as const) {
+      const { fetch } = fake(status, envelope(code));
+      const err = await client(fetch)
+        .generate({ datasource_id: DS, question: "orders" })
+        .catch((e: unknown) => e);
+      assert.ok(isApiError(err, code), `${code}: ${String(err)}`);
+    }
   });
 });
 
@@ -241,7 +300,10 @@ describe("error mapping", () => {
   it("maps execute to execution_disabled", async () => {
     const { fetch } = fake(403, envelope("execution_disabled"));
     await assert.rejects(
-      client(fetch).execute({ datasource_id: DS, ir: { version: "qb.ir/v0-draft" } }),
+      client(fetch).execute({
+        datasource_id: DS,
+        ir: { version: IR_VERSION, resource: "shop.orders", limit: 1 },
+      }),
       (err: unknown) => isApiError(err, "execution_disabled"),
     );
   });

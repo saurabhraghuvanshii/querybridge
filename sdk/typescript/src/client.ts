@@ -243,7 +243,7 @@ export class QueryBridgeClient {
   /** Validates (possibly user-edited) IR. Always revalidate edits before use. */
   async validate(req: ValidateRequest, options: RequestOptions = {}): Promise<ValidateResponse> {
     const body = await this.#api("POST", "/v1/queries/validate", req, 200, options);
-    return expectShape<ValidateResponse>(body, ["datasource_id", "engine"], "validate");
+    return expectShape<ValidateResponse>(body, ["valid", "datasource_id", "issues"], "validate");
   }
 
   /**

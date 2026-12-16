@@ -46,13 +46,20 @@ export interface DatasourceCreate {
    * namespace: `env:QB_DSN_<TENANT>__<NAME>` or `file:<tenant>/<name>`.
    */
   introspection_credential_ref?: string;
+  /**
+   * Column holding the tenant ID in every exposed table. When set, every
+   * compiled query is restricted to the authenticated tenant; when absent,
+   * queries are unscoped and carry a `not_tenant_scoped` warning.
+   */
+  tenant_column?: string;
   description?: string;
 }
 
-/** PATCH body: absent fields are unchanged; `null` clears the reference. */
+/** PATCH body: absent fields are unchanged; `null` clears the value. */
 export interface DatasourceUpdate {
   description?: string;
   introspection_credential_ref?: string | null;
+  tenant_column?: string | null;
 }
 
 export interface Datasource {
@@ -64,6 +71,8 @@ export interface Datasource {
   credential_ref: string | null;
   /** Tenant-namespaced reference the gateway may use to introspect the schema. */
   introspection_credential_ref: string | null;
+  /** Tenant-scoping column; null means queries are not tenant scoped. */
+  tenant_column: string | null;
   description: string;
   created_by_application: string;
   created_by_subject: string;
@@ -76,8 +85,86 @@ export interface DatasourceList {
   next_cursor: string | null;
 }
 
-/** Provisional IR: only `version` is contractual until the typed IR (phase 04). */
-export type IR = { version: string } & Record<string, unknown>;
+// ---- Typed query IR qb.ir/v1 (docs/ir/README.md) -------------------------
+
+export const IR_VERSION = "qb.ir/v1" as const;
+
+export interface IRStep {
+  relationship: string;
+  direction?: "forward" | "reverse";
+}
+
+export interface IRField {
+  /** To-one relationship steps from the query's resource (max 3). */
+  via?: IRStep[];
+  column: string;
+}
+
+export interface IRSelectItem {
+  field: IRField;
+  as?: string;
+}
+
+export type IRBucket = "hour" | "day" | "week" | "month" | "quarter" | "year";
+
+export interface IRGroupItem {
+  field: IRField;
+  bucket?: IRBucket;
+  as?: string;
+}
+
+export type IRAggregate =
+  | { fn: "count"; field?: IRField; as: string }
+  | { fn: "count_distinct" | "sum" | "avg" | "min" | "max"; field: IRField; as: string };
+
+export type IROrderItem = ({ field: IRField; ref?: never } | { ref: string; field?: never }) & {
+  direction?: "asc" | "desc";
+  nulls?: "first" | "last";
+};
+
+export type IRScalar = string | number | boolean;
+
+export interface IRRelative {
+  relative: {
+    unit: "minute" | "hour" | "day" | "week" | "month" | "quarter" | "year";
+    amount: number;
+  };
+}
+
+/** Leaf operand: a field (in where) or an output name (in having). */
+type IROperand = { field: IRField; ref?: never } | { ref: string; field?: never };
+
+export type IRPredicate =
+  | { op: "and" | "or"; args: IRPredicate[] }
+  | { op: "not"; arg: IRPredicate }
+  | (IROperand & { op: "eq" | "ne" | "lt" | "lte" | "gt" | "gte"; value: IRScalar | IRRelative })
+  | (IROperand & { op: "in" | "not_in"; values: IRScalar[] })
+  | (IROperand & {
+      op: "contains" | "starts_with" | "ends_with";
+      value: string;
+      case_sensitive?: boolean;
+    })
+  | (IROperand & { op: "is_null" | "is_not_null" })
+  | { op: "exists"; path: IRStep[]; where?: IRPredicate };
+
+/**
+ * A qb.ir/v1 query plan. The gateway validates every reference against the
+ * datasource's effective schema; always send edits through `validate`.
+ */
+export interface IR {
+  version: typeof IR_VERSION;
+  resource: string;
+  select?: IRSelectItem[];
+  where?: IRPredicate;
+  group_by?: IRGroupItem[];
+  aggregates?: IRAggregate[];
+  having?: IRPredicate;
+  order_by?: IROrderItem[];
+  limit: number;
+  offset?: number;
+  timezone?: string;
+  extensions?: Record<string, never>;
+}
 
 export interface GenerateRequest {
   datasource_id: string;
@@ -91,16 +178,40 @@ export interface QueryParameter {
   value: unknown;
 }
 
+export interface OutputColumn {
+  name: string;
+  category: TypeCategory;
+  array: boolean;
+  /** Enum ID (schema.name) when category is "enum". */
+  enum?: string;
+  nullable: boolean;
+}
+
 export interface CompiledQuery {
   dialect: "postgresql";
-  /** Query text with positional placeholders only; values are in `parameters`. */
+  /**
+   * A single SELECT with typed positional placeholders only; values are in
+   * `parameters`. With a tenant_column, `$1` is the authenticated tenant.
+   */
   text: string;
   parameters: QueryParameter[];
+  columns: OutputColumn[];
 }
 
 export interface Warning {
+  /** e.g. simulated_engine, not_tenant_scoped, or an IR warning code. */
   code: string;
   message: string;
+  /** JSON pointer into the IR, for IR warnings. */
+  path?: string;
+}
+
+/** The schema version a plan was validated and compiled against. */
+export interface SchemaRef {
+  snapshot_version: number;
+  snapshot_sha256: string;
+  overrides_revision: number;
+  effective_sha256: string;
 }
 
 export interface Clarification {
@@ -119,11 +230,13 @@ export interface GenerateResponse {
   query?: CompiledQuery;
   clarification?: Clarification;
   warnings: Warning[];
+  schema?: SchemaRef;
 }
 
 export interface ValidateRequest {
   datasource_id: string;
-  ir: IR;
+  /** IR to check; typed loosely so edited or untrusted documents can be sent and get `issues`. */
+  ir: IR | Record<string, unknown>;
 }
 
 export interface ValidationIssue {
@@ -135,15 +248,18 @@ export interface ValidationIssue {
 export interface ValidateResponse {
   valid: boolean;
   datasource_id: string;
-  engine: string;
-  simulated: boolean;
   issues: ValidationIssue[];
+  warnings: Warning[];
+  /** Canonical IR; present only when valid. */
+  ir?: IR;
+  /** Present only when valid. */
   query?: CompiledQuery;
+  schema: SchemaRef;
 }
 
 export interface ExecuteRequest {
   datasource_id: string;
-  ir: IR;
+  ir: IR | Record<string, unknown>;
 }
 
 export type ApiErrorCode =
@@ -164,7 +280,9 @@ export type ApiErrorCode =
   | "service_unavailable"
   | "internal_error"
   | "introspection_not_configured"
-  | "introspection_failed";
+  | "introspection_failed"
+  | "schema_not_registered"
+  | "generation_failed";
 
 export interface ApiErrorDetail {
   field: string;
