@@ -18,3 +18,4 @@ Phase 01 records are **proposed** until the owner approves the phase.
 | [0011](0011-schema-registry-and-introspection.md) | Schema registry, permission-scoped introspection, two discovery paths | proposed |
 | [0012](0012-typed-query-ir.md) | Typed query IR (qb.ir/v1): closed operators, explicit relationships, typed literals, two-valued nulls | proposed |
 | [0013](0013-deterministic-postgresql-compiler.md) | Deterministic PostgreSQL compiler; opt-in tenant_column scoping on every table | proposed |
+| [0014](0014-llm-intent-pipeline.md) | LLM intent pipeline: provider abstraction, structured envelope, validation-driven repair, bounded retries | proposed |

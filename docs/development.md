@@ -23,6 +23,9 @@ internal/schema/          qb.schema/v1 model, normalization, diff, overrides, re
 internal/introspect/      permission-scoped PostgreSQL introspection, gateway discoverer
 internal/credentials/     tenant-namespaced credential references (env:/file:)
 internal/ir/              qb.ir/v1 typed IR: strict parser, schema-aware validator, semantics (docs/ir)
+internal/llm/             model provider interface, typed failures, scripted fake provider
+internal/llm/claude/      Anthropic (Claude) provider on the official Go SDK
+internal/intent/          model engine: intent/v1 prompt, answer envelope, repair loop, retries, deadlines
 internal/pgsql/           deterministic IR -> parameterized PostgreSQL compiler (golden SQL in testdata/golden)
 internal/buildinfo/       version stamping
 test/integration/         DB-backed tests (build tag `integration`)
@@ -63,7 +66,20 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `QB_READINESS_TIMEOUT` | `2s` | whole readiness probe bound |
 | `QB_READ_HEADER_TIMEOUT` | `5s` | HTTP header read bound |
 | `QB_API_KEYS_FILE` | unset | JSON key file (hashes only). Unset ⇒ every `/v1` request is 401; invalid ⇒ startup aborts |
-| `QB_ENGINE` | `unavailable` | `unavailable` (503 `engine_unavailable`) or `fake` (deterministic, `simulated: true`) |
+| `QB_ENGINE` | `unavailable` | `unavailable` (503 `engine_unavailable`), `fake` (deterministic, `simulated: true`) or `model` (LLM pipeline, below) |
+| `QB_LLM_PROVIDER` | unset | `model` engine only, required: `anthropic` or `fake` |
+| `QB_LLM_ALLOW_EXTERNAL` | `false` | must be `true` for `anthropic`: every request sends the effective schema and the question to Anthropic |
+| `QB_LLM_MODEL` | `claude-opus-5-5` | provider model ID |
+| `QB_LLM_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
+| `QB_LLM_MAX_TOKENS` | `16000` | per response, 256–128000 |
+| `QB_LLM_TIMEOUT` | `60s` | whole generation (retries and repairs included); generate's write deadline is this + 10s |
+| `QB_LLM_ATTEMPT_TIMEOUT` | `45s` | one provider call; ≤ `QB_LLM_TIMEOUT` |
+| `QB_LLM_MAX_REPAIRS` | `2` | rejected answers sent back for repair, 0–5 |
+| `QB_LLM_MAX_RETRIES` | `2` | retries per call after rate limits, outages or attempt timeouts, 0–5 |
+| `QB_LLM_MAX_PROMPT_BYTES` | `262144` | system prompt budget (16 KiB–4 MiB); larger schemas get 422 `prompt_budget_exceeded` |
+| `QB_LLM_BASE_URL` | unset | provider endpoint override; https only (http for loopback) |
+| `QB_LLM_FAKE_SCRIPT` | unset | absolute path of a scripted reply file for the `fake` provider (example: `test/integration/testdata/fake_model_script.json`) |
+| `ANTHROPIC_API_KEY` | unset | read by the Anthropic SDK itself (or use an `ant auth login` profile); never logged |
 | `QB_CREDENTIALS_DIR` | unset | absolute directory for `file:<tenant>/<name>` introspection DSNs |
 | `QB_INTROSPECTION_TIMEOUT` | `30s` | bound for one gateway-side discovery (≤ 5m) |
 | `QB_DSN_<TENANT>__<NAME>` | unset | operator-provided introspection DSNs referenced as `env:QB_DSN_…`; compose sets `QB_DSN_ALPHA_OUTFITTERS__SHOP` (read-only fixture role) |

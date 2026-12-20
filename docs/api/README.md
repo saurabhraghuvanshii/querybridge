@@ -1,8 +1,8 @@
 # Integrating with the QueryBridge API (v1, draft)
 
-The contract is [`api/openapi.yaml`](../../api/openapi.yaml). This page is the practical guide. Decisions: [ADR 0007](../adr/0007-api-key-and-principal-headers.md) (authentication), [ADR 0008](../adr/0008-versioned-api-contract-and-typed-errors.md) (versioning and errors), [ADR 0009](../adr/0009-deployment-modes-and-engines.md) (modes and engines), [ADR 0011](../adr/0011-schema-registry-and-introspection.md) (schema registry and introspection).
+The contract is [`api/openapi.yaml`](../../api/openapi.yaml). This page is the practical guide. Decisions: [ADR 0007](../adr/0007-api-key-and-principal-headers.md) (authentication), [ADR 0008](../adr/0008-versioned-api-contract-and-typed-errors.md) (versioning and errors), [ADR 0009](../adr/0009-deployment-modes-and-engines.md) (modes and engines), [ADR 0011](../adr/0011-schema-registry-and-introspection.md) (schema registry and introspection), [ADR 0014](../adr/0014-llm-intent-pipeline.md) (model engine).
 
-> **Current capability:** the contract, authentication, tenant isolation, datasource registration and the schema registry (introspection, versioned snapshots, diffs, overrides) are real. Generate and validate plan against the registered schema. They validate `qb.ir/v1` and compile it to parameterized PostgreSQL, scoped to the caller's tenant when the datasource has a `tenant_column`. The IR itself comes from either the `unavailable` engine (production default, 503) or the deterministic **fake** engine (`QB_ENGINE=fake`, responses marked `simulated: true`). The real natural-language pipeline arrives in later phases.
+> **Current capability:** the contract, authentication, tenant isolation, datasource registration and the schema registry (introspection, versioned snapshots, diffs, overrides) are real. Generate and validate plan against the registered schema. They validate `qb.ir/v1` and compile it to parameterized PostgreSQL, scoped to the caller's tenant when the datasource has a `tenant_column`. The IR comes from the `unavailable` engine (production default, 503), the deterministic **fake** engine (`QB_ENGINE=fake`, `simulated: true`), or the **model** engine (`QB_ENGINE=model`). The model engine sends the complete effective schema and the question to a model provider: Anthropic, which needs `QB_LLM_ALLOW_EXTERNAL=true`, or the scripted `fake` provider (`simulated: true`). It repairs invalid answers a bounded number of times and fails closed. Its answers have not yet been evaluated against real questions.
 
 ## 1. Get an API key
 ```bash
@@ -49,7 +49,7 @@ A complete runnable walkthrough, including the rejection cases, is in [`sdk/type
 | `POST /v1/datasources` | `datasources:write` | `generation_only` (default, no credentials) or `execution` (needs `credential_ref`, currently 403 `execution_disabled`) |
 | `GET /v1/datasources?limit=&cursor=` | `datasources:read` | Tenant-scoped, ordered by id; page with `next_cursor` |
 | `GET /v1/datasources/{id}` | `datasources:read` | Another tenant's id returns 404 |
-| `POST /v1/queries/generate` | `query:generate` | `{datasource_id, question, options.max_rows}` returns canonical `qb.ir/v1` plus the compiled query, or a clarification. Needs a registered schema (409 `schema_not_registered`); engine output that does not validate is 502 `generation_failed` |
+| `POST /v1/queries/generate` | `query:generate` | `{datasource_id, question, options.max_rows}` returns canonical `qb.ir/v1` plus the compiled query, or a clarification. Needs a registered schema (409 `schema_not_registered`); engine output that does not validate is 502 `generation_failed`. Model engine: 422 `question_unsupported` (not a read query, or declined), 422 `prompt_budget_exceeded`, 504 `generation_timeout`; responses carry `generation` provenance |
 | `POST /v1/queries/validate` | `query:generate` | Revalidates (edited) `qb.ir/v1` and returns `issues`, or the canonical IR and compiled query |
 | `POST /v1/queries/execute` | `query:execute` | Disabled: 403 `execution_disabled` (generation-only mode) |
 | `PATCH /v1/datasources/{id}` | `datasources:write` | Update `description`, `introspection_credential_ref` and/or `tenant_column` (`null` clears either) |
@@ -103,8 +103,10 @@ Schema names, comments and check expressions are **untrusted metadata**. `hidden
 | 403 | `tenant_not_allowed`, `insufficient_scope`, `execution_disabled` |
 | 404 / 405 / 409 | `not_found`, `method_not_allowed`, `conflict`, `introspection_not_configured` (409), `schema_not_registered` (409) |
 | 413 / 415 | `payload_too_large` (64 KiB; snapshots 4 MiB; overrides 1 MiB), `unsupported_media_type` |
+| 422 | `question_unsupported`, `prompt_budget_exceeded` (generate, model engine) |
 | 502 | `introspection_failed`, `generation_failed` |
 | 503 | `engine_unavailable`, `service_unavailable` |
+| 504 | `generation_timeout` |
 | 500 | `internal_error` |
 
 Quote `request_id` (also in the `X-Request-Id` header) when reporting problems.

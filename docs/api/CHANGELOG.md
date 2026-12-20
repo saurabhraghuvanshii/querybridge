@@ -1,5 +1,15 @@
 # API changelog
 
+## 1.0.0-draft.5 (phase 06)
+Additive. Existing clients keep working.
+- `GenerateResponse`: new optional `generation` (`Generation`: `provider`, `model`, `prompt_version`, `calls`, `repairs`), set by the model engine. `engine` can now be `model`.
+- `POST /v1/queries/generate` can return:
+  - 422 `question_unsupported`: the question is not answerable as a read query, or the model declined it;
+  - 422 `prompt_budget_exceeded`: the effective schema is too large for the prompt;
+  - 504 `generation_timeout`: the model did not answer within the gateway's deadline.
+- New error codes: `generation_timeout`, `question_unsupported` and `prompt_budget_exceeded`.
+- SDK: `generate()` uses its own deadline, `generateTimeoutMs` (default 75 s), and every method accepts a per-request `timeoutMs`.
+
 ## 1.0.0-draft.4 (phase 05)
 **Breaking** for `/v1/queries/*`, as announced in draft.3.
 - `generate`, `validate` and `execute` take `qb.ir/v1` (`IRv1Query`). The provisional `IR` component and `qb.ir/v0-draft` are removed, and v0 documents are now invalid (`unsupported_version`).
