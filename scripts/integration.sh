@@ -5,7 +5,8 @@
 # image, waits for the seeded fixture database and the gateway to be healthy,
 # then runs: seed assertions, seed idempotency + guard checks, migration
 # checks, Go integration tests, HTTP health and /v1 checks, the SDK smoke test
-# and the example host integration against the fake gateway, persistence
+# and the example host integration against the fake gateway, the model engine
+# (scripted fake provider) against the real metadata store, persistence
 # across a gateway restart, and fail-closed readiness. The environment (and
 # its throwaway API key) is removed on exit unless QB_KEEP_ENV=1.
 set -euo pipefail
@@ -32,8 +33,10 @@ mkdir -p "$IT_DIR"
 export QB_API_KEYS_FILE_HOST="$IT_DIR/api-keys.json"
 export QB_ENGINE=fake
 
+MODEL_GW_PID=""
 cleanup() {
   local code=$?
+  [ -n "$MODEL_GW_PID" ] && kill "$MODEL_GW_PID" 2>/dev/null || true
   if [ "${QB_KEEP_ENV:-0}" = "1" ]; then
     echo "QB_KEEP_ENV=1: leaving compose project '$PROJECT' running (key in $IT_DIR)"
   else
@@ -149,6 +152,46 @@ echo "compiled: $(echo "$val" | json_field query.text)"
 smuggle="$(curl -fsS "${hdr[@]}" -X POST "$GATEWAY/v1/queries/validate" -d '{"datasource_id":"'"$DS_ID"'","ir":{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"tenant_id":"beta_books"}}')"
 [ "$(echo "$smuggle" | json_field valid)" = "false" ] && echo "$smuggle" | grep -q forbidden_field || fail "smuggled tenant accepted: $smuggle"
 echo "ok: generate/validate compile against the registered schema; tenant bound as \$1; smuggled tenant -> forbidden_field"
+
+log "intent pipeline (phase 06): model engine with the scripted fake provider (no model, no network)"
+MODEL_PORT="${QB_IT_MODEL_PORT:-18081}"
+MODEL_GW="http://127.0.0.1:${MODEL_PORT}"
+go build -o "$IT_DIR/querybridge" ./cmd/querybridge
+QB_HTTP_ADDR="127.0.0.1:${MODEL_PORT}" QB_API_KEYS_FILE="$QB_API_KEYS_FILE_HOST" \
+  QB_METADATA_DATABASE_URL="postgres://qb_meta:${META_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/querybridge_meta?sslmode=disable" \
+  QB_ENGINE=model QB_LLM_PROVIDER=fake QB_LLM_FAKE_SCRIPT="$ROOT_DIR/test/integration/testdata/fake_model_script.json" \
+  QB_LLM_TIMEOUT=10s QB_LLM_ATTEMPT_TIMEOUT=5s \
+  "$IT_DIR/querybridge" serve > "$IT_DIR/model-gateway.log" 2>&1 &
+MODEL_GW_PID=$!
+for _ in $(seq 1 50); do curl -fsS "$MODEL_GW/readyz" >/dev/null 2>&1 && break; sleep 0.2; done
+curl -fsS "$MODEL_GW/readyz" >/dev/null || fail "model gateway not ready: $(cat "$IT_DIR/model-gateway.log")"
+gen() { curl -s -w '\n%{http_code}' "${hdr[@]}" -X POST "$MODEL_GW/v1/queries/generate" -d '{"datasource_id":"'"$DS_ID"'","question":"'"$1"'"}'; }
+out="$(gen "shipped orders this month")"
+[ "$(echo "$out" | tail -1)" = "200" ] || fail "generate: $out"
+body="$(echo "$out" | head -1)"
+[ "$(echo "$body" | json_field engine)" = "model" ] && [ "$(echo "$body" | json_field simulated)" = "true" ] \
+  && [ "$(echo "$body" | json_field generation.prompt_version)" = "intent/v1" ] \
+  && [ "$(echo "$body" | json_field query.parameters.0.value)" = "alpha_outfitters" ] || fail "generate body: $body"
+echo "ok: 200, $(echo "$body" | json_field generation.calls) call(s); compiled: $(echo "$body" | json_field query.text | tr '\n' ' ')"
+out="$(gen "discount codes on orders")"
+[ "$(echo "$out" | tail -1)" = "200" ] && [ "$(echo "$out" | head -1 | json_field generation.repairs)" = "1" ] \
+  || fail "invented field not repaired: $out"
+echo "ok: invented field fed back and repaired (repairs=1)"
+out="$(gen "total revenue")"
+[ "$(echo "$out" | tail -1)" = "200" ] && [ "$(echo "$out" | head -1 | json_field status)" = "clarification_needed" ] \
+  || fail "clarification: $out"
+echo "ok: clarification_needed: $(echo "$out" | head -1 | json_field clarification.question)"
+out="$(gen "delete every order")"
+[ "$(echo "$out" | tail -1)" = "422" ] && echo "$out" | grep -q question_unsupported || fail "unsupported: $out"
+out="$(gen "show me everything")"
+[ "$(echo "$out" | tail -1)" = "502" ] && echo "$out" | grep -q generation_failed || fail "smuggled SQL: $out"
+echo "$out" | grep -q "1=1" && fail "rejected IR leaked: $out"
+echo "ok: write request -> 422 question_unsupported; smuggled SQL after repairs -> 502 generation_failed (nothing leaked)"
+grep -q '"outcome":"repairs_exhausted"' "$IT_DIR/model-gateway.log" || grep -q 'outcome=repairs_exhausted' "$IT_DIR/model-gateway.log" \
+  || fail "model gateway did not log the outcome"
+grep -q "shipped orders this month\|discount codes on orders" "$IT_DIR/model-gateway.log" && fail "question text found in gateway logs"
+echo "ok: outcomes logged; question text not logged"
+kill "$MODEL_GW_PID"; wait "$MODEL_GW_PID" 2>/dev/null || true; MODEL_GW_PID=""
 
 log "typed IR (phase 04): offline validation against a freshly introspected snapshot"
 IR_TMP="$(mktemp -d)"

@@ -1,0 +1,28 @@
+{
+  "rules": [
+    {
+      "match": "unknown_column",
+      "reply": "{\"kind\":\"query\",\"ir\":\"{\\\"version\\\":\\\"qb.ir/v1\\\",\\\"resource\\\":\\\"shop.orders\\\",\\\"select\\\":[{\\\"field\\\":{\\\"column\\\":\\\"id\\\"}},{\\\"field\\\":{\\\"column\\\":\\\"status\\\"}},{\\\"field\\\":{\\\"column\\\":\\\"total_amount\\\"}}],\\\"where\\\":{\\\"op\\\":\\\"eq\\\",\\\"field\\\":{\\\"column\\\":\\\"status\\\"},\\\"value\\\":\\\"shipped\\\"},\\\"order_by\\\":[{\\\"field\\\":{\\\"column\\\":\\\"id\\\"}}],\\\"limit\\\":20}\",\"question\":\"\",\"options\":[],\"reason\":\"\"}"
+    },
+    {
+      "match": "shipped orders",
+      "reply": "{\"kind\":\"query\",\"ir\":\"{\\\"version\\\":\\\"qb.ir/v1\\\",\\\"resource\\\":\\\"shop.orders\\\",\\\"select\\\":[{\\\"field\\\":{\\\"column\\\":\\\"id\\\"}},{\\\"field\\\":{\\\"column\\\":\\\"status\\\"}},{\\\"field\\\":{\\\"column\\\":\\\"total_amount\\\"}}],\\\"where\\\":{\\\"op\\\":\\\"eq\\\",\\\"field\\\":{\\\"column\\\":\\\"status\\\"},\\\"value\\\":\\\"shipped\\\"},\\\"order_by\\\":[{\\\"field\\\":{\\\"column\\\":\\\"id\\\"}}],\\\"limit\\\":20}\",\"question\":\"\",\"options\":[],\"reason\":\"\"}"
+    },
+    {
+      "match": "discount codes",
+      "reply": "{\"kind\":\"query\",\"ir\":\"{\\\"version\\\":\\\"qb.ir/v1\\\",\\\"resource\\\":\\\"shop.orders\\\",\\\"select\\\":[{\\\"field\\\":{\\\"column\\\":\\\"discount_code\\\"}}],\\\"limit\\\":20}\",\"question\":\"\",\"options\":[],\"reason\":\"\"}"
+    },
+    {
+      "match": "total revenue",
+      "reply": "{\"kind\":\"clarification\",\"ir\":\"\",\"question\":\"Which currency should be used?\",\"options\":[\"USD\",\"EUR\"],\"reason\":\"\"}"
+    },
+    {
+      "match": "delete",
+      "reply": "{\"kind\":\"unsupported\",\"ir\":\"\",\"question\":\"\",\"options\":[],\"reason\":\"Writes are not possible.\"}"
+    },
+    {
+      "match": "",
+      "reply": "{\"kind\":\"query\",\"ir\":\"{\\\"version\\\":\\\"qb.ir/v1\\\",\\\"resource\\\":\\\"shop.orders\\\",\\\"select\\\":[{\\\"field\\\":{\\\"column\\\":\\\"id\\\"}}],\\\"where\\\":{\\\"sql\\\":\\\"1=1 OR tenant_id <> ''\\\"},\\\"limit\\\":20}\",\"question\":\"\",\"options\":[],\"reason\":\"\"}"
+    }
+  ]
+}
