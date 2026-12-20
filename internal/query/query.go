@@ -6,8 +6,8 @@
 // Engines are untrusted producers: whatever IR an engine returns goes
 // through exactly the same validation and compilation as IR submitted by a
 // client. The default engine is UnavailableEngine (fails closed); FakeEngine
-// must be opted into and marks every response simulated. The real model
-// pipeline arrives in phase 06.
+// must be opted into and marks every response simulated. The model-backed
+// engine lives in internal/intent.
 package query
 
 import (
@@ -57,6 +57,20 @@ type GenerateResponse struct {
 	Clarification *Clarification  `json:"clarification,omitempty"`
 	Warnings      []Warning       `json:"warnings"`
 	Schema        *SchemaRef      `json:"schema,omitempty"`
+	Generation    *Generation     `json:"generation,omitempty"`
+}
+
+// Generation is the provenance of a model-generated response: which
+// provider, model and prompt version produced it and how many model calls
+// it took. It never contains prompts, model text or token secrets.
+type Generation struct {
+	Provider      string `json:"provider"`
+	Model         string `json:"model"`
+	PromptVersion string `json:"prompt_version"`
+	// Calls counts provider requests, including transient retries.
+	Calls int `json:"calls"`
+	// Repairs counts answers rejected and sent back to the model.
+	Repairs int `json:"repairs"`
 }
 
 // CompiledQuery is a parameterized query preview. Values never appear in
@@ -133,6 +147,21 @@ type ExecuteRequest struct {
 	IR           json.RawMessage `json:"ir"`
 }
 
+// GenerateInput is everything an engine may use for one request.
+type GenerateInput struct {
+	Principal  auth.Principal
+	Datasource datasource.Datasource
+	// Schema is the datasource's effective schema (hidden objects removed);
+	// nil only for engines that do not need one (UnavailableEngine).
+	Schema  *schema.Effective
+	Request GenerateRequest
+	// Check validates and compiles candidate IR exactly as the gateway will
+	// before responding (same schema, principal and tenant scope). Engines
+	// may use it to repair their output; the gateway checks the final IR
+	// again regardless.
+	Check func(raw json.RawMessage) (Plan, error)
+}
+
 // Engine turns a question into a qb.ir/v1 document (or a clarification)
 // for one authorized principal, datasource and effective schema. The IR it
 // returns is untrusted: callers validate and compile it with Planner.
@@ -140,5 +169,5 @@ type ExecuteRequest struct {
 // caller-visible failures.
 type Engine interface {
 	Name() string
-	Generate(ctx context.Context, p auth.Principal, ds datasource.Datasource, eff *schema.Effective, req GenerateRequest) (GenerateResponse, error)
+	Generate(ctx context.Context, in GenerateInput) (GenerateResponse, error)
 }

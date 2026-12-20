@@ -835,8 +835,8 @@ type badEngine struct{ query.FakeEngine }
 
 func (badEngine) Name() string { return "bad" }
 
-func (badEngine) Generate(_ context.Context, _ auth.Principal, ds datasource.Datasource, _ *schema.Effective, _ query.GenerateRequest) (query.GenerateResponse, error) {
-	return query.GenerateResponse{Status: query.StatusOK, Mode: string(datasource.ModeGenerationOnly), DatasourceID: ds.ID, Engine: "bad",
+func (badEngine) Generate(_ context.Context, in query.GenerateInput) (query.GenerateResponse, error) {
+	return query.GenerateResponse{Status: query.StatusOK, Mode: string(datasource.ModeGenerationOnly), DatasourceID: in.Datasource.ID, Engine: "bad",
 		IR:       json.RawMessage(`{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"select":[{"field":{"column":"id"}}],"where":{"sql":"1=1; DROP TABLE x"}}`),
 		Warnings: []query.Warning{}}, nil
 }

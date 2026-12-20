@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
-	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
@@ -19,6 +18,9 @@ import (
 const (
 	EngineUnavailable = "unavailable"
 	EngineFake        = "fake"
+	// EngineModel is the model-backed engine (internal/intent); it needs a
+	// provider and is built by the gateway's main package.
+	EngineModel = "model"
 )
 
 // UnavailableEngine is the production default until the real pipeline
@@ -29,7 +31,7 @@ type UnavailableEngine struct{}
 func (UnavailableEngine) Name() string { return EngineUnavailable }
 
 // Generate implements Engine.
-func (UnavailableEngine) Generate(context.Context, auth.Principal, datasource.Datasource, *schema.Effective, GenerateRequest) (GenerateResponse, error) {
+func (UnavailableEngine) Generate(context.Context, GenerateInput) (GenerateResponse, error) {
 	return GenerateResponse{}, apierror.New(http.StatusServiceUnavailable, apierror.CodeEngineUnavailable,
 		"no query engine is configured on this gateway")
 }
@@ -59,7 +61,8 @@ func simulatedWarning() Warning {
 // (the fixture mixes USD and EUR). Otherwise the first resource (by ID)
 // whose name or synonyms match a word of the question is used, falling back
 // to a resource named like "orders", then to the first resource.
-func (FakeEngine) Generate(_ context.Context, _ auth.Principal, ds datasource.Datasource, eff *schema.Effective, req GenerateRequest) (GenerateResponse, error) {
+func (FakeEngine) Generate(_ context.Context, in GenerateInput) (GenerateResponse, error) {
+	ds, eff, req := in.Datasource, in.Schema, in.Request
 	resp := GenerateResponse{
 		Mode: string(datasource.ModeGenerationOnly), DatasourceID: ds.ID, Engine: EngineFake,
 		Simulated: true, Warnings: []Warning{simulatedWarning()},
@@ -172,7 +175,8 @@ func fakePlan(r *schema.EffectiveResource, tenantColumn *string, limit int) fake
 	return plan
 }
 
-// NewEngine returns the engine for a configured name.
+// NewEngine returns the engine for a configured name. EngineModel is not
+// handled here (it needs a provider); see internal/intent.
 func NewEngine(name string) (Engine, error) {
 	switch name {
 	case EngineUnavailable, "":

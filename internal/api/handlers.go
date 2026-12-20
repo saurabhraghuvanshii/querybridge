@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
@@ -186,6 +187,11 @@ func (s *server) generate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.GenerateWriteTimeout > 0 {
+		// Model calls can outlast the server-wide write timeout; extend it
+		// for this response only. Recorders in tests do not support it.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.GenerateWriteTimeout))
+	}
 	resp, err := s.generateFor(r, ds, req)
 	if err != nil {
 		s.fail(w, r, err)
@@ -194,19 +200,20 @@ func (s *server) generate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// generateFor asks the engine for IR and then validates and compiles it
-// with the planner. The engine's IR is untrusted: invalid output is
-// logged server-side and reported as 502 generation_failed, never
-// returned to the caller as if it were usable.
+// generateFor runs the engine and then validates and compiles whatever IR it
+// returned against the same schema. The engine is untrusted: IR that does not
+// validate is never returned.
 func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req query.GenerateRequest) (query.GenerateResponse, error) {
 	if s.Engine.Name() == query.EngineUnavailable {
-		return s.Engine.Generate(r.Context(), principal(r), ds, nil, req)
+		return s.Engine.Generate(r.Context(), query.GenerateInput{Principal: principal(r), Datasource: ds, Request: req})
 	}
 	sc, err := s.loadSchema(r, ds)
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
-	resp, err := s.Engine.Generate(r.Context(), principal(r), ds, &sc.Effective, req)
+	check := func(raw json.RawMessage) (query.Plan, error) { return s.planner.Plan(sc, principal(r), ds, raw) }
+	resp, err := s.Engine.Generate(r.Context(), query.GenerateInput{
+		Principal: principal(r), Datasource: ds, Schema: &sc.Effective, Request: req, Check: check})
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
@@ -215,7 +222,7 @@ func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req quer
 		resp.IR, resp.Query = nil, nil
 		return resp, nil
 	}
-	plan, err := s.planner.Plan(sc, principal(r), ds, resp.IR)
+	plan, err := check(resp.IR)
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}

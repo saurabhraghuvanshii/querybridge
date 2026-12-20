@@ -40,6 +40,10 @@ const (
 	// produces IR failing validation is a gateway-side failure.
 	CodeSchemaNotRegistered Code = "schema_not_registered"
 	CodeGenerationFailed    Code = "generation_failed"
+	// Phase 06: the model pipeline.
+	CodeGenerationTimeout    Code = "generation_timeout"
+	CodeQuestionUnsupported  Code = "question_unsupported"
+	CodePromptBudgetExceeded Code = "prompt_budget_exceeded"
 )
 
 // AllCodes lists every code the gateway can emit.
@@ -50,6 +54,7 @@ func AllCodes() []Code {
 		CodeConflict, CodePayloadTooLarge, CodeUnsupportedMediaType, CodeUnsupportedAPIVersion,
 		CodeExecutionDisabled, CodeEngineUnavailable, CodeServiceUnavailable, CodeInternal,
 		CodeIntrospectionNotConfigured, CodeIntrospectionFailed, CodeSchemaNotRegistered, CodeGenerationFailed,
+		CodeGenerationTimeout, CodeQuestionUnsupported, CodePromptBudgetExceeded,
 	}
 }
 

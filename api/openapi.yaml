@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: QueryBridge Gateway API
-  version: 1.0.0-draft.4
+  version: 1.0.0-draft.5
   description: |
     Versioned HTTP API of the QueryBridge gateway.
 
@@ -504,6 +504,14 @@ paths:
         validated and compiled like client IR, and engine output that fails
         is reported as 502 `generation_failed` (never returned). Requires a
         registered schema snapshot (409 `schema_not_registered`).
+
+        With the model engine, the complete effective schema and the
+        question are sent to the configured model provider. Invalid answers
+        are sent back to the model for repair a bounded number of times;
+        transient provider failures are retried within a deadline. Questions
+        that cannot be answered as a read query (or that the model declines)
+        return 422 `question_unsupported`; a deadline overrun returns 504
+        `generation_timeout`.
       parameters:
         - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/Subject"
@@ -529,8 +537,10 @@ paths:
         "409": { $ref: "#/components/responses/SchemaNotRegistered" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/QuestionNotAnswerable" }
         "502": { $ref: "#/components/responses/GenerationFailed" }
         "503": { $ref: "#/components/responses/Unavailable" }
+        "504": { $ref: "#/components/responses/GenerationTimeout" }
   /v1/queries/validate:
     post:
       tags: [queries]
@@ -690,6 +700,16 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    QuestionNotAnswerable:
+      description: "question_unsupported: the question cannot be answered with a read query over this datasource, or the model declined it. prompt_budget_exceeded: the datasource's effective schema is too large to send to the model."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    GenerationTimeout:
+      description: "generation_timeout: the model did not produce an answer within the gateway's deadline."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     BadGateway:
       description: "introspection_failed: the credential reference could not be resolved, or the datasource could not be introspected. Details are never exposed."
       content:
@@ -741,6 +761,9 @@ components:
         - introspection_failed
         - schema_not_registered
         - generation_failed
+        - generation_timeout
+        - question_unsupported
+        - prompt_budget_exceeded
     Error:
       type: object
       additionalProperties: false
@@ -1202,15 +1225,27 @@ components:
         status: { type: string, enum: [ok, clarification_needed] }
         mode: { type: string, enum: [generation_only] }
         datasource_id: { $ref: "#/components/schemas/DatasourceId" }
-        engine: { type: string }
+        engine: { type: string, description: "unavailable, fake or model." }
         simulated:
           type: boolean
-          description: True when produced by the fake engine; such output must not be treated as real.
+          description: True when produced by the fake engine or the scripted fake model provider; such output must not be treated as real.
         ir: { $ref: "#/components/schemas/IRv1Query" }
         query: { $ref: "#/components/schemas/CompiledQuery" }
         clarification: { $ref: "#/components/schemas/Clarification" }
         warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }
         schema: { $ref: "#/components/schemas/SchemaRef" }
+        generation: { $ref: "#/components/schemas/Generation" }
+    Generation:
+      type: object
+      additionalProperties: false
+      description: Provenance of a model-generated response (model engine only). Never contains prompts or model text.
+      required: [provider, model, prompt_version, calls, repairs]
+      properties:
+        provider: { type: string, description: "Model provider, e.g. anthropic or fake." }
+        model: { type: string, description: "The model that produced the final answer." }
+        prompt_version: { type: string, description: "Prompt template and answer format version, e.g. intent/v1." }
+        calls: { type: integer, minimum: 1, description: "Provider requests made, including retries." }
+        repairs: { type: integer, minimum: 0, description: "Answers rejected by validation and sent back to the model." }
     ValidateRequest:
       type: object
       additionalProperties: false

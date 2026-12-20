@@ -83,7 +83,7 @@ func TestNewEngine(t *testing.T) {
 }
 
 func TestUnavailableEngineFailsClosed(t *testing.T) {
-	_, err := UnavailableEngine{}.Generate(context.Background(), principal, ds, &schema.Effective{}, GenerateRequest{})
+	_, err := UnavailableEngine{}.Generate(context.Background(), GenerateInput{Principal: principal, Datasource: ds, Schema: &schema.Effective{}})
 	var apiErr *apierror.Error
 	if !errors.As(err, &apiErr) || apiErr.Code != apierror.CodeEngineUnavailable || apiErr.Status != 503 {
 		t.Fatalf("got %v", err)
@@ -122,7 +122,7 @@ func TestFakeGenerateProducesValidIR(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.question, func(t *testing.T) {
-			r, err := FakeEngine{}.Generate(context.Background(), principal, ds, &sc.Effective, GenerateRequest{Question: tc.question, Options: tc.opts})
+			r, err := FakeEngine{}.Generate(context.Background(), GenerateInput{Principal: principal, Datasource: ds, Schema: &sc.Effective, Request: GenerateRequest{Question: tc.question, Options: tc.opts}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -158,7 +158,7 @@ func TestFakeGenerateNeverInterpolatesQuestion(t *testing.T) {
 	p := planner(t)
 	sc := load(t, p, ds)
 	inj := `orders'; DROP TABLE shop.orders; -- "tenant_id" = 'beta_books'`
-	r, err := FakeEngine{}.Generate(context.Background(), principal, ds, &sc.Effective, GenerateRequest{Question: inj})
+	r, err := FakeEngine{}.Generate(context.Background(), GenerateInput{Principal: principal, Datasource: ds, Schema: &sc.Effective, Request: GenerateRequest{Question: inj}})
 	if err != nil {
 		t.Fatal(err)
 	}

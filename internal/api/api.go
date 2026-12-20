@@ -59,6 +59,9 @@ type Deps struct {
 	Discoverer Discoverer
 	// Clock supplies "now" for relative time values in IR; time.Now when nil.
 	Clock func() time.Time
+	// GenerateWriteTimeout, when positive, replaces the server's write
+	// timeout for /v1/queries/generate responses, which wait on a model.
+	GenerateWriteTimeout time.Duration
 }
 
 type server struct {

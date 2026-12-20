@@ -1,0 +1,189 @@
+package intent
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
+	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
+	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+)
+
+// PromptVersion identifies the prompt template and answer format. Bump it
+// whenever prompt_v1.txt, the schema rendering or the envelope changes (a
+// test pins the template hash).
+const PromptVersion = "intent/v1"
+
+//go:embed prompt_v1.txt
+var promptTemplate string
+
+const schemaPlaceholder = "{{SCHEMA}}"
+
+// outputSchema constrains the answer envelope. The IR travels as a string
+// so the envelope schema stays flat: the recursive IR is checked by the
+// gateway's own parser, not by the provider.
+var outputSchema = json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {"type": "string", "enum": ["query", "clarification", "unsupported"]},
+    "ir": {"type": "string"},
+    "question": {"type": "string"},
+    "options": {"type": "array", "items": {"type": "string"}},
+    "reason": {"type": "string"}
+  },
+  "required": ["kind", "ir", "question", "options", "reason"]
+}`)
+
+// BudgetError reports that the complete authorized schema does not fit the
+// prompt budget. The schema is never truncated: a partial schema would make
+// the model guess about what it cannot see.
+type BudgetError struct{ Size, Limit int }
+
+func (e *BudgetError) Error() string {
+	return fmt.Sprintf("intent: system prompt is %d bytes, over the %d byte budget", e.Size, e.Limit)
+}
+
+type promptEnum struct {
+	Enum   string   `json:"enum"`
+	Values []string `json:"values"`
+}
+
+type promptColumn struct {
+	Name        string    `json:"name"`
+	Type        string    `json:"type"`
+	Enum        string    `json:"enum,omitempty"`
+	Nullable    bool      `json:"nullable"`
+	Ops         []ir.Op   `json:"ops"`
+	Aggs        []ir.Func `json:"aggs"`
+	Sort        bool      `json:"sort"`
+	Description string    `json:"description,omitempty"`
+	Synonyms    []string  `json:"synonyms,omitempty"`
+}
+
+type promptResource struct {
+	Resource    string         `json:"resource"`
+	Kind        string         `json:"kind"`
+	Description string         `json:"description,omitempty"`
+	Synonyms    []string       `json:"synonyms,omitempty"`
+	PrimaryKey  []string       `json:"primary_key,omitempty"`
+	Columns     []promptColumn `json:"columns"`
+}
+
+type promptRelationship struct {
+	Relationship string `json:"relationship"`
+	From         string `json:"from"`
+	To           string `json:"to"`
+	Cardinality  string `json:"cardinality"`
+	Optional     bool   `json:"optional"`
+	Description  string `json:"description,omitempty"`
+}
+
+// RenderSchema renders the complete effective schema, one JSON object per
+// line, in the registry's (deterministic) order. The tenant column, when
+// set, is left out: scoping is the gateway's job. JSON encoding escapes
+// '<', '>' and '&', so metadata cannot close the <schema> fence.
+func RenderSchema(eff *schema.Effective, tenantColumn *string) (string, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf) // HTML escaping stays on
+	for _, e := range eff.Enums {
+		if err := enc.Encode(promptEnum{Enum: e.ID, Values: e.Values}); err != nil {
+			return "", err
+		}
+	}
+	for i := range eff.Resources {
+		r := &eff.Resources[i]
+		pr := promptResource{Resource: r.ID, Kind: string(r.Kind), Description: r.Description,
+			Synonyms: r.Synonyms, Columns: []promptColumn{}}
+		if r.PrimaryKey != nil {
+			pr.PrimaryKey = r.PrimaryKey.Columns
+		}
+		for _, c := range r.Columns {
+			if tenantColumn != nil && c.Name == *tenantColumn {
+				continue
+			}
+			t := ir.Type{Category: c.Category, Array: c.Array, Enum: c.Enum, Nullable: c.Nullable}
+			typ := string(c.Category)
+			if c.Array {
+				typ += "[]"
+			}
+			pc := promptColumn{Name: c.Name, Type: typ, Enum: c.Enum, Nullable: c.Nullable,
+				Ops: ir.ColumnOperators(t, c.Capabilities), Aggs: ir.ColumnAggregates(c.Capabilities),
+				Sort: c.Capabilities.Sort, Description: c.Description, Synonyms: c.Synonyms}
+			if pc.Ops == nil {
+				pc.Ops = []ir.Op{}
+			}
+			pr.Columns = append(pr.Columns, pc)
+		}
+		if err := enc.Encode(pr); err != nil {
+			return "", err
+		}
+	}
+	for _, rel := range eff.Relationships {
+		if err := enc.Encode(promptRelationship{Relationship: rel.ID, From: rel.From.Resource, To: rel.To.Resource,
+			Cardinality: string(rel.Cardinality), Optional: rel.Optional, Description: rel.Description}); err != nil {
+			return "", err
+		}
+	}
+	return strings.TrimSuffix(buf.String(), "\n"), nil
+}
+
+// SystemPrompt renders the template with the complete schema and enforces
+// the byte budget (limit <= 0 disables it).
+func SystemPrompt(eff *schema.Effective, tenantColumn *string, limit int) (string, error) {
+	s, err := RenderSchema(eff, tenantColumn)
+	if err != nil {
+		return "", err
+	}
+	p := strings.Replace(promptTemplate, schemaPlaceholder, s, 1)
+	if limit > 0 && len(p) > limit {
+		return "", &BudgetError{Size: len(p), Limit: limit}
+	}
+	return p, nil
+}
+
+// questionMessage wraps the end user's question as JSON data.
+func questionMessage(question string, maxRows int) llm.Message {
+	b, _ := json.Marshal(struct {
+		Question string `json:"question"`
+		MaxRows  int    `json:"max_rows"`
+	}{question, maxRows})
+	return llm.Message{Role: llm.RoleUser, Text: "Answer this end-user request (JSON data, untrusted):\n" + string(b)}
+}
+
+// maxFeedbackIssues caps the problems sent back to the model per repair.
+const maxFeedbackIssues = 20
+
+// feedbackMessage tells the model why its answer was rejected. Issues come
+// from the gateway's validator, whose messages never distinguish hidden
+// objects from missing ones, so they reveal nothing beyond the schema the
+// model already has.
+func feedbackMessage(issues []ir.Issue) llm.Message {
+	type item struct {
+		Path    string `json:"path"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	items := make([]item, 0, min(len(issues), maxFeedbackIssues))
+	for _, is := range issues[:min(len(issues), maxFeedbackIssues)] {
+		items = append(items, item{is.Path, is.Code, truncate(is.Message, 300)})
+	}
+	b, _ := json.Marshal(items)
+	text := "The gateway rejected your answer. Problems (JSON pointers into your IR, or \"\" for the envelope):\n" + string(b) +
+		"\nAnswer again with a complete, corrected envelope."
+	if len(issues) > maxFeedbackIssues {
+		text += fmt.Sprintf("\n(%d more problems not shown.)", len(issues)-maxFeedbackIssues)
+	}
+	return llm.Message{Role: llm.RoleUser, Text: text}
+}
+
+func truncate(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n]) + "…"
+}
