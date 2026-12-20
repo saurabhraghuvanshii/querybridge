@@ -11,6 +11,7 @@ import {
   IR_VERSION,
   isApiError,
   QueryBridgeClient,
+  TimeoutError,
 } from "../src/index.js";
 
 const KEY = `qbk_0123456789abcdef.${"A".repeat(43)}`;
@@ -253,10 +254,13 @@ describe("requests", () => {
     assert.equal(br.query, undefined);
   });
 
-  it("maps schema_not_registered and generation_failed", async () => {
+  it("maps schema_not_registered and the generation failures", async () => {
     for (const [status, code] of [
       [409, "schema_not_registered"],
       [502, "generation_failed"],
+      [504, "generation_timeout"],
+      [422, "question_unsupported"],
+      [422, "prompt_budget_exceeded"],
     ] as const) {
       const { fetch } = fake(status, envelope(code));
       const err = await client(fetch)
@@ -264,6 +268,73 @@ describe("requests", () => {
         .catch((e: unknown) => e);
       assert.ok(isApiError(err, code), `${code}: ${String(err)}`);
     }
+  });
+});
+
+describe("model engine", () => {
+  it("returns generation provenance", async () => {
+    const { fetch } = fake(200, {
+      status: "ok",
+      mode: "generation_only",
+      datasource_id: DS,
+      engine: "model",
+      simulated: false,
+      warnings: [],
+      generation: {
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        prompt_version: "intent/v1",
+        calls: 2,
+        repairs: 1,
+      },
+    });
+    const r = await client(fetch).generate({ datasource_id: DS, question: "orders" });
+    assert.equal(r.engine, "model");
+    assert.equal(r.generation?.prompt_version, "intent/v1");
+    assert.equal(r.generation?.repairs, 1);
+  });
+
+  const hanging: FetchLike = (_url, init) =>
+    new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+    });
+
+  it("gives generate its own, longer deadline", async () => {
+    const c = new QueryBridgeClient({
+      baseUrl: "http://gw.test",
+      apiKey: KEY,
+      principal: alice,
+      fetch: hanging,
+      timeoutMs: 10_000,
+      generateTimeoutMs: 30,
+    });
+    assert.equal(new QueryBridgeClient({ baseUrl: "http://gw.test" }).generateTimeoutMs, 75_000);
+    await assert.rejects(c.generate({ datasource_id: DS, question: "orders" }), (err: unknown) => {
+      assert.ok(err instanceof TimeoutError);
+      assert.equal(err.timeoutMs, 30);
+      return true;
+    });
+    // A per-request deadline wins, for generate and other calls; forPrincipal keeps the setting.
+    await assert.rejects(
+      c.forPrincipal(alice).generate({ datasource_id: DS, question: "orders" }, { timeoutMs: 20 }),
+      (err: unknown) => err instanceof TimeoutError && err.timeoutMs === 20,
+    );
+    await assert.rejects(
+      c.listDatasources({}, { timeoutMs: 25 }),
+      (err: unknown) => err instanceof TimeoutError && err.timeoutMs === 25,
+    );
+  });
+
+  it("rejects invalid deadlines", async () => {
+    assert.throws(
+      () => new QueryBridgeClient({ baseUrl: "http://gw.test", generateTimeoutMs: 0 }),
+      ConfigError,
+    );
+    const { fetch } = fake(200, {});
+    await assert.rejects(
+      client(fetch).generate({ datasource_id: DS, question: "q" }, { timeoutMs: 1.5 }),
+      ConfigError,
+    );
   });
 });
 

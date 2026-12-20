@@ -48,6 +48,11 @@ export interface QueryBridgeClientOptions {
   principal?: Principal;
   /** Per-request deadline in milliseconds. Default 5000; range 1..300000. */
   timeoutMs?: number;
+  /**
+   * Deadline for `generate()`, which waits on a model. Default 75000 (the
+   * gateway's default model budget of 60 s plus headroom); range 1..300000.
+   */
+  generateTimeoutMs?: number;
   /** Custom fetch (for tests, proxies or instrumentation). Defaults to globalThis.fetch. */
   fetch?: FetchLike;
 }
@@ -55,6 +60,8 @@ export interface QueryBridgeClientOptions {
 export interface RequestOptions {
   /** Cancels the request when aborted. */
   signal?: AbortSignal;
+  /** Overrides the client's deadline for this request (1..300000 ms). */
+  timeoutMs?: number;
 }
 
 /** Response of GET /healthz. */
@@ -75,6 +82,7 @@ export interface ReadinessStatus {
 export const API_VERSION = "1";
 
 const DEFAULT_TIMEOUT_MS = 5_000;
+const DEFAULT_GENERATE_TIMEOUT_MS = 75_000;
 const MAX_TIMEOUT_MS = 300_000;
 // Schema snapshots can be several MiB; bound responses at 8 MiB.
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT";
@@ -105,6 +113,7 @@ interface RawResponse {
 export class QueryBridgeClient {
   readonly baseUrl: string;
   readonly timeoutMs: number;
+  readonly generateTimeoutMs: number;
   readonly principal: Readonly<Principal> | undefined;
   readonly #fetch: FetchLike;
   readonly #apiKey: string | undefined;
@@ -112,11 +121,11 @@ export class QueryBridgeClient {
 
   constructor(options: QueryBridgeClientOptions) {
     this.baseUrl = normaliseBaseUrl(options.baseUrl);
-    const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) {
-      throw new ConfigError(`timeoutMs must be an integer between 1 and ${MAX_TIMEOUT_MS}`);
-    }
-    this.timeoutMs = timeoutMs;
+    this.timeoutMs = checkTimeout("timeoutMs", options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    this.generateTimeoutMs = checkTimeout(
+      "generateTimeoutMs",
+      options.generateTimeoutMs ?? DEFAULT_GENERATE_TIMEOUT_MS,
+    );
     const f = options.fetch ?? globalThis.fetch;
     if (typeof f !== "function") {
       throw new ConfigError("no fetch implementation available; pass options.fetch");
@@ -236,7 +245,10 @@ export class QueryBridgeClient {
 
   /** Generates IR and a parameterized query (or a clarification) from a question. */
   async generate(req: GenerateRequest, options: RequestOptions = {}): Promise<GenerateResponse> {
-    const body = await this.#api("POST", "/v1/queries/generate", req, 200, options);
+    const body = await this.#api("POST", "/v1/queries/generate", req, 200, {
+      ...options,
+      timeoutMs: options.timeoutMs ?? this.generateTimeoutMs,
+    });
     return expectShape<GenerateResponse>(body, ["status", "datasource_id", "engine"], "generate");
   }
 
@@ -428,7 +440,11 @@ export class QueryBridgeClient {
       bodyText = JSON.stringify(payload);
     }
 
-    const timeout = AbortSignal.timeout(this.timeoutMs);
+    const timeoutMs =
+      options.timeoutMs === undefined
+        ? this.timeoutMs
+        : checkTimeout("options.timeoutMs", options.timeoutMs);
+    const timeout = AbortSignal.timeout(timeoutMs);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
     let response: Response;
     try {
@@ -436,7 +452,7 @@ export class QueryBridgeClient {
       if (bodyText !== undefined) init.body = bodyText;
       response = await this.#fetch(this.baseUrl + path, init);
     } catch (err) {
-      throw classifyFetchError(err, options.signal, timeout, this.timeoutMs);
+      throw classifyFetchError(err, options.signal, timeout, timeoutMs);
     }
 
     const requestId = response.headers.get("x-request-id") ?? undefined;
@@ -452,7 +468,7 @@ export class QueryBridgeClient {
     try {
       text = await response.text();
     } catch (err) {
-      throw classifyFetchError(err, options.signal, timeout, this.timeoutMs);
+      throw classifyFetchError(err, options.signal, timeout, timeoutMs);
     }
     if (text.length > MAX_BODY_CHARS) {
       throw new InvalidResponseError("response body exceeds size limit");
@@ -558,4 +574,11 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 function isStringRecord(v: unknown): v is Record<string, string> {
   return isRecord(v) && Object.values(v).every((x) => typeof x === "string");
+}
+
+function checkTimeout(name: string, ms: number): number {
+  if (!Number.isInteger(ms) || ms < 1 || ms > MAX_TIMEOUT_MS) {
+    throw new ConfigError(`${name} must be an integer between 1 and ${MAX_TIMEOUT_MS}`);
+  }
+  return ms;
 }

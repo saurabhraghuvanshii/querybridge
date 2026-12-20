@@ -41,6 +41,7 @@ export type {
   ExecuteRequest,
   GenerateRequest,
   GenerateResponse,
+  Generation,
   IR,
   IRAggregate,
   IRBucket,

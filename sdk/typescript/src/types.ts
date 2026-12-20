@@ -223,14 +223,32 @@ export interface GenerateResponse {
   status: "ok" | "clarification_needed";
   mode: "generation_only";
   datasource_id: string;
+  /** `unavailable`, `fake` or `model`. */
   engine: string;
-  /** True when produced by the fake engine. Never treat simulated output as real. */
+  /**
+   * True when produced by the fake engine or the scripted fake model
+   * provider. Never treat simulated output as real.
+   */
   simulated: boolean;
   ir?: IR;
   query?: CompiledQuery;
   clarification?: Clarification;
   warnings: Warning[];
   schema?: SchemaRef;
+  /** Provenance of a model-generated response (model engine only). */
+  generation?: Generation;
+}
+
+/** Which provider, model and prompt version produced a response. */
+export interface Generation {
+  provider: string;
+  model: string;
+  /** Prompt template and answer format version, e.g. `intent/v1`. */
+  prompt_version: string;
+  /** Provider requests made, including retries. */
+  calls: number;
+  /** Answers rejected by validation and sent back to the model. */
+  repairs: number;
 }
 
 export interface ValidateRequest {
@@ -282,7 +300,10 @@ export type ApiErrorCode =
   | "introspection_not_configured"
   | "introspection_failed"
   | "schema_not_registered"
-  | "generation_failed";
+  | "generation_failed"
+  | "generation_timeout"
+  | "question_unsupported"
+  | "prompt_budget_exceeded";
 
 export interface ApiErrorDetail {
   field: string;
