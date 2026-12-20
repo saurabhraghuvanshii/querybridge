@@ -124,3 +124,90 @@ func TestRedactDSN(t *testing.T) {
 		}
 	}
 }
+
+func modelEnv(extra map[string]string) map[string]string {
+	m := map[string]string{EnvEngine: "model", EnvLLMProvider: "anthropic", EnvLLMAllowExternal: "true"}
+	for k, v := range extra {
+		m[k] = v
+	}
+	return m
+}
+
+func TestLoadModelEngineDefaults(t *testing.T) {
+	cfg, err := Load(env(modelEnv(nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := LLMConfig{Provider: "anthropic", Model: DefaultLLMModel, Effort: DefaultLLMEffort, AllowExternal: true,
+		MaxTokens: DefaultLLMMaxTokens, Timeout: DefaultLLMTimeout, AttemptTimeout: DefaultLLMAttemptTimeout,
+		MaxRepairs: DefaultLLMMaxRepairs, MaxRetries: DefaultLLMMaxRetries, MaxPromptBytes: DefaultLLMMaxPromptBytes}
+	if cfg.Engine != EngineModel || cfg.LLM != want {
+		t.Fatalf("LLM = %+v", cfg.LLM)
+	}
+}
+
+func TestLoadModelEngineOverrides(t *testing.T) {
+	cfg, err := Load(env(modelEnv(map[string]string{
+		EnvLLMModel: "claude-sonnet-5-5", EnvLLMEffort: "HIGH", EnvLLMMaxTokens: "4000", EnvLLMTimeout: "90s",
+		EnvLLMAttemptTimeout: "30s", EnvLLMMaxRepairs: "0", EnvLLMMaxRetries: "5", EnvLLMMaxPromptBytes: "65536",
+		EnvLLMBaseURL: "http://127.0.0.1:9999",
+	})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := cfg.LLM
+	if l.Model != "claude-sonnet-5-5" || l.Effort != "high" || l.MaxTokens != 4000 || l.Timeout != 90*time.Second ||
+		l.AttemptTimeout != 30*time.Second || l.MaxRepairs != 0 || l.MaxRetries != 5 || l.MaxPromptBytes != 65536 ||
+		l.BaseURL != "http://127.0.0.1:9999" {
+		t.Fatalf("LLM = %+v", l)
+	}
+	cfg, err = Load(env(map[string]string{EnvEngine: "model", EnvLLMProvider: "fake", EnvLLMFakeScript: "/etc/qb/fake.json"}))
+	if err != nil || cfg.LLM.FakeScript != "/etc/qb/fake.json" || cfg.LLM.AllowExternal {
+		t.Fatalf("fake: %+v, %v", cfg.LLM, err)
+	}
+}
+
+func TestLoadModelEngineErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		key  string
+	}{
+		{"no provider", map[string]string{EnvEngine: "model"}, EnvLLMProvider},
+		{"unknown provider", modelEnv(map[string]string{EnvLLMProvider: "openai"}), EnvLLMProvider},
+		{"external not approved", map[string]string{EnvEngine: "model", EnvLLMProvider: "anthropic"}, EnvLLMAllowExternal},
+		{"external not boolean", modelEnv(map[string]string{EnvLLMAllowExternal: "sure"}), EnvLLMAllowExternal},
+		{"fake without script", map[string]string{EnvEngine: "model", EnvLLMProvider: "fake"}, EnvLLMFakeScript},
+		{"fake relative script", map[string]string{EnvEngine: "model", EnvLLMProvider: "fake", EnvLLMFakeScript: "fake.json"}, EnvLLMFakeScript},
+		{"bad model id", modelEnv(map[string]string{EnvLLMModel: "claude opus; rm -rf"}), EnvLLMModel},
+		{"bad effort", modelEnv(map[string]string{EnvLLMEffort: "extreme"}), EnvLLMEffort},
+		{"plain http remote", modelEnv(map[string]string{EnvLLMBaseURL: "http://api.example.com"}), EnvLLMBaseURL},
+		{"url with credentials", modelEnv(map[string]string{EnvLLMBaseURL: "https://u:s3cr3t-value@api.example.com"}), EnvLLMBaseURL},
+		{"ftp url", modelEnv(map[string]string{EnvLLMBaseURL: "ftp://api.example.com"}), EnvLLMBaseURL},
+		{"max tokens", modelEnv(map[string]string{EnvLLMMaxTokens: "200000"}), EnvLLMMaxTokens},
+		{"repairs", modelEnv(map[string]string{EnvLLMMaxRepairs: "9"}), EnvLLMMaxRepairs},
+		{"retries", modelEnv(map[string]string{EnvLLMMaxRetries: "-1"}), EnvLLMMaxRetries},
+		{"prompt bytes", modelEnv(map[string]string{EnvLLMMaxPromptBytes: "lots"}), EnvLLMMaxPromptBytes},
+		{"timeout", modelEnv(map[string]string{EnvLLMTimeout: "1h"}), EnvLLMTimeout},
+		{"attempt over total", modelEnv(map[string]string{EnvLLMTimeout: "10s", EnvLLMAttemptTimeout: "20s"}), EnvLLMAttemptTimeout},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(env(tc.env))
+			var fe *FieldError
+			if !errors.As(err, &fe) || fe.Key != tc.key {
+				t.Fatalf("expected FieldError for %s, got %v", tc.key, err)
+			}
+			if strings.Contains(err.Error(), "s3cr3t-value") {
+				t.Fatalf("error leaks secret value: %v", err)
+			}
+		})
+	}
+}
+
+func TestLLMSettingsIgnoredForOtherEngines(t *testing.T) {
+	cfg, err := Load(env(map[string]string{EnvEngine: "fake", EnvLLMProvider: "bogus"}))
+	if err != nil || cfg.LLM != (LLMConfig{}) {
+		t.Fatalf("cfg = %+v, err = %v", cfg.LLM, err)
+	}
+}

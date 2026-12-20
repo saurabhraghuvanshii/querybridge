@@ -33,7 +33,10 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/health"
 	"github.com/saurabhraghuvanshii/querybridge/internal/httpserver"
+	"github.com/saurabhraghuvanshii/querybridge/internal/intent"
 	"github.com/saurabhraghuvanshii/querybridge/internal/introspect"
+	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
+	"github.com/saurabhraghuvanshii/querybridge/internal/llm/claude"
 	"github.com/saurabhraghuvanshii/querybridge/internal/metastore"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
@@ -91,16 +94,16 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 	if err != nil {
 		return err
 	}
-	engine, err := query.NewEngine(cfg.Engine)
+	engine, err := buildEngine(cfg, logger)
 	if err != nil {
 		return err
 	}
-	if cfg.Engine == config.EngineFake {
-		logger.Warn("FAKE query engine enabled: responses are simulated and must not be used as real query plans",
-			"env", config.EnvEngine)
-	}
 
 	deps := api.Deps{Auth: authenticator, Engine: engine, Logger: logger}
+	if cfg.Engine == config.EngineModel {
+		// Room for the whole model budget plus validation and encoding.
+		deps.GenerateWriteTimeout = cfg.LLM.Timeout + generateWriteSlack
+	}
 	var check health.Check = metastore.NotConfiguredCheck{}
 	if cfg.MetadataDSN != "" {
 		store, err := metastore.Open(ctx, cfg.MetadataDSN)
@@ -213,4 +216,44 @@ func loadAuthenticator(cfg config.Config, logger *slog.Logger) (*auth.Authentica
 		return nil, err
 	}
 	return auth.NewAuthenticator(kf, nil), nil
+}
+
+// generateWriteSlack is added to QB_LLM_TIMEOUT for generate responses.
+const generateWriteSlack = 10 * time.Second
+
+// buildEngine returns the configured query engine. The model engine needs a
+// provider; external providers were approved by QB_LLM_ALLOW_EXTERNAL
+// (enforced by config.Load).
+func buildEngine(cfg config.Config, logger *slog.Logger) (query.Engine, error) {
+	switch cfg.Engine {
+	case config.EngineModel:
+		var p llm.Provider
+		switch cfg.LLM.Provider {
+		case config.LLMProviderAnthropic:
+			p = claude.New(claude.Config{Model: cfg.LLM.Model, MaxTokens: cfg.LLM.MaxTokens, Effort: cfg.LLM.Effort,
+				BaseURL: cfg.LLM.BaseURL})
+			logger.Warn("model engine sends each datasource's effective schema and end-user questions to an external provider",
+				"provider", p.Name(), "model", p.Model(), "env", config.EnvLLMAllowExternal)
+		case config.LLMProviderFake:
+			f, err := llm.LoadScript(cfg.LLM.FakeScript)
+			if err != nil {
+				return nil, err
+			}
+			p = f
+			logger.Warn("FAKE model provider enabled: answers are scripted and must not be used as real query plans",
+				"env", config.EnvLLMProvider)
+		default:
+			return nil, fmt.Errorf("unknown model provider %q", cfg.LLM.Provider)
+		}
+		c := intent.DefaultConfig()
+		c.Timeout, c.AttemptTimeout = cfg.LLM.Timeout, cfg.LLM.AttemptTimeout
+		c.MaxRepairs, c.MaxRetries = cfg.LLM.MaxRepairs, cfg.LLM.MaxRetries
+		c.MaxPromptBytes, c.MaxTokens = cfg.LLM.MaxPromptBytes, cfg.LLM.MaxTokens
+		c.Logger = logger
+		return intent.New(p, c), nil
+	case config.EngineFake:
+		logger.Warn("FAKE query engine enabled: responses are simulated and must not be used as real query plans",
+			"env", config.EnvEngine)
+	}
+	return query.NewEngine(cfg.Engine)
 }
