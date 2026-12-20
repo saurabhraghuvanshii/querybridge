@@ -46,8 +46,19 @@ func OperatorAllowed(op Op, t Type, caps schema.Capabilities) bool {
 // category c (array=false), in documentation order. It is the IR half of
 // the capability model; the registry half is schema.CapabilitiesFor.
 func LeafOperators(c schema.Category, array bool) []Op {
-	t := Type{Category: c, Array: array}
-	caps := schema.CapabilitiesFor(c, array)
+	return ColumnOperators(Type{Category: c, Array: array}, schema.CapabilitiesFor(c, array))
+}
+
+// Aggregates returns the aggregate functions supported for a column of
+// category c.
+func Aggregates(c schema.Category, array bool) []Func {
+	return ColumnAggregates(schema.CapabilitiesFor(c, array))
+}
+
+// ColumnOperators returns the leaf operators allowed on a column of type t
+// with registry capabilities caps (which overrides may have narrowed), in
+// documentation order.
+func ColumnOperators(t Type, caps schema.Capabilities) []Op {
 	var out []Op
 	for _, op := range AllOps() {
 		if cl := classOf(op); cl != classLogical && cl != classNot && cl != classExists && OperatorAllowed(op, t, caps) {
@@ -57,10 +68,9 @@ func LeafOperators(c schema.Category, array bool) []Op {
 	return out
 }
 
-// Aggregates returns the aggregate functions supported for a column of
-// category c.
-func Aggregates(c schema.Category, array bool) []Func {
-	caps := schema.CapabilitiesFor(c, array)
+// ColumnAggregates returns the aggregate functions allowed on a column with
+// registry capabilities caps.
+func ColumnAggregates(caps schema.Capabilities) []Func {
 	var out []Func
 	for _, fn := range []Func{FuncCount, FuncCountDistinct, FuncSum, FuncAvg, FuncMin, FuncMax} {
 		if aggAllowed(fn, caps) {
