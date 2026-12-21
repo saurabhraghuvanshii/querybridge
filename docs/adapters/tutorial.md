@@ -8,6 +8,8 @@ You will add a new datasource kind, `filterurl`, to the gateway. It serves a RES
 
 `{1}` and `{2}` are parameters. The application that calls the service puts the **percent-encoded** values in their place.
 
+This adds the adapter to this repository. For one in your own, see the [authoring guide](authoring.md).
+
 You need Go and this repository, but no database. Run all commands from the repository root. The finished code is in [`examples/adapters/filterurl`](../../examples/adapters/filterurl), and a test keeps the listing below identical to it. Read [README.md](README.md) first for the contract.
 
 ## 1. Decide what the service can really do
@@ -175,12 +177,12 @@ In [`internal/adapter/builtin/builtin.go`](../../internal/adapter/builtin/builti
 	"github.com/saurabhraghuvanshii/querybridge/examples/adapters/filterurl"
 ```
 ```go
-	return adapter.NewRegistry(
-		pg,
+	return adapter.NewRegistry(append([]adapter.Adapter{
+		pgsql.With(discover, execute),
 		mongodb.Adapter{},
 		efl.Adapter{},
 		filterurl.Adapter{},
-	)
+	}, extra...)...)
 ```
 
 That is the only change to the gateway. No migration is needed.

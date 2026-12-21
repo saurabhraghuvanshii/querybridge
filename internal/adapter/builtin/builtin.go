@@ -1,5 +1,6 @@
-// Package builtin lists the adapters compiled into the gateway. To add your
-// own, append it in New (see docs/adapters/tutorial.md).
+// Package builtin lists the adapters compiled into the gateway. To add one to
+// this repository, append it in New (see docs/adapters/tutorial.md). A host
+// passes adapters from other modules as extra (docs/adapters/authoring.md).
 package builtin
 
 import (
@@ -11,11 +12,12 @@ import (
 
 // New returns the gateway's adapter registry. discover introspects
 // PostgreSQL datasources and execute runs queries on them; nil disables
-// either.
-func New(discover adapter.SchemaDiscoverer, execute adapter.Executor) (*adapter.Registry, error) {
-	return adapter.NewRegistry(
+// either. extra are the host's own adapters; they cannot replace a built-in
+// one, because a kind may be registered only once.
+func New(discover adapter.SchemaDiscoverer, execute adapter.Executor, extra ...adapter.Adapter) (*adapter.Registry, error) {
+	return adapter.NewRegistry(append([]adapter.Adapter{
 		pgsql.With(discover, execute),
 		mongodb.Adapter{},
 		efl.Adapter{},
-	)
+	}, extra...)...)
 }

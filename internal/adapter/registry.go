@@ -27,7 +27,10 @@ type Registry struct {
 // NewRegistry checks every manifest and returns a registry of the adapters.
 func NewRegistry(adapters ...Adapter) (*Registry, error) {
 	r := &Registry{adapters: map[string]Adapter{}}
-	for _, a := range adapters {
+	for i, a := range adapters {
+		if a == nil {
+			return nil, fmt.Errorf("adapter: adapter %d is nil", i)
+		}
 		m := a.Manifest()
 		if err := m.Validate(); err != nil {
 			return nil, err
