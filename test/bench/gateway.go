@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -192,8 +191,4 @@ func (g *gateway) usage() (rss, peak float64, cpu time.Duration) {
 // resetPeak lets VmHWM start again at the present size.
 func (g *gateway) resetPeak() {
 	_ = os.WriteFile("/proc/"+strconv.Itoa(g.cmd.Process.Pid)+"/clear_refs", []byte("5"), 0)
-}
-
-func isCanceled(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
