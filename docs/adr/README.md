@@ -24,3 +24,5 @@ Phase 01 records are **proposed** until the owner approves the phase.
 | [0017](0017-adapter-platform.md) | Adapter platform: one contract, declared capabilities, a custom DSL and MongoDB | proposed |
 | [0018](0018-policy-engine.md) | Policy engine: grants per role, schema cut before use, row conditions in every adapter, plan IDs, PostgreSQL as second barrier | proposed |
 | [0019](0019-query-execution.md) | Query execution: off by default, only freshly authorized plans, tenant pools, deadlines, caps, audit; embedded gateway | proposed |
+| [0022](0022-playground.md) | Playground: SDK in the server, fixed list of users, an editor that keeps what it does not understand | proposed |
+| [0026](0026-public-adapter-surface-and-compatibility.md) | Public adapter packages and guarded compatibility | proposed |

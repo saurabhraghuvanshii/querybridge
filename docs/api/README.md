@@ -25,6 +25,8 @@ Every `/v1` request carries:
 | `QB-Roles` | no | Comma-separated roles. The [access policy](../policy/README.md) grants access by them |
 | `QB-API-Version: 1` | no | Pins the API version |
 
+The SDK is not published yet. Build it once (`cd sdk/typescript && npm ci && npm run build`) and install it from its folder: `npm install <path-to-querybridge>/sdk/typescript`.
+
 Never put identity in request bodies. `tenant_id` and similar fields are rejected with `forbidden_field`.
 
 ```ts
@@ -41,6 +43,8 @@ if (plan.status === "clarification_needed") { /* show plan.clarification.options
 const checked = await qb.validate({ datasource_id: ds.id, ir: editedIr });
 ```
 A complete runnable walkthrough, including the rejection cases, is in [`sdk/typescript/examples/host-integration.mjs`](../../sdk/typescript/examples/host-integration.mjs).
+
+The [playground](../playground.md) is a small web application built this way: `playground/src/server/api.ts` holds the key and the principal, and the browser sees neither.
 
 ## 3. Endpoints
 | Method and path | Scope | Notes |
@@ -67,7 +71,7 @@ A complete runnable walkthrough, including the rejection cases, is in [`sdk/type
 
 Once a datasource has a policy, reading its snapshots, diff, overrides and vocabulary also needs `policy:read`, and changing `tenant_column` needs `policy:write`.
 
-For `postgresql`, returned SQL is a single `SELECT` with typed positional placeholders only (`$2::numeric`). Values are in `parameters`, and `columns` describes the result. Bind the parameters with your driver; never interpolate them. Every identifier comes from the registry and is quoted.
+For `postgresql`, returned SQL is a single `SELECT` with typed positional placeholders only (`$2::numeric`). Values are in `parameters`, and `columns` describes the result. Bind the parameters with your driver; never interpolate them. With `pg`: `db.query(plan.query.text, plan.query.parameters.map((p) => p.value))`, as a read-only role. Every identifier comes from the registry and is quoted.
 
 **Other kinds.** Set `kind` to `mongodb` or `efl`, upload a schema snapshot, and check `query.dialect` before you run a query. Each dialect binds values differently ([docs/adapters](../adapters/README.md#binding-parameters)). For MongoDB always use the SDK's `mongoCommand(query)`: filling in the values by hand allows injection. IR a kind cannot express is refused with the issue `unsupported_by_adapter`.
 
@@ -193,4 +197,4 @@ FROM qb_meta.execution_audit WHERE at > now() - interval '1 day' ORDER BY id;
 **Inside a Go program.** `pkg/querybridge` gives you the same gateway as an `http.Handler`, with the same settings and API. [`examples/embedded`](../../examples/embedded/main.go) mounts it behind the host's login. The host must remove the client's `QB-*` headers and set its own. The gateway then runs in your process and shares its memory; use the separate service if your process should not hold the credentials.
 
 ## 7. Compatibility
-v1 changes are additive. While the spec is `-draft`, breaking changes are possible and are listed in [CHANGELOG.md](CHANGELOG.md). `/v1/queries/*` use `qb.ir/v1`, specified in [docs/ir/README.md](../ir/README.md) and published as the `IRv1Query` schema. The provisional `qb.ir/v0-draft` was removed in 1.0.0-draft.4. Plans can also be checked offline with `querybridge ir validate`.
+v1 changes are additive. While the spec is `-draft`, breaking changes are possible and are listed in [CHANGELOG.md](CHANGELOG.md). `/v1/queries/*` use `qb.ir/v1`, specified in [docs/ir/README.md](../ir/README.md) and published as the `IRv1Query` schema. The provisional `qb.ir/v0-draft` was removed in 1.0.0-draft.4. Plans can also be checked offline with `querybridge ir validate`. The rules for all formats, and the tests that guard them, are in [docs/compatibility.md](../compatibility.md).
