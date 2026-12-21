@@ -12,6 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
 )
 
@@ -197,5 +202,32 @@ func TestRetryAfterParsing(t *testing.T) {
 		if got := retryAfter(in); got != want {
 			t.Errorf("retryAfter(%q) = %v, want %v", in, got, want)
 		}
+	}
+}
+
+// TestNoTracingOfItsOwn: the SDK would trace through a host's OpenTelemetry
+// setup, and can be told by a variable to record prompts.
+func TestNoTracingOfItsOwn(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	before, prop := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() { otel.SetTracerProvider(before); otel.SetTextMapPropagator(prop) })
+	t.Setenv("ANTHROPIC_OPEN_TELEMETRY", "true")
+	t.Setenv("ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE", "content")
+	p, _ := fakeAPI(t, func(w http.ResponseWriter, _ map[string]any, r *http.Request) {
+		if r.Header.Get("Traceparent") != "" {
+			t.Error("the trace context was sent to the provider")
+		}
+		_, _ = io.WriteString(w, message("end_turn", `{"kind":"query"}`))
+	})
+	ctx, span := tp.Tracer("host").Start(context.Background(), "host")
+	if _, err := p.Complete(ctx, testReq); err != nil {
+		t.Fatal(err)
+	}
+	span.End()
+	if s := exp.GetSpans(); len(s) != 1 {
+		t.Errorf("%d spans, want only the host's", len(s))
 	}
 }

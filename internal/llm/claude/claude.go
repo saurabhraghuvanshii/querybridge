@@ -61,7 +61,9 @@ func New(cfg Config) *Provider {
 	if cfg.Model == "" {
 		cfg.Model = DefaultModel
 	}
-	opts := []option.RequestOption{option.WithMaxRetries(0)}
+	// The SDK would trace through the process's global OpenTelemetry setup,
+	// and a variable can make it record prompts. The gateway has its own spans.
+	opts := []option.RequestOption{option.WithMaxRetries(0), option.WithoutOpenTelemetry(), option.WithOpenTelemetryPropagation(false)}
 	if cfg.BaseURL != "" {
 		opts = append(opts, option.WithBaseURL(cfg.BaseURL))
 	}
