@@ -6,9 +6,10 @@
 # then runs: seed assertions, seed idempotency + guard checks, migration
 # checks, Go integration tests, HTTP health and /v1 checks, the SDK smoke test
 # and the example host integration against the fake gateway, the model engine
-# (scripted fake provider) against the real metadata store, persistence
-# across a gateway restart, and fail-closed readiness. The environment (and
-# its throwaway API key) is removed on exit unless QB_KEEP_ENV=1.
+# (scripted fake provider) against the real metadata store, query execution
+# with its audit trail, the embedded example, persistence across a gateway
+# restart, and fail-closed readiness. The environment (and its throwaway API
+# key) is removed on exit unless QB_KEEP_ENV=1.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT_DIR"
@@ -375,6 +376,68 @@ QB_INTROSPECT_DSN="postgres://postgres:${PG_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/
   "$IT_DIR/querybridge" pg check-role -schema shop >/dev/null 2>&1 && fail "the superuser was reported as safe"
 unset QB_INTROSPECT_DSN
 echo "ok: pg check-role: qb_readonly safe ($(echo "$role" | json_field findings.length) tables without RLS), superuser unsafe"
+
+log "execution (phase 11): bounded, read-only, audited, and off by default"
+SHOP_DSN="postgres://qb_readonly:${RO_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/shop_fixture?sslmode=disable"
+v1="$MODEL_GW/v1"
+hdr=(-H "Authorization: Bearer $API_KEY" -H "QB-Tenant: alpha_outfitters" -H "Content-Type: application/json")
+code="$(status_of "${hdr[@]}" -H "QB-Subject: admin" -X POST "$GATEWAY/v1/datasources" -d '{"name":"exec-off","kind":"postgresql","mode":"execution","credential_ref":"env:QB_DSN_ALPHA_OUTFITTERS__SHOP"}')"
+[ "$code" = "403" ] && grep -q '"execution_disabled"' "$IT_DIR/body.json" || fail "execution datasource on a generation-only gateway: $code $(cat "$IT_DIR/body.json")"
+start_model_gw QB_EXECUTION=enabled QB_EXECUTION_MAX_ROWS=3 QB_DSN_ALPHA_OUTFITTERS__SHOP="$SHOP_DSN" QB_DSN_ALPHA_OUTFITTERS__ROOT="${SHOP_DSN/qb_readonly:$RO_PW/postgres:$PG_PW}"
+[ "$(curl -fsS "${hdr[@]}" -H "QB-Subject: ann" "$v1/whoami" | json_field execution_enabled)" = "true" ] || fail "whoami does not report execution"
+exec_ds() { # name credential
+  local id
+  id="$(curl -fsS "${hdr[@]}" -H "QB-Subject: admin" -X POST "$v1/datasources" -d '{"name":"'"$1"'","kind":"postgresql","mode":"execution","credential_ref":"'"$2"'","tenant_column":"tenant_id"}' | json_field id)"
+  curl -fsS "${hdr[@]}" -H "QB-Subject: admin" -X POST "$v1/datasources/$id/schema/snapshots" --data-binary @test/integration/testdata/shop_schema.golden.json >/dev/null
+  echo "$id"
+}
+run_ir() { # datasource subject ir
+  status_of "${hdr[@]}" -H "QB-Roles: support" -H "QB-Subject: $2" -X POST "$v1/queries/execute" -d '{"datasource_id":"'"$1"'","ir":'"$3"'}'
+}
+code="$(status_of "${hdr[@]}" -H "QB-Subject: admin" -X POST "$v1/datasources" -d '{"name":"exec-stolen","kind":"postgresql","mode":"execution","credential_ref":"env:QB_METADATA_DATABASE_URL"}')"
+[ "$code" = "400" ] || fail "the gateway's own DSN was accepted as credential: $code"
+EX_ID="$(exec_ds exec-it env:QB_DSN_ALPHA_OUTFITTERS__SHOP)"
+plan='{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"select":[{"field":{"column":"id"}},{"field":{"column":"status"}}],"order_by":[{"field":{"column":"id"}}]}'
+[ "$(run_ir "$EX_ID" sam "$plan")" = "403" ] && grep -q '"policy_required"' "$IT_DIR/body.json" || fail "executed without a policy: $(cat "$IT_DIR/body.json")"
+put_policy() { curl -fsS "${hdr[@]}" -H "QB-Subject: admin" -X PUT "$v1/datasources/$1/policy" -d '{"revision":0,"policy":'"$policy"'}' >/dev/null; }
+put_policy "$EX_ID"
+[ "$(run_ir "$EX_ID" sam "$plan")" = "200" ] || fail "execute: $(cat "$IT_DIR/body.json")"
+got="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(r.rows.map(c=>c.join("|")).join("\n"));if(!r.truncated||r.row_count!==3)process.exit(1)' "$IT_DIR/body.json")" \
+  || fail "row cap: $(cat "$IT_DIR/body.json")"
+want="$(fixture_psql "$PROJECT" shop_fixture -At -c "SELECT id, status FROM shop.orders WHERE tenant_id = 'alpha_outfitters' AND status = 'pending' ORDER BY id LIMIT 3")"
+[ "$got" = "$want" ] || fail "rows differ from the reference: got $got, want $want"
+echo "ok: 200, 3 of 5 rows (truncated), equal to the reference query: $(echo "$got" | tr '\n' ' ')"
+[ "$(run_ir "$EX_ID" sam "$secret")" = "422" ] || fail "forbidden column: $(cat "$IT_DIR/body.json")"
+ROOT_ID="$(exec_ds exec-root env:QB_DSN_ALPHA_OUTFITTERS__ROOT)"
+put_policy "$ROOT_ID"
+[ "$(run_ir "$ROOT_ID" sam "$plan")" = "502" ] && grep -q '"execution_failed"' "$IT_DIR/body.json" || fail "superuser accepted: $(cat "$IT_DIR/body.json")"
+grep -qi "superuser\|role_attribute\|qb_dev_only" "$IT_DIR/body.json" && fail "the response describes the role: $(cat "$IT_DIR/body.json")"
+grep -q 'unsafe_role' "$IT_DIR/model-gateway.log" || fail "the reason is not in the log"
+grep -q 'qb_dev_only' "$IT_DIR/model-gateway.log" && fail "a password is in the log"
+stop_model_gw
+trail="$(fixture_psql "$PROJECT" querybridge_meta -At -c "SELECT string_agg(event || ':' || coalesce(outcome, '-'), ' ' ORDER BY id) FROM qb_meta.execution_audit WHERE datasource_id IN ('$EX_ID', '$ROOT_ID') AND subject = 'sam'")"
+[ "$trail" = "refused:policy_required started:- finished:ok refused:invalid_query started:- finished:unsafe_role" ] || fail "audit: $trail"
+echo "ok: no policy -> 403, forbidden column -> 422, superuser -> 502; audit: $trail"
+start_model_gw # disabled again, and without any QB_DSN_ credential
+[ "$(run_ir "$EX_ID" sam "$plan")" = "403" ] && grep -q '"execution_disabled"' "$IT_DIR/body.json" || fail "generation-only gateway: $(cat "$IT_DIR/body.json")"
+res="$(curl -fsS "${hdr[@]}" -H "QB-Roles: support" -H "QB-Subject: sam" -X POST "$v1/queries/validate" -d '{"datasource_id":"'"$EX_ID"'","ir":'"$plan"'}')"
+[ "$(echo "$res" | json_field valid)" = "true" ] || fail "generation-only validate: $res"
+stop_model_gw
+echo "ok: a gateway without credentials still validates and compiles, and refuses to execute"
+
+log "embedded gateway (phase 11): the example host, tenants from its own login"
+go build -o "$IT_DIR/embedded" ./examples/embedded
+ADDR="127.0.0.1:${MODEL_PORT}" QB_API_KEYS_FILE="$QB_API_KEYS_FILE_HOST" QB_API_KEY="$API_KEY" \
+  QB_METADATA_DATABASE_URL="postgres://qb_meta:${META_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/querybridge_meta?sslmode=disable" \
+  "$IT_DIR/embedded" > "$IT_DIR/embedded.log" 2>&1 &
+MODEL_GW_PID=$!
+for _ in $(seq 1 50); do curl -fsS "$MODEL_GW/" >/dev/null 2>&1 && break; sleep 0.2; done
+[ "$(status_of "$MODEL_GW/querybridge/v1/whoami")" = "401" ] || fail "embedded gateway without a login: $(cat "$IT_DIR/embedded.log")"
+me="$(curl -fsS -H "Authorization: Bearer demo-bob" -H "QB-Tenant: alpha_outfitters" -H "QB-Roles: admin" "$MODEL_GW/querybridge/v1/whoami")"
+[ "$(echo "$me" | json_field tenant)/$(echo "$me" | json_field subject)" = "beta_books/bob" ] || fail "embedded gateway trusted the client: $me"
+[ "$(status_of -H "Authorization: Bearer demo-bob" "$MODEL_GW/querybridge/v1/datasources/$EX_ID")" = "404" ] || fail "bob sees alpha's datasource"
+stop_model_gw
+echo "ok: login required; forged identity headers replaced; other tenant's datasource -> 404"
 
 log "registered datasources persist across a gateway restart"
 list() {

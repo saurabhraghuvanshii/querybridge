@@ -84,7 +84,9 @@ services:
       # own default is "unavailable".
       QB_ENGINE: ${QB_ENGINE:-fake}
       QB_REQUIRE_POLICY: ${QB_REQUIRE_POLICY:-false}
-      # Gateway-side schema discovery (phase 03): tenant-namespaced DSN for
+      # Running queries is off unless QB_EXECUTION=enabled.
+      QB_EXECUTION: ${QB_EXECUTION:-disabled}
+      # Gateway-side schema discovery and execution: tenant-namespaced DSN for
       # the synthetic fixture, read-only role. Dev/test only.
       QB_DSN_ALPHA_OUTFITTERS__SHOP: postgres://qb_readonly:${QB_DEV_READONLY_PASSWORD:-qb_dev_only_readonly}@fixture-db:5432/shop_fixture?sslmode=disable
     volumes:
