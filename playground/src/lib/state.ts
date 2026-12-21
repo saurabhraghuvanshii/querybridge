@@ -1,6 +1,7 @@
 import type {
   Clarification,
   CompiledQuery,
+  ExecuteResponse,
   GenerateResponse,
   Generation,
   IR,
@@ -10,7 +11,7 @@ import type {
   ValidationIssue,
   Warning,
 } from "@querybridge/sdk";
-import type { ErrorBody, ExecuteResponse } from "./contract.ts";
+import type { ErrorBody } from "./contract.ts";
 import { type Draft, missing, toDraft } from "./draft.ts";
 import type { ResourceInfo } from "./filters.ts";
 

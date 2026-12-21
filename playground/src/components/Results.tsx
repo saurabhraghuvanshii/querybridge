@@ -1,4 +1,4 @@
-import type { ExecuteResponse } from "../lib/contract.ts";
+import type { ExecuteResponse } from "@querybridge/sdk";
 
 export function Results({ result, simulated }: { result: ExecuteResponse; simulated: boolean }) {
   const { columns, rows, row_count, truncated, duration_ms } = result;

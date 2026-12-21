@@ -1,5 +1,11 @@
-import type { EffectiveSchema, GenerateResponse, IR, ValidateResponse } from "@querybridge/sdk";
-import type { ErrorBody, ExecuteResponse, Session } from "./contract.ts";
+import type {
+  EffectiveSchema,
+  ExecuteResponse,
+  GenerateResponse,
+  IR,
+  ValidateResponse,
+} from "@querybridge/sdk";
+import type { ErrorBody, Session } from "./contract.ts";
 
 /** Calls to the playground's own routes. The browser never talks to the gateway. */
 
