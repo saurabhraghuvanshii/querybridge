@@ -664,6 +664,16 @@ func (r *Resource) isUnique(cols []string) bool {
 	return false
 }
 
+// HasUniqueKey reports whether cols (as a set) are guaranteed unique in r:
+// its primary key, a unique constraint, or a non-partial unique index over
+// plain columns.
+func (r *Resource) HasUniqueKey(cols []string) bool {
+	set := sortedUnique(cols)
+	return r.isUnique(cols) || slices.ContainsFunc(r.Indexes, func(ix Index) bool {
+		return ix.Unique && !ix.Partial && !ix.HasExpressions && slices.Equal(set, sortedUnique(ix.Columns))
+	})
+}
+
 func sortedUnique(in []string) []string {
 	out := slices.Clone(in)
 	slices.Sort(out)

@@ -117,35 +117,10 @@ func (s *Schema) hasColumn(resource, column string) bool {
 	return r != nil && slices.ContainsFunc(r.Columns, func(c schema.Column) bool { return c.Name == column })
 }
 
-// uniqueKey reports whether cols (as a set) are guaranteed unique in
-// resource: its primary key, a unique constraint, or a non-partial unique
-// index over plain columns.
+// uniqueKey reports whether cols are guaranteed unique in resource.
 func (s *Schema) uniqueKey(resource string, cols []string) bool {
 	r := s.resources[resource]
-	if r == nil {
-		return false
-	}
-	set := sortedSet(cols)
-	if r.PrimaryKey != nil && slices.Equal(set, sortedSet(r.PrimaryKey.Columns)) {
-		return true
-	}
-	for _, k := range r.UniqueKeys {
-		if slices.Equal(set, sortedSet(k.Columns)) {
-			return true
-		}
-	}
-	for _, ix := range r.Indexes {
-		if ix.Unique && !ix.Partial && !ix.HasExpressions && slices.Equal(set, sortedSet(ix.Columns)) {
-			return true
-		}
-	}
-	return false
-}
-
-func sortedSet(in []string) []string {
-	out := slices.Clone(in)
-	slices.Sort(out)
-	return slices.Compact(out)
+	return r != nil && r.HasUniqueKey(cols)
 }
 
 // QuoteIdent quotes a PostgreSQL identifier.
