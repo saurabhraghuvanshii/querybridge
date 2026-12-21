@@ -53,6 +53,8 @@ type keys struct {
 	full, readOnly, betaOnly string
 	// app is what a host application needs to serve end users.
 	app string
+	// noExecute may do everything but run queries.
+	noExecute string
 }
 
 type harness struct {
@@ -138,7 +140,8 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 	beta, r3 := newKey(t, []string{"beta_books"}, auth.ScopeDatasourcesRead, auth.ScopeQueryGenerate)
 	app, r4 := newKey(t, []string{"alpha_outfitters", "beta_books"}, auth.ScopeDatasourcesRead, auth.ScopeDatasourcesWrite,
 		auth.ScopeSchemaRead, auth.ScopeSchemaWrite, auth.ScopeQueryGenerate, auth.ScopeQueryExecute)
-	kf := auth.KeyFile{Version: auth.KeyFileVersion, Keys: []auth.KeyRecord{r1, r2, r3, r4}}
+	noExec, r5 := newKey(t, []string{"alpha_outfitters"}, slices.DeleteFunc(auth.AllScopes(), func(s auth.Scope) bool { return s == auth.ScopeQueryExecute })...)
+	kf := auth.KeyFile{Version: auth.KeyFileVersion, Keys: []auth.KeyRecord{r1, r2, r3, r4, r5}}
 	if err := kf.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +191,7 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 	return &harness{
 		t: t, doc: doc, router: router,
 		handler: httpserver.NewHandler(hh, api.NewHandler(deps), nil),
-		keys:    keys{full: full, readOnly: ro, betaOnly: beta, app: app},
+		keys:    keys{full: full, readOnly: ro, betaOnly: beta, app: app, noExecute: noExec},
 		disc:    disc,
 		trail:   trail,
 	}

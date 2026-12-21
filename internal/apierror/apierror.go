@@ -108,6 +108,16 @@ func Internal() *Error {
 	return New(http.StatusInternalServerError, CodeInternal, "internal error")
 }
 
+// From returns the *Error in err. Anything else is an internal error, whose
+// text callers must not see.
+func From(err error) *Error {
+	var apiErr *Error
+	if errors.As(err, &apiErr) {
+		return apiErr
+	}
+	return Internal()
+}
+
 // Envelope is the JSON error body.
 type Envelope struct {
 	Error Body `json:"error"`

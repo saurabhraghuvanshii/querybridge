@@ -77,6 +77,8 @@ type Plan struct {
 	// without one.
 	Schema *SchemaRef
 	Policy *PolicyRef
+	// Stages is how far checking and compiling got.
+	Stages []Stage
 	// ID identifies who asked for which query under which schema and
 	// policy; see SchemaContext.planID.
 	ID string
@@ -197,6 +199,15 @@ func (sc *SchemaContext) Queryable() error {
 	return nil
 }
 
+// Executable fails when nothing on the datasource can be executed, because
+// execution needs a policy.
+func (sc *SchemaContext) Executable() error {
+	if sc.access == nil {
+		return errPolicyRequired()
+	}
+	return nil
+}
+
 // Changed reports whether other, loaded later for the same principal and
 // datasource, could lead to a different answer.
 func (sc *SchemaContext) Changed(other *SchemaContext) bool {
@@ -212,11 +223,19 @@ func equal[T comparable](a, b *T) bool {
 // Plan.Issues; an error means that no query on this datasource would do, or
 // an unexpected failure.
 func (p *Planner) Plan(ctx context.Context, sc *SchemaContext, raw json.RawMessage) (Plan, error) {
+	stages := StartStages()
+	plan, err := p.plan(ctx, sc, raw, stages)
+	plan.Stages = stages.List
+	return plan, err
+}
+
+func (p *Planner) plan(ctx context.Context, sc *SchemaContext, raw json.RawMessage, stages *Stages) (Plan, error) {
 	if err := sc.Queryable(); err != nil {
 		return Plan{}, err
 	}
 	tenantColumn := sc.datasource.TenantColumn
 	q, res := ir.Check(raw, sc.catalog)
+	stages.Done(StageValidation)
 	out := Plan{Issues: res.Issues, Warnings: []Warning{}, Schema: &sc.Ref, Policy: sc.Policy}
 	for _, w := range res.Warnings {
 		out.Warnings = append(out.Warnings, Warning{Code: w.Code, Message: w.Message, Path: w.Path})
@@ -236,6 +255,7 @@ func (p *Planner) Plan(ctx context.Context, sc *SchemaContext, raw json.RawMessa
 			Message: "the datasource has no access policy, so the query is not restricted by the caller's roles"})
 	} else {
 		d, issues := sc.access.Authorize(q)
+		stages.Done(StagePolicy)
 		if len(issues) > 0 {
 			out.Issues = issues
 			return out, nil
@@ -247,6 +267,7 @@ func (p *Planner) Plan(ctx context.Context, sc *SchemaContext, raw json.RawMessa
 		}
 	}
 	c, issues, err := p.Adapters.Compile(ctx, string(sc.datasource.Kind), req)
+	stages.Done(StageCompilation)
 	if errors.Is(err, adapter.ErrUnknownKind) {
 		return Plan{}, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable,
 			"this gateway has no adapter for "+string(sc.datasource.Kind)+" datasources")
@@ -287,8 +308,8 @@ func (p *Planner) Authorize(ctx context.Context, principal auth.Principal, ds da
 	if err != nil {
 		return Plan{}, err
 	}
-	if sc.access == nil {
-		return Plan{}, errPolicyRequired()
+	if err := sc.Executable(); err != nil {
+		return Plan{}, err
 	}
 	plan, err := p.Plan(ctx, sc, raw)
 	if err != nil {

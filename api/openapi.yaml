@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: QueryBridge Gateway API
-  version: 1.0.0-draft.10
+  version: 1.0.0-draft.11
   description: |
     Versioned HTTP API of the QueryBridge gateway.
 
@@ -767,6 +767,18 @@ paths:
         the caller use, and `max_rows` is lowered to the policy's limit. If the
         schema or policy changes while the model works, the answer is
         discarded (409 `plan_changed`).
+
+        With `options.execute` the gateway also runs the query, exactly as
+        `POST /v1/queries/execute` would with the returned `ir` and `plan_id`,
+        and puts the rows into `execution`. This also needs the scope
+        `query:execute`. What can never run (`execution_disabled`,
+        `policy_required`) is refused before a model is asked. If the query
+        was generated but could not be run, the answer is still 200 with the
+        plan, and `execution.error` says why. Nobody has reviewed such a query
+        before it runs; leave the option out to show it first.
+
+        `stages` lists what ran for the answer and how long it took. A failed
+        stage is an error response instead.
       parameters:
         - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/Subject"
@@ -1535,6 +1547,7 @@ components:
           additionalProperties: false
           properties:
             max_rows: { type: integer, minimum: 1, maximum: 1000 }
+            execute: { type: boolean, default: false, description: "Also run the generated query. Needs the scope query:execute." }
     CompiledQuery:
       type: object
       additionalProperties: false
@@ -1741,10 +1754,10 @@ components:
     GenerateResponse:
       type: object
       additionalProperties: false
-      required: [status, mode, datasource_id, engine, simulated, warnings]
+      required: [status, mode, datasource_id, engine, simulated, warnings, stages]
       properties:
         status: { type: string, enum: [ok, clarification_needed] }
-        mode: { type: string, enum: [generation_only] }
+        mode: { type: string, enum: [generation_only, execution], description: "`execution` when the request asked to run the query." }
         datasource_id: { $ref: "#/components/schemas/DatasourceId" }
         engine: { type: string, description: "unavailable, fake or model." }
         simulated:
@@ -1758,6 +1771,71 @@ components:
         policy: { $ref: "#/components/schemas/PolicyRef" }
         plan_id: { $ref: "#/components/schemas/PlanId" }
         generation: { $ref: "#/components/schemas/Generation" }
+        stages: { type: array, items: { $ref: "#/components/schemas/Stage" }, description: "What ran for this answer, in order." }
+        execution: { $ref: "#/components/schemas/Execution" }
+    Stage:
+      type: object
+      additionalProperties: false
+      required: [name, duration_ms]
+      properties:
+        name:
+          type: string
+          enum: [schema, retrieval, generation, recheck, validation, policy, compilation, execution]
+          description: |
+            - `schema`: loading schema, access policy and vocabulary for the caller;
+            - `retrieval`: search and join paths for the prompt (model engine only);
+            - `generation`: the engine, including retries and repairs;
+            - `recheck`: schema and policy have not changed meanwhile;
+            - `validation`: the IR against the schema the caller may see;
+            - `policy`: absent when the datasource has no policy;
+            - `compilation`: the IR to the datasource's language;
+            - `execution`: authorizing again, recording and running.
+        duration_ms: { type: number, minimum: 0 }
+    Execution:
+      type: object
+      additionalProperties: false
+      description: |
+        What became of running the generated query; present only if the request
+        asked for it and there is a query. Has `result` when `status` is `ok`
+        and `error` otherwise.
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, error] }
+        result: { $ref: "#/components/schemas/ResultSet" }
+        error: { $ref: "#/components/schemas/ExecutionError" }
+    ExecutionError:
+      type: object
+      additionalProperties: false
+      description: The error `POST /v1/queries/execute` would have answered with.
+      required: [code, message]
+      properties:
+        code: { $ref: "#/components/schemas/ErrorCode" }
+        message: { type: string }
+        details:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, reason]
+            properties:
+              field: { type: string }
+              reason: { type: string }
+    ResultSet:
+      type: object
+      additionalProperties: false
+      description: Rows and their columns, as in `ExecuteResponse`.
+      required: [columns, rows, row_count, truncated, duration_ms]
+      properties:
+        columns: { type: array, items: { $ref: "#/components/schemas/OutputColumn" } }
+        rows:
+          type: array
+          maxItems: 1000
+          items:
+            type: array
+            items: { $ref: "#/components/schemas/Cell" }
+        row_count: { type: integer, minimum: 0 }
+        truncated: { type: boolean, description: "The gateway's row or byte cap left rows out." }
+        duration_ms: { type: integer, minimum: 0 }
     Generation:
       type: object
       additionalProperties: false

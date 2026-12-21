@@ -7,11 +7,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
+	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
@@ -214,27 +214,77 @@ func (s *server) generate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Question = q
+	execute := req.Options != nil && req.Options.Execute
+	if execute {
+		if err := principal(r).CheckScope(auth.ScopeQueryExecute); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	ds, ok := s.requestDatasource(w, r, req.DatasourceID)
 	if !ok {
 		return
 	}
-	if s.GenerateWriteTimeout > 0 {
-		// Model calls can outlast the server-wide write timeout; extend it
-		// for this response only. Recorders in tests do not support it.
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.GenerateWriteTimeout))
-	}
-	resp, err := s.generateFor(r, ds, req)
+	extendWrite(w, s.GenerateWriteTimeout)
+	stages := query.StartStages()
+	resp, err := s.generateFor(r, ds, req, execute, stages)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	if execute {
+		resp.Mode = query.ModeExecution
+		if resp.Status == query.StatusOK {
+			extendWrite(w, s.ExecuteWriteTimeout)
+			resp.Execution = s.runGenerated(r, ds.ID, resp)
+			stages.Done(query.StageExecution)
+		}
+	}
+	resp.Stages = stages.List
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// runGenerated runs the query of a generate answer exactly as a request to
+// execute with its IR and plan_id would.
+func (s *server) runGenerated(r *http.Request, ds string, resp query.GenerateResponse) *query.Execution {
+	res, err := s.run(r, query.ExecuteRequest{DatasourceID: ds, IR: resp.IR, PlanID: resp.PlanID})
+	if err == nil {
+		return &query.Execution{Status: query.StatusOK, Result: &res.ResultSet}
+	}
+	apiErr := apierror.From(err)
+	if apiErr.Code == apierror.CodeInternal {
+		s.Logger.Error("generated query not executed", "request_id", r.Header.Get("X-Request-Id"), "error", err.Error())
+	}
+	return &query.Execution{Status: query.StatusError,
+		Error: &query.ExecutionError{Code: apiErr.Code, Message: apiErr.Message, Details: apiErr.Details}}
+}
+
+// mayExecute refuses, before a model is asked, what could not be executed
+// whatever the query is.
+func (s *server) mayExecute(r *http.Request, ds datasource.Datasource, sc *query.SchemaContext) error {
+	err := sc.Executable()
+	if err == nil {
+		err = s.executable(ds)
+	}
+	if err == nil {
+		return nil
+	}
+	ev, evErr := s.auditEvent(r, query.ExecuteRequest{DatasourceID: ds.ID})
+	if evErr != nil {
+		return evErr
+	}
+	if sc.Policy != nil {
+		ev.PolicyRevision = sc.Policy.Revision
+	}
+	s.auditRefused(r, ev, err)
+	return err
 }
 
 // generateFor runs the engine and then validates, authorizes and compiles
 // whatever IR it returned, for the caller and against the schema the caller
 // may see. The engine is untrusted: IR that does not pass is never returned.
-func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req query.GenerateRequest) (query.GenerateResponse, error) {
+// It records in stages what ran.
+func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req query.GenerateRequest, execute bool, stages *query.Stages) (query.GenerateResponse, error) {
 	p := principal(r)
 	if s.Engine.Name() == query.EngineUnavailable {
 		return s.Engine.Generate(r.Context(), query.GenerateInput{Principal: p, Datasource: ds, Request: req})
@@ -242,6 +292,11 @@ func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req quer
 	sc, err := s.loadSchema(r, ds)
 	if err != nil {
 		return query.GenerateResponse{}, err
+	}
+	if execute {
+		if err := s.mayExecute(r, ds, sc); err != nil {
+			return query.GenerateResponse{}, err
+		}
 	}
 	if err := sc.Queryable(); err != nil {
 		return query.GenerateResponse{}, err
@@ -254,11 +309,17 @@ func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req quer
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
+	stages.Done(query.StageSchema)
 	check := func(raw json.RawMessage) (query.Plan, error) { return s.planner.Plan(r.Context(), sc, raw) }
 	resp, err := s.Engine.Generate(r.Context(), query.GenerateInput{Principal: p, Datasource: ds, Schema: &sc.Effective,
 		Vocabulary: entries, Request: capRows(req, sc.MaxRows()), Restricted: sc.Restricted, Check: check})
 	if err != nil {
 		return query.GenerateResponse{}, err
+	}
+	if len(resp.Stages) > 0 {
+		stages.Add(resp.Stages...)
+	} else {
+		stages.Done(query.StageGeneration)
 	}
 	// A model can take a minute. Its answer, even a clarification, was made
 	// from the schema and policy of back then.
@@ -269,6 +330,7 @@ func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req quer
 	if err := s.planner.CheckUnchanged(r.Context(), sc, now); err != nil {
 		return query.GenerateResponse{}, err
 	}
+	stages.Done(query.StageRecheck)
 	resp.Schema, resp.Policy = &sc.Ref, sc.Policy
 	if resp.Status != query.StatusOK {
 		resp.IR, resp.Query = nil, nil
@@ -284,6 +346,7 @@ func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req quer
 		return query.GenerateResponse{}, apierror.New(http.StatusBadGateway, apierror.CodeGenerationFailed,
 			"the engine did not produce a valid query; try rephrasing the question")
 	}
+	stages.Add(plan.Stages...)
 	resp.IR, resp.Query, resp.PlanID = plan.IR, plan.Query, plan.ID
 	resp.Warnings = append(resp.Warnings, plan.Warnings...)
 	return resp, nil

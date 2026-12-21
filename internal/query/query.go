@@ -13,7 +13,9 @@ package query
 import (
 	"context"
 	"encoding/json"
+	"time"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
@@ -39,6 +41,8 @@ type GenerateRequest struct {
 // GenerateOptions tunes generation.
 type GenerateOptions struct {
 	MaxRows *int `json:"max_rows,omitempty"`
+	// Execute also runs the generated query, as execute would.
+	Execute bool `json:"execute,omitempty"`
 }
 
 // Status of a generate response.
@@ -46,6 +50,53 @@ const (
 	StatusOK                  = "ok"
 	StatusClarificationNeeded = "clarification_needed"
 )
+
+// ModeExecution is the Mode of an answer to a request with Execute.
+const ModeExecution = string(datasource.ModeExecution)
+
+// Stages of the fixed pipeline, in the order they run.
+const (
+	StageSchema      = "schema"      // schema, policy and vocabulary for the caller
+	StageRetrieval   = "retrieval"   // search and join paths; model engine only
+	StageGeneration  = "generation"  // the engine, repairs included
+	StageRecheck     = "recheck"     // schema and policy are still the same
+	StageValidation  = "validation"  // IR against the schema
+	StagePolicy      = "policy"      // absent without a policy
+	StageCompilation = "compilation" // IR to the datasource's language
+	StageExecution   = "execution"   // authorization, audit and the query
+)
+
+// Stage is one stage that ran.
+type Stage struct {
+	Name       string  `json:"name"`
+	DurationMS float64 `json:"duration_ms"`
+}
+
+// Stages records stages that run one after another.
+type Stages struct {
+	List []Stage
+	last time.Time
+}
+
+// StartStages starts the clock for the first stage.
+func StartStages() *Stages { return &Stages{last: time.Now()} }
+
+// Done ends a stage; the next one starts now.
+func (s *Stages) Done(name string) {
+	now := time.Now()
+	s.List = append(s.List, NewStage(name, now.Sub(s.last)))
+	s.last = now
+}
+
+// Add takes over stages that something else measured until now.
+func (s *Stages) Add(list ...Stage) {
+	s.List, s.last = append(s.List, list...), time.Now()
+}
+
+// NewStage rounds d to microseconds.
+func NewStage(name string, d time.Duration) Stage {
+	return Stage{Name: name, DurationMS: float64(d.Microseconds()) / 1000}
+}
 
 // GenerateResponse is returned by generate. Exactly one of (IR+Query) or
 // Clarification is set, according to Status.
@@ -63,6 +114,28 @@ type GenerateResponse struct {
 	Policy        *PolicyRef      `json:"policy,omitempty"`
 	PlanID        string          `json:"plan_id,omitempty"`
 	Generation    *Generation     `json:"generation,omitempty"`
+	// Stages is what ran for this answer.
+	Stages []Stage `json:"stages"`
+	// Execution is set when the request asked for it and there is a query.
+	Execution *Execution `json:"execution,omitempty"`
+}
+
+// StatusError is the Status of an Execution that failed; otherwise StatusOK.
+const StatusError = "error"
+
+// Execution is what became of running a generated query. A failure does not
+// take the plan away from the caller. Exactly one of Result and Error is set.
+type Execution struct {
+	Status string          `json:"status"`
+	Result *ResultSet      `json:"result,omitempty"`
+	Error  *ExecutionError `json:"error,omitempty"`
+}
+
+// ExecutionError is the error that execute would have answered with.
+type ExecutionError struct {
+	Code    apierror.Code     `json:"code"`
+	Message string            `json:"message"`
+	Details []apierror.Detail `json:"details,omitempty"`
 }
 
 // Generation is the provenance of a model-generated response: which
@@ -200,21 +273,26 @@ type ExecuteRequest struct {
 // ExecuteResponse is returned by execute. Rows hold one value per column of
 // Columns; docs/api/README.md describes the encoding.
 type ExecuteResponse struct {
-	Status       string            `json:"status"`
-	DatasourceID string            `json:"datasource_id"`
-	PlanID       string            `json:"plan_id"`
-	IR           json.RawMessage   `json:"ir"`
-	Query        *CompiledQuery    `json:"query"`
-	Columns      []OutputColumn    `json:"columns"`
-	Rows         []json.RawMessage `json:"rows"`
-	RowCount     int               `json:"row_count"`
+	Status       string          `json:"status"`
+	DatasourceID string          `json:"datasource_id"`
+	PlanID       string          `json:"plan_id"`
+	IR           json.RawMessage `json:"ir"`
+	Query        *CompiledQuery  `json:"query"`
+	ResultSet
+	Warnings []Warning  `json:"warnings"`
+	Schema   *SchemaRef `json:"schema"`
+	Policy   *PolicyRef `json:"policy"`
+}
+
+// ResultSet holds the rows of a query.
+type ResultSet struct {
+	Columns  []OutputColumn    `json:"columns"`
+	Rows     []json.RawMessage `json:"rows"`
+	RowCount int               `json:"row_count"`
 	// Truncated: the gateway's row or byte cap left rows out. Reaching the
 	// IR's own limit is not a truncation.
-	Truncated  bool       `json:"truncated"`
-	DurationMS int64      `json:"duration_ms"`
-	Warnings   []Warning  `json:"warnings"`
-	Schema     *SchemaRef `json:"schema"`
-	Policy     *PolicyRef `json:"policy"`
+	Truncated  bool  `json:"truncated"`
+	DurationMS int64 `json:"duration_ms"`
 }
 
 // GenerateInput is everything an engine may use for one request.

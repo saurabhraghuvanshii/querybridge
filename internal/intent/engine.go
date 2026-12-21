@@ -190,6 +190,7 @@ type run struct {
 	usage          llm.Usage
 	issues         []string // codes of the last rejected answer
 	retrieval      query.Retrieval
+	prepared       time.Duration // until the first model call
 	warnings       []query.Warning
 }
 
@@ -207,6 +208,7 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
+	r.prepared = time.Since(started)
 	maxRows := defaultMaxRows
 	if o := in.Request.Options; o != nil && o.MaxRows != nil {
 		maxRows = *o.MaxRows
@@ -226,7 +228,7 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 			issues = []ir.Issue{{Path: "", Code: IssueMalformedOutput, Message: perr.Error()}}
 		case env.Kind == KindClarification:
 			e.log(in, r, started, "clarification")
-			out := e.response(in, r)
+			out := e.response(in, r, started)
 			out.Status = query.StatusClarificationNeeded
 			out.Clarification = &query.Clarification{Question: env.Question, Options: env.Options}
 			if out.Clarification.Options == nil {
@@ -243,7 +245,7 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 			}
 			if plan.Valid {
 				e.log(in, r, started, "ok")
-				out := e.response(in, r)
+				out := e.response(in, r, started)
 				out.Status, out.IR = query.StatusOK, plan.IR
 				out.Warnings = append(out.Warnings, joinWarnings(pr.graph, pr.evidence, plan.IR)...)
 				return out, nil
@@ -465,13 +467,15 @@ func errUnsupported() error {
 		"the question cannot be answered with a read query over this datasource")
 }
 
-func (e *Engine) response(in query.GenerateInput, r *run) query.GenerateResponse {
+func (e *Engine) response(in query.GenerateInput, r *run, started time.Time) query.GenerateResponse {
 	retrieved := r.retrieval
 	out := query.GenerateResponse{
 		Mode: string(datasource.ModeGenerationOnly), DatasourceID: in.Datasource.ID, Engine: query.EngineModel,
 		Simulated: !e.p.External() && e.p.Name() == llm.FakeProviderName, Warnings: append([]query.Warning{}, r.warnings...),
 		Generation: &query.Generation{Provider: e.p.Name(), Model: r.model, PromptVersion: PromptVersion,
 			Calls: r.calls, Repairs: r.repairs, Retrieval: &retrieved},
+		Stages: []query.Stage{query.NewStage(query.StageRetrieval, r.prepared),
+			query.NewStage(query.StageGeneration, time.Since(started)-r.prepared)},
 	}
 	if out.Simulated {
 		out.Warnings = append(out.Warnings, query.Warning{Code: "simulated_engine",

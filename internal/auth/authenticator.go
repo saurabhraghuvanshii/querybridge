@@ -41,6 +41,15 @@ type Principal struct {
 // HasScope reports whether the principal's key grants s.
 func (p Principal) HasScope(s Scope) bool { return slices.Contains(p.Scopes, s) }
 
+// CheckScope fails with 403 insufficient_scope when the key does not grant s.
+func (p Principal) CheckScope(s Scope) error {
+	if p.HasScope(s) {
+		return nil
+	}
+	return apierror.New(http.StatusForbidden, apierror.CodeInsufficientScope,
+		"API key lacks the required scope", apierror.Detail{Field: "scope", Reason: string(s)})
+}
+
 type ctxKey struct{}
 
 // WithPrincipal stores p in ctx.
@@ -230,9 +239,8 @@ func RequireScope(scope Scope, logger *slog.Logger, next http.HandlerFunc) http.
 			apierror.Write(w, r, logger, apierror.Unauthenticated())
 			return
 		}
-		if !p.HasScope(scope) {
-			apierror.Write(w, r, logger, apierror.New(http.StatusForbidden, apierror.CodeInsufficientScope,
-				"API key lacks the required scope", apierror.Detail{Field: "scope", Reason: string(scope)}))
+		if err := p.CheckScope(scope); err != nil {
+			apierror.Write(w, r, logger, err)
 			return
 		}
 		next(w, r)

@@ -20,55 +20,56 @@ const auditTimeout = 5 * time.Second
 
 var planIDPattern = regexp.MustCompile(`^plan_[0-9a-f]{64}$`)
 
-// execute runs a query from its IR. What runs is only ever what
-// Planner.Authorize compiled just before; nothing here trusts that the
-// client validated the query. With execution enabled, every attempt is
-// audited, and one that cannot be recorded does not run.
 func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 	var req query.ExecuteRequest
 	if err := decode(w, r, &req); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	p := principal(r)
-	ev := audit.Event{RequestID: r.Header.Get("X-Request-Id"), Tenant: p.Tenant, ApplicationID: p.ApplicationID,
-		KeyID: p.KeyID, Subject: p.Subject, Roles: p.Roles}
-	// Only well-formed IDs are recorded, not whatever a client sends.
-	if datasource.ValidID(req.DatasourceID) {
-		ev.DatasourceID = req.DatasourceID
+	extendWrite(w, s.ExecuteWriteTimeout)
+	resp, err := s.run(r, req)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
-	if planIDPattern.MatchString(req.PlanID) {
-		ev.PlanID = req.PlanID
-	}
-	var err error
-	if s.ExecutionEnabled {
-		if ev.ExecutionID, err = audit.NewExecutionID(); err != nil {
-			s.fail(w, r, err)
-			return
-		}
-	}
+	writeJSON(w, http.StatusOK, resp)
+}
 
+// extendWrite gives a response more time than the server-wide write timeout,
+// counted from now. Recorders in tests do not support it.
+func extendWrite(w http.ResponseWriter, d time.Duration) {
+	if d > 0 {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(d))
+	}
+}
+
+// run executes a query from its IR. It is the only way to the executor,
+// whoever asks. What runs is only ever what Planner.Authorize compiled just
+// before; nothing here trusts that the query was validated. With execution
+// enabled, every attempt is audited, and one that cannot be recorded does
+// not run.
+func (s *server) run(r *http.Request, req query.ExecuteRequest) (query.ExecuteResponse, error) {
+	var none query.ExecuteResponse
+	ev, err := s.auditEvent(r, req)
+	if err != nil {
+		return none, err
+	}
 	plan, err := s.authorizeExecution(r, req)
 	if plan.Policy != nil {
 		ev.PolicyRevision = plan.Policy.Revision
 	}
 	if err != nil {
 		s.auditRefused(r, ev, err)
-		s.fail(w, r, err)
-		return
+		return none, err
 	}
 	ev.PlanID = plan.ID
 	ev.Kind = audit.Started
 	if err := s.record(r.Context(), ev); err != nil {
 		s.Logger.Error("query not executed: audit unavailable", "request_id", ev.RequestID, "error", err.Error())
-		s.fail(w, r, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable,
-			"the execution could not be recorded, so the query was not run"))
-		return
+		return none, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable,
+			"the execution could not be recorded, so the query was not run")
 	}
 
-	if s.ExecuteWriteTimeout > 0 {
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(s.ExecuteWriteTimeout))
-	}
 	start := time.Now()
 	res, err := s.planner.Execute(r.Context(), plan)
 	ev.Kind, ev.Outcome, ev.Duration = audit.Finished, audit.OutcomeOK, time.Since(start)
@@ -92,12 +93,31 @@ func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 		s.Logger.Error("execution outcome not recorded", "request_id", ev.RequestID, "execution_id", ev.ExecutionID, "error", err.Error())
 	}
 	if err != nil {
-		s.fail(w, r, executionError(ev.Outcome))
-		return
+		return none, executionError(ev.Outcome)
 	}
-	writeJSON(w, http.StatusOK, query.ExecuteResponse{Status: query.StatusOK, DatasourceID: ev.DatasourceID, PlanID: plan.ID,
-		IR: plan.IR, Query: plan.Query, Columns: plan.Query.Columns, Rows: res.Rows, RowCount: ev.Rows, Truncated: ev.Truncated,
-		DurationMS: ev.Duration.Milliseconds(), Warnings: plan.Warnings, Schema: plan.Schema, Policy: plan.Policy})
+	return query.ExecuteResponse{Status: query.StatusOK, DatasourceID: ev.DatasourceID, PlanID: plan.ID, IR: plan.IR, Query: plan.Query,
+		ResultSet: query.ResultSet{Columns: plan.Query.Columns, Rows: res.Rows, RowCount: ev.Rows, Truncated: ev.Truncated,
+			DurationMS: ev.Duration.Milliseconds()},
+		Warnings: plan.Warnings, Schema: plan.Schema, Policy: plan.Policy}, nil
+}
+
+// auditEvent describes who asks for what. Only well-formed IDs are recorded,
+// not whatever a client sends.
+func (s *server) auditEvent(r *http.Request, req query.ExecuteRequest) (audit.Event, error) {
+	p := principal(r)
+	ev := audit.Event{RequestID: r.Header.Get("X-Request-Id"), Tenant: p.Tenant, ApplicationID: p.ApplicationID,
+		KeyID: p.KeyID, Subject: p.Subject, Roles: p.Roles}
+	if datasource.ValidID(req.DatasourceID) {
+		ev.DatasourceID = req.DatasourceID
+	}
+	if planIDPattern.MatchString(req.PlanID) {
+		ev.PlanID = req.PlanID
+	}
+	var err error
+	if s.ExecutionEnabled {
+		ev.ExecutionID, err = audit.NewExecutionID()
+	}
+	return ev, err
 }
 
 // authorizeExecution makes every check that needs no datasource connection.
@@ -121,8 +141,13 @@ func (s *server) authorizeExecution(r *http.Request, req query.ExecuteRequest) (
 		s.logDenied(r, ds, plan.Policy, plan.Issues)
 		return plan, err
 	}
-	disabled := func(message string) (query.Plan, error) {
-		return plan, apierror.New(http.StatusForbidden, apierror.CodeExecutionDisabled, message)
+	return plan, s.executable(ds)
+}
+
+// executable checks whether this gateway executes anything on ds.
+func (s *server) executable(ds datasource.Datasource) error {
+	disabled := func(message string) error {
+		return apierror.New(http.StatusForbidden, apierror.CodeExecutionDisabled, message)
 	}
 	switch {
 	case !s.ExecutionEnabled:
@@ -132,9 +157,9 @@ func (s *server) authorizeExecution(r *http.Request, req query.ExecuteRequest) (
 	case ds.Mode != datasource.ModeExecution:
 		return disabled("this datasource is registered in generation_only mode")
 	case s.Audit == nil:
-		return plan, errNoStore()
+		return errNoStore()
 	}
-	return plan, nil
+	return nil
 }
 
 func (s *server) record(ctx context.Context, ev audit.Event) error {
