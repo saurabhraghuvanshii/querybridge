@@ -8,7 +8,8 @@
 # and the example host integration against the fake gateway, the model engine
 # (scripted fake provider) against the real metadata store, query execution
 # with its audit trail, a question answered with rows, an analysis in several
-# steps, the embedded example, persistence across a gateway restart, and fail-closed readiness. The
+# steps, telemetry, limits and the circuit breaker, the embedded example,
+# persistence across a gateway restart, and fail-closed readiness. The
 # environment (and its throwaway API key) is removed on exit unless
 # QB_KEEP_ENV=1.
 set -euo pipefail
@@ -36,9 +37,10 @@ mkdir -p "$IT_DIR"
 export QB_API_KEYS_FILE_HOST="$IT_DIR/api-keys.json"
 export QB_ENGINE=fake
 
-MODEL_GW_PID=""
+MODEL_GW_PID="" COLLECTOR_PID=""
 cleanup() {
   local code=$?
+  [ -n "$COLLECTOR_PID" ] && kill "$COLLECTOR_PID" 2>/dev/null || true
   [ -n "$MODEL_GW_PID" ] && kill "$MODEL_GW_PID" 2>/dev/null || true
   if [ "${QB_KEEP_ENV:-0}" = "1" ]; then
     echo "QB_KEEP_ENV=1: leaving compose project '$PROJECT' running (key in $IT_DIR)"
@@ -472,6 +474,75 @@ trail="$(fixture_psql "$PROJECT" querybridge_meta -At -c "SELECT string_agg(even
 grep -q "How did revenue" "$IT_DIR/model-gateway.log" && fail "the question is in the log"
 stop_model_gw
 echo "ok: revenue January|February|change = $got, equal to the reference; query limit -> partial result; audited"
+
+log "reliability (phase 16): telemetry without private data, limits, circuit breaker"
+cat > "$IT_DIR/collector.mjs" <<'JS'
+// Stands in for an OpenTelemetry collector: writes every request to disk.
+import { appendFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+const [dir] = process.argv.slice(2);
+const server = createServer((req, res) => {
+  const name = req.url.split("/").pop();
+  req.on("data", (d) => appendFileSync(`${dir}/otlp-${name}.bin`, d));
+  req.on("end", () => res.end());
+});
+server.listen(0, "127.0.0.1", () => writeFileSync(`${dir}/collector.port`, String(server.address().port)));
+JS
+node "$IT_DIR/collector.mjs" "$IT_DIR" &
+COLLECTOR_PID=$!
+for _ in $(seq 1 50); do [ -s "$IT_DIR/collector.port" ] && break; sleep 0.1; done
+node -e 'const fs=require("fs");const s=JSON.parse(fs.readFileSync(process.argv[1]));
+  s.rules.unshift({match:"zqx-outage",error:"unavailable"},{match:"zqx-slow",delay_ms:3000,reply:"{}"});fs.writeFileSync(process.argv[2],JSON.stringify(s))' \
+  test/integration/testdata/fake_model_script.json "$IT_DIR/script16.json"
+start_model_gw QB_LLM_FAKE_SCRIPT="$IT_DIR/script16.json" QB_EMBED_PROVIDER=local QB_LLM_MAX_RETRIES=0 \
+  QB_TELEMETRY=otlp OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:$(cat "$IT_DIR/collector.port")" OTEL_EXPORTER_OTLP_COMPRESSION=none \
+  OTEL_METRIC_EXPORT_INTERVAL=500 OTEL_BSP_SCHEDULE_DELAY=200 \
+  QB_GENERATION_TENANT_CONCURRENCY=1 QB_GENERATION_RATE_LIMIT=9 QB_BREAKER_FAILURES=2 QB_BREAKER_COOLDOWN=2s \
+  QB_EXECUTION=enabled QB_DSN_ALPHA_OUTFITTERS__SHOP="$SHOP_DSN"
+curl -fsS "${hdr[@]}" -H "QB-Subject: admin" -X PUT "$v1/datasources/$DS_ID/policy" \
+  -d '{"revision":3,"policy":{"format":"qb.policy/v1","rules":[{"id":"zqx","roles":["zqx-role"],"resources":{"*":{"columns":["*"]}}}]}}' >/dev/null
+TRACE=0af7651916cd43dd8448eb211c80319c
+ask16() { # question; prints status, code and Retry-After
+  curl -s -D "$IT_DIR/headers" -o "$IT_DIR/body.json" "${hdr[@]}" -H "QB-Subject: zqx-subject" -H "QB-Roles: zqx-role" \
+    -H "traceparent: 00-$TRACE-b7ad6b7169203331-00" -H "tracestate: k=zqx-state" -H "baggage: k=zqx-baggage" \
+    -X POST "$v1/queries/generate" -d '{"datasource_id":"'"$DS_ID"'","question":"'"$1"'"}'
+  node -e 'const fs=require("fs");const [h,b]=process.argv.slice(1).map(f=>fs.readFileSync(f,"utf8"));
+    console.log(h.split(" ")[1], JSON.parse(b).error?.code ?? "ok", /^retry-after: *(\d+)/im.exec(h)?.[1] ?? "-")' "$IT_DIR/headers" "$IT_DIR/body.json"
+}
+[ "$(ask16 "shipped orders zqx-question")" = "200 ok -" ] || fail "generate: $(cat "$IT_DIR/body.json")"
+curl -s -o /dev/null "${hdr[@]}" -H "QB-Subject: zqx-subject" -H "QB-Roles: zqx-role" -X POST "$v1/queries/generate" -d '{"datasource_id":"'"$DS_ID"'","question":"zqx-slow"}' &
+SLOW_PID=$!
+sleep 1
+[ "$(ask16 "shipped orders")" = "429 rate_limited 1" ] || fail "second question at once: $(cat "$IT_DIR/headers" "$IT_DIR/body.json")"
+wait "$SLOW_PID"
+got="$(ask16 zqx-outage), $(ask16 zqx-outage), $(ask16 "shipped orders")"
+[ "$got" = "503 engine_unavailable -, 503 engine_unavailable -, 503 engine_unavailable 2" ] || fail "circuit does not open: $got"
+sleep 2.2
+[ "$(ask16 "shipped orders")" = "200 ok -" ] || fail "circuit does not close: $(cat "$IT_DIR/body.json")"
+echo "ok: second question of a tenant at once -> 429; 2 failures open the circuit, one question after the cooldown closes it"
+[ "$(run_ir "$EX_ID" zqx-subject "${plan/\"id\"/\"zqx-column\"}")" = "422" ] || fail "unknown column: $(cat "$IT_DIR/body.json")"
+[ "$(run_ir "$EX_ID" zqx-subject "$plan")" = "200" ] || fail "execute: $(cat "$IT_DIR/body.json")"
+status_of "${hdr[@]}" -H "QB-Subject: zqx-subject" "$v1/zqx-path?zqx=query" >/dev/null
+got=""
+for _ in $(seq 1 6); do got="$got $(ask16 "shipped orders" | cut -d' ' -f1)"; done
+[ "$(ask16 "shipped orders" | cut -d' ' -f1-2)" = "429 rate_limited" ] || fail "no rate limit after:$got"
+sleep 1
+stop_model_gw
+kill "$COLLECTOR_PID"; wait "$COLLECTOR_PID" 2>/dev/null || true; COLLECTOR_PID=""
+for stage in authentication load vocabulary generation retrieval embedding vector_search graph model validation compile audit execution; do
+  grep -aq "$stage" "$IT_DIR/otlp-traces.bin" || fail "no span for $stage"
+done
+for name in http.server.request.duration querybridge.stage.duration querybridge.generations querybridge.model.tokens querybridge.limit.refusals \
+  querybridge.circuit.state querybridge.db.connections go.memory.used; do
+  grep -aq "$name" "$IT_DIR/otlp-metrics.bin" || fail "no metric $name"
+done
+grep -q "\"trace_id\":\"$TRACE\"" "$IT_DIR/model-gateway.log" || fail "the caller's trace ID is not in the log"
+for private in zqx alpha_outfitters "shop\." qb_dev_only "${API_KEY#*.}"; do
+  for f in otlp-traces.bin otlp-metrics.bin model-gateway.log; do
+    grep -aiq -- "$private" "$IT_DIR/$f" && fail "$f contains $private: $(grep -aio -- ".\{60\}$private.\{30\}" "$IT_DIR/$f" | head -3)"
+  done
+done
+echo "ok: $(wc -c < "$IT_DIR/otlp-traces.bin") bytes of traces and $(wc -c < "$IT_DIR/otlp-metrics.bin") of metrics: all stages, no tenant, subject, question, column or secret"
 
 log "embedded gateway (phase 11): the example host, tenants from its own login"
 go build -o "$IT_DIR/embedded" ./examples/embedded
