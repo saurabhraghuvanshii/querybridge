@@ -4,8 +4,8 @@
 model (from phase 06) or a person editing filters produces IR; the gateway
 parses it strictly, validates it against the datasource's **effective
 schema** (the schema registry snapshot with overrides applied and hidden
-objects removed) and only then compiles it to a parameterized query
-(`internal/pgsql`, [ADR 0013](../adr/0013-deterministic-postgresql-compiler.md)). The IR never carries SQL, expressions, function calls, tenant or
+objects removed) and only then compiles it to a parameterized query with
+the adapter for the datasource's kind ([docs/adapters](../adapters/README.md)). The IR never carries SQL, expressions, function calls, tenant or
 identity.
 
 - Go implementation: `internal/ir` (parser, validator, semantics helpers).
@@ -193,7 +193,8 @@ The IR uses **two-valued logic**, so editing filters never produces
 The PostgreSQL compiler implements these exactly: `not p` compiles to
 `NOT COALESCE(p, false)`, and every ORDER BY item spells out `NULLS FIRST`
 or `NULLS LAST`. Integration tests compare the results with hand-written
-reference SQL over the NULL rows in the fixture.
+reference SQL over the NULL rows in the fixture. The other adapters must
+return the same rows for whatever they support.
 
 ## Ordering and pagination
 
@@ -244,6 +245,10 @@ may therefore need two rounds.
 | `duplicate_output_name` | Two outputs share a name. |
 | `unknown_reference` | `ref` does not name an output of the query. |
 | `invalid_combination` | Keys that cannot be used together (select with aggregates, having without aggregation, field and ref, offset without order_by, exists in having …). |
+
+The compiler can refuse valid IR with three more codes: `unsupported_by_adapter`
+(the datasource's kind cannot do this; see [docs/adapters](../adapters/README.md)),
+`tenant_scope_unavailable` and `unsafe_join`.
 
 Warnings (valid IR): `unstable_pagination`, `float_equality` (equality on a
 float column is inexact; prefer a range).

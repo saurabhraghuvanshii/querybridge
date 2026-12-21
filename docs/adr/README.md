@@ -21,3 +21,4 @@ Phase 01 records are **proposed** until the owner approves the phase.
 | [0014](0014-llm-intent-pipeline.md) | LLM intent pipeline: provider abstraction, structured envelope, validation-driven repair, bounded retries | proposed |
 | [0015](0015-schema-and-vocabulary-retrieval.md) | Schema and vocabulary retrieval: content-addressed embeddings, exact, lexical and vector search | proposed |
 | [0016](0016-graph-schema-retrieval.md) | Graph-based schema retrieval: connecting tables, safe join routes, ambiguity | proposed |
+| [0017](0017-adapter-platform.md) | Adapter platform: one contract, declared capabilities, a custom DSL and MongoDB | proposed |

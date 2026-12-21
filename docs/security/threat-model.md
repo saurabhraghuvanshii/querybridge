@@ -65,7 +65,17 @@ Legitimate end user; integrating application (trusted for identity assertions ov
 | E6 | Fake engine enabled in production | 2 | Default engine is `unavailable` (503); `fake` must be set explicitly, logs a warning, and marks every response `simulated: true` | 02 | **implemented** |
 | E7 | Engine (model) output used without validation | 2 | Generate treats engine IR exactly like client IR: strict parse, schema validation, tenant-scoped compilation. Failures return 502 `generation_failed` without the IR; issue codes are only logged. Contract test uses a malicious engine. Phase 06: the model engine validates with the same checker before answering and the handler re-checks; strict envelope parsing (duplicate keys, trailing text, fences rejected); every failure mode (malformed, invented fields, refusal, timeout, outage, retry/repair exhaustion) fails closed with no fallback to another engine or partial IR (unit, contract and integration tests) | 05, 06 | **implemented** |
 | E4 | Agent mode tool abuse | 2 | Typed tool registry, no shell/SQL/network tools, same policy engine | 13 | planned |
-| E5 | Malicious third-party adapter | 5 | Adapters are trusted developer code; isolate before hosting third-party adapters | 09 | planned |
+| E5 | Malicious third-party adapter | 5 | Adapters are trusted Go code compiled in by the operator; no plugin loading or upload. No isolation exists, so do not host third-party adapters | 09 | **accepted** (documented) |
+| T11 | Adapter bug or missing capability gives a query with another meaning | 5 | Registry refuses IR outside the declared capabilities before the adapter runs; after it, positions, use of each parameter and the bound tenant are checked. Conformance suite; integration tests compare rows with PostgreSQL, null cases included | 09 | **implemented** (cannot prove a custom adapter right) |
+| T12 | Injection through MongoDB variables or patterns (`"$field"`, `{$ne: null}`, regular expressions) | 4, 5 | Values never appear in the pipeline; `mongodb.Bind` and the SDK's `mongoCommand` wrap each in `$literal`; text patterns are escaped; names starting with `$` or `__qb_` are refused; no `$out`, `$merge`, `$function` or `$where`. Live test with hostile values and as a read-only user | 09 | **implemented** (the host must use the helper) |
+| T13 | Injection through EFL text | 5 | The language has no literals; names are quoted; the compiler re-parses its output. Parser fuzzed; size and depth limits | 09 | **implemented** |
+
+## Known gaps after phase 09
+- Hosts bind the values. One that fills in MongoDB's `let` without `$literal` lets end users read other fields of the documents a query already reads. The docs and the OpenAPI description say so; the gateway cannot check it.
+- MongoDB does not enforce the registered schema. Fields stored with another BSON type compare differently, without an error. A tenant field with another type matches nothing.
+- Tenant scoping in MongoDB and EFL is a condition in the query. The host's database user can still read other tenants' data by other means.
+- `GET /v1/adapters` shows adapter kinds and versions to every key with `datasources:read`.
+- No cost limits for MongoDB: `$lookup` without an index on the join key scans the related collection for each document.
 
 ## Known gaps after phase 08
 - Relationship descriptions come from developers or database comments and influence which join is preferred. A misleading one can steer a question to another valid join; `ambiguous_join` appears only when the alternatives fit equally well or better.

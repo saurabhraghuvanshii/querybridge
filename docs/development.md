@@ -30,13 +30,20 @@ internal/vocab/           registered vocabulary, canonical IDs (Postgres + memor
 internal/graph/           relationship graph: join paths, cardinality, ranking
 internal/retrieval/       chunking, exact + BM25 + pgvector search, index refresh, graph expansion, recall fixtures
 internal/intent/          model engine: intent/v3 prompt, schema selection, join routes, answer envelope, repair loop, retries, deadlines
+internal/adapter/         qb.adapter/v1 contract, capability negotiation, registry (docs/adapters)
+internal/adapter/builtin/      the adapters compiled into the gateway; add your own here
+internal/adapter/conformance/  conformance suite, shared query corpus and fixtures
 internal/pgsql/           deterministic IR -> parameterized PostgreSQL compiler (golden SQL in testdata/golden)
+internal/mongodb/         IR -> MongoDB aggregation pipeline, parameter binding (goldens in testdata/golden)
+internal/efl/             Enterprise Filter Language: grammar, parser, checker, compiler
+examples/adapters/        the tutorial's adapter
 internal/buildinfo/       version stamping
 test/integration/         DB-backed tests (build tag `integration`)
 sdk/typescript/           ESM SDK (@querybridge/sdk, private)
+fixtures/mongo/           users for the MongoDB test container
 fixtures/postgres/        initdb script, schema/seed SQL, seed assertions
 scripts/                  check.sh, integration.sh, seed.sh, dev-keys.sh, lib.sh
-docs/                     charter, ADRs, threat model, API guide (docs/api), IR spec (docs/ir)
+docs/                     charter, ADRs, threat model, API guide (docs/api), IR spec (docs/ir), adapters (docs/adapters)
 .local/                   git-ignored dev secrets (API key file + token)
 ```
 
@@ -45,7 +52,7 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 |---|---|
 | `make check` / `scripts/check.sh` | tool versions, `go mod tidy -diff`, `go mod verify`, gofmt, go vet, staticcheck, race unit tests, build, SDK `npm ci` + lint + typecheck + tests + build, shell syntax, `docker compose config`, govulncheck, npm audit |
 | `scripts/check.sh --skip-vuln` | same, without the networked vulnerability scans (reported as skipped) |
-| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, compiled-query result equivalence against reference SQL (as `qb_readonly`), gateway validate/compile with `tenant_column`, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
+| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, compiled-query result equivalence against reference SQL (as `qb_readonly`), the shared query corpus on PostgreSQL, MongoDB and EFL with equal rows, gateway validate/compile with `tenant_column`, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
 | `make dev-keys` / `scripts/dev-keys.sh` | create `.local/api-keys.json` and `.local/dev-api-key` once (app `dev_host`, tenants `alpha_outfitters`+`beta_books`, scopes datasources read/write, query:generate, schema read/write); a pre-phase-03 key without schema scopes is replaced automatically; `--force` adds another key |
 | `make up` / `make down` | start/stop the local dev environment (DB on 127.0.0.1:55432, one-shot `migrate`, gateway on 127.0.0.1:8080 with the fake engine) |
 | `make reset-db` | destroy the local volume and re-initialise from fixtures |
@@ -55,6 +62,10 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `go run ./cmd/querybridge keygen -app A -tenant T -scope S [-keys-file F]` | create an API key; prints the token once |
 | `QB_INTROSPECT_DSN=… go run ./cmd/querybridge introspect -schema shop [-out f] [-upload -gateway URL -datasource ID -tenant T]` | introspect a schema with your own credentials; print, save (0600) or upload (API key from `QB_API_KEY`) |
 | `go run ./cmd/querybridge ir validate -schema snapshot.json [-overrides o.json] plan.json` | validate a qb.ir/v1 plan offline (`-` reads stdin); prints `{valid, issues, warnings, ir (canonical), snapshot_sha256, effective_sha256}`; exit 1 when invalid |
+| `go run ./cmd/querybridge ir compile -adapter K -schema snapshot.json [-overrides o.json] [-tenant-column C -tenant T] [-now RFC3339] plan.json` | compile a plan offline with one adapter; prints `{valid, issues, warnings, query}`; exit 1 when invalid or unsupported |
+| `go run ./cmd/querybridge adapters` | print the manifests of the adapters in this build |
+| `go test ./internal/efl -run '^$' -fuzz FuzzParse -fuzztime 60s` | fuzz the EFL parser (not part of `make check`) |
+| `go test ./internal/mongodb -update` | regenerate `internal/mongodb/testdata/golden/` after an intended compiler change — review every diff |
 | `go test ./internal/ir -run '^$' -fuzz FuzzCheck -fuzztime 60s` | fuzz the IR parser/validator (not part of `make check`) |
 | `go test ./internal/ir -update` | regenerate `internal/ir/testdata/canonical/` after an intended change to the IR canonical form — review the diff |
 | `go test ./internal/retrieval -run TestRecall -v` | recall and prompt size of retrieval against the full schema, on the synthetic fixture. Set `QB_TEST_EMBED_BASE_URL` (loopback IP only), `QB_TEST_EMBED_MODEL` and `QB_TEST_EMBED_DIMENSIONS` to also measure a local embedding model |
@@ -116,4 +127,4 @@ Readiness also fails when metadata migrations are pending, drifted or unknown �
 - Other methods → 405 with `Allow`; unknown paths → 404.
 
 ## Fixture credentials (dev only)
-`postgres / qb_dev_only_postgres`, `qb_meta / qb_dev_only_meta`, `qb_readonly / qb_dev_only_readonly`. Override via `.env` (see `.env.example`). Never reuse these anywhere else.
+`postgres / qb_dev_only_postgres`, `qb_meta / qb_dev_only_meta`, `qb_readonly / qb_dev_only_readonly` (PostgreSQL, and MongoDB in the integration tests), MongoDB `root / qb_dev_only_mongo`. Override via `.env` (see `.env.example`). Never reuse these anywhere else.

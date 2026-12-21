@@ -1,5 +1,15 @@
 # API changelog
 
+## 1.0.0-draft.8 (phase 09)
+Additive for PostgreSQL datasources, whose compiled queries are unchanged. Clients that treat `kind` or `dialect` as a closed set need to accept more values.
+- `Datasource.kind` can be any kind the gateway has an adapter for: `postgresql`, `mongodb`, `efl` or a custom one. The schema is a pattern instead of an enum. An unknown kind is still 400 `invalid_request`.
+- New endpoint `GET /v1/adapters` (`datasources:read`): the kinds, and which parts of `qb.ir/v1` each supports.
+- `CompiledQuery.dialect` can be `mongodb`, `efl/1` or a custom adapter's. Check it before you run a query. Parameter types are those of the target system.
+- New issue code `unsupported_by_adapter`: the IR is valid but the datasource's kind cannot do this. `generate` returns 422 `question_unsupported` when repairs do not get around it.
+- Only `postgresql` can be introspected by the gateway. For other kinds, `introspection_credential_ref` is 400 `invalid_request` and `POST .../schema/discover` is 409 `introspection_not_configured`; upload a snapshot.
+- `generate` and `validate` return 503 `service_unavailable` for a datasource whose adapter was removed from the gateway.
+- SDK: `listAdapters`, `mongoCommand`, and the types `Adapter`, `AdapterCapabilities`, `AdapterTypeSupport` and `DatasourceKind`.
+
 ## 1.0.0-draft.7 (phase 08)
 Additive. Existing clients keep working.
 - `Retrieval`: new optional `joined`: the members of `resources` that did not match the question themselves but connect the others, or are what those refer to.
