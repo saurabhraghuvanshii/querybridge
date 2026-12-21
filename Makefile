@@ -2,10 +2,10 @@
 .DEFAULT_GOAL := help
 SHELL := /usr/bin/env bash
 
-.PHONY: help check check-fast integration fmt test build run migrate dev-keys up down reset-db seed sdk-check
+.PHONY: help check check-fast integration fmt test build run migrate dev-keys up down reset-db seed sdk-check playground playground-setup playground-e2e
 
 help: ## List targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
 
 check: ## Static analysis, unit tests, builds, compose validation, vuln scans
 	scripts/check.sh
@@ -19,6 +19,7 @@ integration: ## Disposable Compose env: seed, DB, gateway and SDK integration te
 fmt: ## Format Go and SDK sources
 	gofmt -w cmd examples internal pkg test
 	cd sdk/typescript && npm run format
+	cd playground && npm run format
 
 test: ## Go unit tests with race detector
 	go test -race -count=1 ./...
@@ -53,3 +54,17 @@ seed: ## Re-seed shop_fixture in the running local env and verify
 
 sdk-check: ## SDK lint, typecheck, tests
 	cd sdk/typescript && npm ci --ignore-scripts && npm run check
+
+playground/node_modules: playground/package-lock.json sdk/typescript/package-lock.json
+	cd sdk/typescript && npm ci --ignore-scripts && npm run build
+	cd playground && npm ci --ignore-scripts
+	touch $@
+
+playground-setup: playground/node_modules ## Register the playground's demo datasource (make up first)
+	cd playground && npm run setup
+
+playground: playground-setup ## Start the playground on http://127.0.0.1:3000 (make up first)
+	cd playground && npm run build && npm start
+
+playground-e2e: ## Browser tests of the playground against a stub and a disposable gateway
+	scripts/playground-e2e.sh

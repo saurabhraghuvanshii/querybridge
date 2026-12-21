@@ -51,6 +51,12 @@ log "sdk: install (lockfile, no lifecycle scripts)"
 log "sdk: lint, typecheck, test, build"
 (cd sdk/typescript && npm run lint && npm run typecheck && npm test && npm run build)
 
+log "playground: install (lockfile, no lifecycle scripts)"
+(cd playground && npm ci --ignore-scripts --no-fund --no-audit)
+
+log "playground: lint, typecheck, test, build"
+(cd playground && npm run lint && npm run typecheck && npm test && npm run build)
+
 log "shell: syntax"
 for f in scripts/*.sh fixtures/postgres/initdb/*.sh; do bash -n "$f"; done
 
@@ -67,6 +73,7 @@ if [ "$SKIP_VULN" -eq 0 ]; then
   go tool govulncheck ./...
   log "security: npm audit"
   (cd sdk/typescript && npm audit --audit-level=low)
+  (cd playground && npm audit --audit-level=low)
 else
   echo "NOTE: vulnerability scans skipped (--skip-vuln)"
 fi
