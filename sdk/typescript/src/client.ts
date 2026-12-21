@@ -18,6 +18,7 @@ import type {
   DatasourceUpdate,
   EffectiveSchema,
   ExecuteRequest,
+  ExecuteResponse,
   GenerateRequest,
   GenerateResponse,
   OverridesResponse,
@@ -60,6 +61,11 @@ export interface QueryBridgeClientOptions {
    * gateway's default model budget of 60 s plus headroom); range 1..300000.
    */
   generateTimeoutMs?: number;
+  /**
+   * Deadline for `execute()`. Default 35000 (the gateway's default of 20 s
+   * plus headroom); range 1..300000.
+   */
+  executeTimeoutMs?: number;
   /** Custom fetch (for tests, proxies or instrumentation). Defaults to globalThis.fetch. */
   fetch?: FetchLike;
 }
@@ -90,6 +96,7 @@ export const API_VERSION = "1";
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_GENERATE_TIMEOUT_MS = 75_000;
+const DEFAULT_EXECUTE_TIMEOUT_MS = 35_000;
 /** The gateway's default refresh budget of 2 minutes plus headroom. */
 const DEFAULT_REFRESH_TIMEOUT_MS = 135_000;
 const MAX_TIMEOUT_MS = 300_000;
@@ -123,6 +130,7 @@ export class QueryBridgeClient {
   readonly baseUrl: string;
   readonly timeoutMs: number;
   readonly generateTimeoutMs: number;
+  readonly executeTimeoutMs: number;
   readonly principal: Readonly<Principal> | undefined;
   readonly #fetch: FetchLike;
   readonly #apiKey: string | undefined;
@@ -134,6 +142,10 @@ export class QueryBridgeClient {
     this.generateTimeoutMs = checkTimeout(
       "generateTimeoutMs",
       options.generateTimeoutMs ?? DEFAULT_GENERATE_TIMEOUT_MS,
+    );
+    this.executeTimeoutMs = checkTimeout(
+      "executeTimeoutMs",
+      options.executeTimeoutMs ?? DEFAULT_EXECUTE_TIMEOUT_MS,
     );
     const f = options.fetch ?? globalThis.fetch;
     if (typeof f !== "function") {
@@ -277,13 +289,29 @@ export class QueryBridgeClient {
   }
 
   /**
-   * Requests execution of validated IR. The gateway checks it against the
+   * Runs validated IR on the datasource. The gateway checks it against the
    * current schema and access policy again; pass `plan_id` to also make sure
-   * that it is what was reviewed. While the gateway runs in generation-only
-   * mode, an authorized request rejects with ApiError `execution_disabled`.
+   * that it is what was reviewed. Aborting stops the query in the database.
+   * Check `truncated` before treating the rows as complete.
+   *
+   * Rejects with ApiError `execution_disabled` when the gateway, the
+   * datasource kind or the datasource does not execute queries; see
+   * `whoami().execution_enabled`.
    */
-  async execute(req: ExecuteRequest, options: RequestOptions = {}): Promise<unknown> {
-    return this.#api("POST", "/v1/queries/execute", req, 200, options);
+  async execute(req: ExecuteRequest, options: RequestOptions = {}): Promise<ExecuteResponse> {
+    const body = await this.#api("POST", "/v1/queries/execute", req, 200, {
+      ...options,
+      timeoutMs: options.timeoutMs ?? this.executeTimeoutMs,
+    });
+    const res = expectShape<ExecuteResponse>(
+      body,
+      ["plan_id", "columns", "rows", "row_count", "truncated"],
+      "execute",
+    );
+    if (!Array.isArray(res.rows) || typeof res.truncated !== "boolean") {
+      throw new InvalidResponseError("unexpected execute response shape");
+    }
+    return res;
   }
 
   /** Updates a datasource's description and/or introspection credential reference. */

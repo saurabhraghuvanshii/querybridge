@@ -53,6 +53,8 @@ export interface Adapter {
   capabilities: AdapterCapabilities;
   /** Whether `discoverSchema()` works; otherwise upload a snapshot. */
   schema_discovery: boolean;
+  /** Whether this gateway can run queries of this kind (`execute()`). */
+  execution: boolean;
 }
 
 export interface AdapterCapabilities {
@@ -90,7 +92,11 @@ export interface DatasourceCreate {
   name: string;
   kind: DatasourceKind;
   mode?: DatasourceMode;
-  /** Credential reference (env:/file:/vault:) — never a secret. Execution mode only. */
+  /**
+   * Reference to the DSN that queries run with, never a secret; required for
+   * and only allowed in execution mode. Same namespace as
+   * `introspection_credential_ref`.
+   */
   credential_ref?: string;
   /**
    * Reference to a DSN for gateway-side introspection, in the caller's tenant
@@ -376,6 +382,32 @@ export interface ExecuteRequest {
   plan_id?: string;
 }
 
+/**
+ * One value of a result. Integers and floats are numbers, except integers
+ * beyond ±(2^53 - 1), NaN and infinities, which are strings, as are decimals,
+ * dates, times, JSON and everything else (docs/api/README.md).
+ */
+export type Cell = string | number | boolean | null | Cell[];
+
+export interface ExecuteResponse {
+  status: "ok";
+  datasource_id: string;
+  plan_id: string;
+  /** Canonical IR of the query that ran. */
+  ir: IR;
+  query: CompiledQuery;
+  /** Describes the cells of each row, in order. */
+  columns: OutputColumn[];
+  rows: Cell[][];
+  row_count: number;
+  /** True when the gateway's row or byte cap cut the result short. */
+  truncated: boolean;
+  duration_ms: number;
+  warnings: Warning[];
+  schema: SchemaRef;
+  policy: PolicyRef;
+}
+
 export type ApiErrorCode =
   | "invalid_request"
   | "forbidden_field"
@@ -404,7 +436,10 @@ export type ApiErrorCode =
   | "generation_timeout"
   | "question_unsupported"
   | "prompt_budget_exceeded"
-  | "embedding_failed";
+  | "embedding_failed"
+  | "execution_busy"
+  | "execution_timeout"
+  | "execution_failed";
 
 export interface ApiErrorDetail {
   field: string;

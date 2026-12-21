@@ -133,9 +133,9 @@ const reviewed = await alice.validate({ datasource_id: ds.id, ir: edited });
 check("allowed plan has a plan_id", reviewed.valid && reviewed.policy?.revision === 1 && !!reviewed.plan_id, reviewed.plan_id);
 
 // Scope is checked before mode: without query:execute the key gets
-// insufficient_scope; with it, the gateway reports execution_disabled.
+// insufficient_scope; with it, execution_disabled.
 if (me.scopes.includes("query:execute")) {
-  await expectApiError("execute is disabled in generation-only mode",
+  await expectApiError("a generation_only datasource is never executed on",
     alice.execute({ datasource_id: ds.id, ir: edited, plan_id: reviewed.plan_id }), "execution_disabled");
   await expectApiError("someone else's plan_id is refused",
     gateway.forPrincipal({ tenant: "alpha_outfitters", subject: "bob", roles: ["analyst"] })
