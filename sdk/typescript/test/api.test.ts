@@ -283,13 +283,14 @@ describe("model engine", () => {
       generation: {
         provider: "anthropic",
         model: "claude-opus-5-5",
-        prompt_version: "intent/v2",
+        prompt_version: "intent/v3",
         calls: 2,
         repairs: 1,
         retrieval: {
           schema_scope: "selected",
           method: "hybrid",
-          resources: ["shop.orders"],
+          resources: ["shop.orders", "shop.customers"],
+          joined: ["shop.customers"],
           vocabulary: [
             {
               id: `voc_${"0".repeat(24)}`,
@@ -304,7 +305,7 @@ describe("model engine", () => {
     });
     const r = await client(fetch).generate({ datasource_id: DS, question: "orders" });
     assert.equal(r.engine, "model");
-    assert.equal(r.generation?.prompt_version, "intent/v2");
+    assert.equal(r.generation?.prompt_version, "intent/v3");
     assert.equal(r.generation?.repairs, 1);
     assert.equal(r.generation?.retrieval?.vocabulary[0]?.value, "cancelled");
   });

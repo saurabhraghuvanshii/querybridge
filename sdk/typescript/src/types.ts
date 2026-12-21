@@ -243,7 +243,7 @@ export interface GenerateResponse {
 export interface Generation {
   provider: string;
   model: string;
-  /** Prompt template and answer format version, e.g. `intent/v2`. */
+  /** Prompt template and answer format version, e.g. `intent/v3`. */
   prompt_version: string;
   /** Provider requests made, including retries. */
   calls: number;
@@ -260,6 +260,8 @@ export interface Retrieval {
   method: "lexical" | "hybrid";
   /** Selected resources, best match first; empty when the scope is `full`. */
   resources: string[];
+  /** Members of `resources` added only because they connect the others or are what those refer to. */
+  joined?: string[];
   /** Stored values the question may refer to. */
   vocabulary: VocabularyMatch[];
 }
