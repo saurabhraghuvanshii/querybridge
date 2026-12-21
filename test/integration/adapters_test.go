@@ -84,12 +84,7 @@ func TestAdaptersReturnTheSameRows(t *testing.T) {
 	}
 
 	compile := func(t *testing.T, kind string, c conformance.Case) *adapter.Compiled {
-		f := fixtures[c.Fixture]
-		req := adapter.Request{Query: f.Parse(t, c.IR), Schema: f.Schema, Now: conformance.Now}
-		if c.Tenant != "" {
-			req.Tenant = &adapter.TenantScope{Column: "tenant_id", Value: c.Tenant}
-		}
-		got, issues, err := reg.Compile(ctx(t), kind, req)
+		got, issues, err := reg.Compile(ctx(t), kind, fixtures[c.Fixture].Request(t, c))
 		if err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}
@@ -121,6 +116,13 @@ func TestAdaptersReturnTheSameRows(t *testing.T) {
 			want := pgRows(t, tx, pg)
 			if len(want) < c.MinRows {
 				t.Fatalf("PostgreSQL returned %d rows, want at least %d", len(want), c.MinRows)
+			}
+			if c.SameAs != "" {
+				explicit := c
+				explicit.IR, explicit.RowFilters = c.SameAs, nil
+				if same := pgRows(t, tx, compile(t, "postgresql", explicit)); !slices.Equal(want, same) {
+					t.Errorf("policy rows differ from the explicit condition\n%s\ngot:  %q\nwant: %q", pg.Text, want, same)
+				}
 			}
 			compare := func(kind string, q *adapter.Compiled, got []string) {
 				ran[kind]++
