@@ -40,6 +40,9 @@ go tool staticcheck -tags integration ./...
 log "go: unit tests (race detector)"
 go test -race -count=1 ./...
 
+log "evaluation: offline metrics against eval/baseline.json (no model, no database)"
+go run ./cmd/qbeval offline -check
+
 log "go: build"
 mkdir -p bin
 go build -trimpath -o bin/querybridge ./cmd/querybridge
