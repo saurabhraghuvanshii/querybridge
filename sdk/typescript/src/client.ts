@@ -24,11 +24,15 @@ import type {
   SchemaDiff,
   SchemaOverrides,
   SchemaSnapshot,
+  SearchIndexRefresh,
+  SearchIndexStatus,
   SnapshotList,
   SnapshotRecord,
   SnapshotWriteResponse,
   ValidateRequest,
   ValidateResponse,
+  VocabularyResponse,
+  VocabularyTerm,
   WhoAmI,
 } from "./types.js";
 
@@ -83,6 +87,8 @@ export const API_VERSION = "1";
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_GENERATE_TIMEOUT_MS = 75_000;
+/** The gateway's default refresh budget of 2 minutes plus headroom. */
+const DEFAULT_REFRESH_TIMEOUT_MS = 135_000;
 const MAX_TIMEOUT_MS = 300_000;
 // Schema snapshots can be several MiB; bound responses at 8 MiB.
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT";
@@ -393,6 +399,45 @@ export class QueryBridgeClient {
   ): Promise<OverridesResponse> {
     const body = await this.#api("PUT", `${dsPath(id)}/schema/overrides`, req, 200, options);
     return expectShape<OverridesResponse>(body, ["revision", "overrides", "issues"], "overrides");
+  }
+
+  /** Gets the registered vocabulary (revision 0 when none exists). */
+  async getVocabulary(id: string, options: RequestOptions = {}): Promise<VocabularyResponse> {
+    const body = await this.#api("GET", `${dsPath(id)}/vocabulary`, undefined, 200, options);
+    return expectShape<VocabularyResponse>(body, ["revision", "terms", "issues"], "vocabulary");
+  }
+
+  /**
+   * Replaces the registered vocabulary. `revision` must be the current
+   * revision; a concurrent change rejects with ApiError `conflict`. Refresh
+   * the search index afterwards.
+   */
+  async putVocabulary(
+    id: string,
+    req: { revision: number; terms: VocabularyTerm[] },
+    options: RequestOptions = {},
+  ): Promise<VocabularyResponse> {
+    const body = await this.#api("PUT", `${dsPath(id)}/vocabulary`, req, 200, options);
+    return expectShape<VocabularyResponse>(body, ["revision", "terms", "issues"], "vocabulary");
+  }
+
+  /** Compares the search index with the current schema and vocabulary. */
+  async getSearchIndex(id: string, options: RequestOptions = {}): Promise<SearchIndexStatus> {
+    const body = await this.#api("GET", `${dsPath(id)}/search-index`, undefined, 200, options);
+    return expectShape<SearchIndexStatus>(body, ["status", "chunks", "embedded"], "search index");
+  }
+
+  /**
+   * Embeds new and changed metadata. Can take minutes for a large schema:
+   * the default deadline is 135 s. After ApiError `embedding_failed`, call
+   * it again to continue.
+   */
+  async refreshSearchIndex(id: string, options: RequestOptions = {}): Promise<SearchIndexRefresh> {
+    const body = await this.#api("POST", `${dsPath(id)}/search-index/refresh`, undefined, 200, {
+      ...options,
+      timeoutMs: options.timeoutMs ?? DEFAULT_REFRESH_TIMEOUT_MS,
+    });
+    return expectShape<SearchIndexRefresh>(body, ["status", "computed"], "search index");
   }
 
   async #api(

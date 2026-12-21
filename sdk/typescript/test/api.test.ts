@@ -283,15 +283,30 @@ describe("model engine", () => {
       generation: {
         provider: "anthropic",
         model: "claude-opus-5-5",
-        prompt_version: "intent/v1",
+        prompt_version: "intent/v2",
         calls: 2,
         repairs: 1,
+        retrieval: {
+          schema_scope: "selected",
+          method: "hybrid",
+          resources: ["shop.orders"],
+          vocabulary: [
+            {
+              id: `voc_${"0".repeat(24)}`,
+              resource: "shop.orders",
+              column: "status",
+              value: "cancelled",
+              match: "alias",
+            },
+          ],
+        },
       },
     });
     const r = await client(fetch).generate({ datasource_id: DS, question: "orders" });
     assert.equal(r.engine, "model");
-    assert.equal(r.generation?.prompt_version, "intent/v1");
+    assert.equal(r.generation?.prompt_version, "intent/v2");
     assert.equal(r.generation?.repairs, 1);
+    assert.equal(r.generation?.retrieval?.vocabulary[0]?.value, "cancelled");
   });
 
   const hanging: FetchLike = (_url, init) =>

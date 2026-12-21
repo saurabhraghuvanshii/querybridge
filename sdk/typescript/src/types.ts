@@ -243,12 +243,34 @@ export interface GenerateResponse {
 export interface Generation {
   provider: string;
   model: string;
-  /** Prompt template and answer format version, e.g. `intent/v1`. */
+  /** Prompt template and answer format version, e.g. `intent/v2`. */
   prompt_version: string;
   /** Provider requests made, including retries. */
   calls: number;
   /** Answers rejected by validation and sent back to the model. */
   repairs: number;
+  /** Which metadata the model was given. */
+  retrieval?: Retrieval;
+}
+
+export interface Retrieval {
+  /** `full`: the complete effective schema; `selected`: the best matching part. */
+  schema_scope: "full" | "selected";
+  /** `lexical`: words only; `hybrid`: words and embeddings. */
+  method: "lexical" | "hybrid";
+  /** Selected resources, best match first; empty when the scope is `full`. */
+  resources: string[];
+  /** Stored values the question may refer to. */
+  vocabulary: VocabularyMatch[];
+}
+
+export interface VocabularyMatch {
+  /** Canonical ID of (resource, column, value). */
+  id: string;
+  resource: string;
+  column: string;
+  value: string;
+  match: "value" | "alias" | "similar";
 }
 
 export interface ValidateRequest {
@@ -303,7 +325,8 @@ export type ApiErrorCode =
   | "generation_failed"
   | "generation_timeout"
   | "question_unsupported"
-  | "prompt_budget_exceeded";
+  | "prompt_budget_exceeded"
+  | "embedding_failed";
 
 export interface ApiErrorDetail {
   field: string;
@@ -525,4 +548,51 @@ export interface EffectiveSchema {
   resources: EffectiveResource[];
   relationships: EffectiveRelationship[];
   issues: Problem[];
+}
+
+// ---- Vocabulary and search index (phase 07) -----------------------------
+
+/** Maps words end users say (`aliases`) to a value stored in a column. */
+export interface VocabularyTerm {
+  /** Derived; always returned, optional in requests. */
+  id?: string;
+  resource: string;
+  column: string;
+  /** Exactly as stored in the column. */
+  value: string;
+  aliases?: string[];
+  description?: string;
+}
+
+export interface VocabularyResponse {
+  datasource_id: string;
+  revision: number;
+  terms: VocabularyTerm[];
+  updated_by_application: string | null;
+  updated_by_subject: string | null;
+  updated_at: string | null;
+  /** Terms the current schema does not support; they are stored but not used. */
+  issues: Problem[];
+}
+
+export interface SearchIndexStatus {
+  datasource_id: string;
+  status: "missing" | "stale" | "ready";
+  /** Embedding provider, model and dimensions. */
+  embedder: string;
+  /** Texts the current metadata produces, and how many have an embedding. */
+  chunks: number;
+  embedded: number;
+  /** Metadata versions of the last completed refresh. */
+  source: {
+    snapshot_version: number;
+    overrides_revision: number;
+    vocabulary_revision: number;
+  } | null;
+  refreshed_at: string | null;
+}
+
+export interface SearchIndexRefresh extends SearchIndexStatus {
+  /** Embeddings computed by this refresh; the rest were reused. */
+  computed: number;
 }
