@@ -102,6 +102,9 @@ const (
 	KindMisconfigured Kind = "misconfigured"
 	// KindBudget: the Meter of the context has no tokens left.
 	KindBudget Kind = "budget"
+	// KindCircuitOpen: the provider was not called, because calls before
+	// failed (package breaker). RetryAfter says when to try again.
+	KindCircuitOpen Kind = "circuit_open"
 )
 
 // Error is a classified provider failure. Its message never contains the
@@ -128,6 +131,9 @@ func (e *Error) Error() string {
 }
 
 func (e *Error) Unwrap() error { return e.Err }
+
+// Outcome is the code that telemetry records.
+func (e *Error) Outcome() string { return string(e.Kind) }
 
 // Retryable reports whether the same request may succeed if sent again.
 func (e *Error) Retryable() bool {

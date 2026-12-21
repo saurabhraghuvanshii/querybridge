@@ -15,6 +15,8 @@ import (
 // FakeProviderName is the Name of FakeProvider.
 const FakeProviderName = "fake"
 
+const maxCalls = 100
+
 // Rule is one scripted reply. The first rule whose Match occurs in the last
 // user message (the question, or the gateway's repair feedback) is used;
 // an empty Match matches everything.
@@ -86,6 +88,9 @@ func (*FakeProvider) External() bool { return false }
 // Complete implements Provider.
 func (f *FakeProvider) Complete(ctx context.Context, req Request) (Response, error) {
 	f.mu.Lock()
+	if len(f.calls) == maxCalls { // a gateway may run for days with it
+		f.calls = f.calls[1:]
+	}
 	f.calls = append(f.calls, req)
 	f.mu.Unlock()
 	last := ""
@@ -111,12 +116,22 @@ func (f *FakeProvider) Complete(ctx context.Context, req Request) (Response, err
 		if r.Error != "" {
 			return Response{}, &Error{Kind: r.Error, Err: errors.New("scripted failure")}
 		}
-		return Response{Text: r.Reply, Model: f.Model()}, nil
+		return Response{Text: r.Reply, Model: f.Model(), Usage: scriptedUsage(req, r.Reply)}, nil
 	}
 	return Response{}, &Error{Kind: KindMisconfigured, Err: errors.New("no fake script rule matched")}
 }
 
-// Calls returns a copy of the requests received so far.
+// scriptedUsage makes the counts that a provider would report. It is no
+// tokenizer: it takes one token for every four bytes.
+func scriptedUsage(req Request, reply string) Usage {
+	in := len(req.System)
+	for _, m := range req.Messages {
+		in += len(m.Text)
+	}
+	return Usage{InputTokens: int64(in+3) / 4, OutputTokens: int64(len(reply)+3) / 4}
+}
+
+// Calls returns a copy of the last requests received, at most maxCalls.
 func (f *FakeProvider) Calls() []Request {
 	f.mu.Lock()
 	defer f.mu.Unlock()
