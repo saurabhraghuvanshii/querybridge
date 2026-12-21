@@ -97,7 +97,7 @@ func (b *Breaker) done(epoch int, err error) {
 			b.to(Open)
 		}
 	case down:
-		if b.failed++; b.state == HalfOpen || b.failed >= b.failures {
+		if b.failed++; b.failed >= b.failures { // so a failed probe opens it again
 			b.openedAt = b.now()
 			b.to(Open)
 		}

@@ -156,6 +156,9 @@ func TestLostProbe(t *testing.T) {
 			defer func() { _ = recover() }()
 			_ = ask(p)
 		}()
+		if b.State() != Open {
+			t.Errorf("%s: %s after the probe", name, b.State())
+		}
 		s.do = func() error { return nil }
 		if err := ask(p); err != nil || b.State() != Closed {
 			t.Errorf("%s: %v, %s", name, err, b.State())
@@ -165,13 +168,17 @@ func TestLostProbe(t *testing.T) {
 
 // TestLateAnswers: calls from before the outage must not change the state.
 func TestLateAnswers(t *testing.T) {
-	_, _, b, _, _ := setup(1)
+	_, _, b, c, _ := setup(1)
 	early, _ := b.allow()
-	late, _ := b.allow()
 	b.done(early, &llm.Error{Kind: llm.KindUnavailable})
-	b.done(late, nil)
-	if b.State() != Open {
-		t.Error("an old success closed the circuit")
+	c.t = c.t.Add(time.Minute)
+	if _, err := b.allow(); err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range []error{nil, &llm.Error{Kind: llm.KindUnavailable}} {
+		if b.done(early, err); b.State() != HalfOpen {
+			t.Fatalf("an old answer (%v) decided instead of the probe: %s", err, b.State())
+		}
 	}
 }
 
