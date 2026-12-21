@@ -13,6 +13,8 @@
 // the last refresh therefore cannot match, whatever the index contains,
 // and new metadata is found lexically until the next refresh.
 //
+// Expand then adds the tables that connect what was found (package graph).
+//
 // Retrieval is a relevance aid, not a security boundary: generated IR is
 // still validated against the full effective schema.
 package retrieval
@@ -79,6 +81,12 @@ type Resource struct {
 	ID      string
 	Score   float64
 	Columns []string
+	// Exact: the question contains the resource's name, a synonym, one of
+	// its column names or one of its values.
+	Exact bool
+	// Joined: added by Expand to connect other resources, not found by
+	// searching.
+	Joined bool
 }
 
 // VocabularyHit is a stored value the question may refer to.
@@ -202,6 +210,9 @@ func (res *Result) merge(chunks []chunk, scores []float64, matches map[int]strin
 		if used[c.resource] < chunksPerScore { // cap: wide tables must not win by volume
 			used[c.resource]++
 			rs.Score += scores[i]
+		}
+		if matches[i] != "" {
+			rs.Exact = true
 		}
 		if c.column != "" && !slices.Contains(rs.Columns, c.column) {
 			rs.Columns = append(rs.Columns, c.column)
