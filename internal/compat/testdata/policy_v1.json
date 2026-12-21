@@ -1,0 +1,30 @@
+{
+  "format": "qb.policy/v1",
+  "description": "Uses every field of the format. Do not change; add a new file instead.",
+  "allow_unscoped": true,
+  "limits": {
+    "max_rows": 200,
+    "max_offset": 1000,
+    "max_resources": 3,
+    "max_conditions": 20,
+    "require_filter": { "shop.orders": ["placed_at", "id"] }
+  },
+  "rules": [
+    {
+      "id": "support",
+      "description": "Pending orders above a total",
+      "roles": ["support", "admin"],
+      "applications": ["console"],
+      "resources": {
+        "shop.orders": {
+          "columns": ["*"],
+          "except": ["currency"],
+          "rows": { "op": "and", "args": [
+            { "op": "eq", "field": { "column": "status" }, "value": "pending" },
+            { "op": "gte", "field": { "column": "total_amount" }, "value": "10.50" }
+          ] }
+        }
+      }
+    }
+  ]
+}

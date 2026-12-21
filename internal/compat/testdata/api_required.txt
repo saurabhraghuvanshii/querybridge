@@ -1,0 +1,146 @@
+Capabilities.aggregations
+Capabilities.filter
+Capabilities.sort
+DatasourceCreate.kind
+DatasourceCreate.name
+DiscoverRequest.schemas
+Endpoint.columns
+Endpoint.resource
+ExecuteRequest.datasource_id
+ExecuteRequest.ir
+GET /v1/adapters QB-Subject
+GET /v1/adapters QB-Tenant
+GET /v1/datasources QB-Subject
+GET /v1/datasources QB-Tenant
+GET /v1/datasources/{id} QB-Subject
+GET /v1/datasources/{id} QB-Tenant
+GET /v1/datasources/{id} id
+GET /v1/datasources/{id}/policy QB-Subject
+GET /v1/datasources/{id}/policy QB-Tenant
+GET /v1/datasources/{id}/policy id
+GET /v1/datasources/{id}/schema QB-Subject
+GET /v1/datasources/{id}/schema QB-Tenant
+GET /v1/datasources/{id}/schema id
+GET /v1/datasources/{id}/schema/diff QB-Subject
+GET /v1/datasources/{id}/schema/diff QB-Tenant
+GET /v1/datasources/{id}/schema/diff from
+GET /v1/datasources/{id}/schema/diff id
+GET /v1/datasources/{id}/schema/overrides QB-Subject
+GET /v1/datasources/{id}/schema/overrides QB-Tenant
+GET /v1/datasources/{id}/schema/overrides id
+GET /v1/datasources/{id}/schema/snapshots QB-Subject
+GET /v1/datasources/{id}/schema/snapshots QB-Tenant
+GET /v1/datasources/{id}/schema/snapshots id
+GET /v1/datasources/{id}/schema/snapshots/{version} QB-Subject
+GET /v1/datasources/{id}/schema/snapshots/{version} QB-Tenant
+GET /v1/datasources/{id}/schema/snapshots/{version} id
+GET /v1/datasources/{id}/schema/snapshots/{version} version
+GET /v1/datasources/{id}/search-index QB-Subject
+GET /v1/datasources/{id}/search-index QB-Tenant
+GET /v1/datasources/{id}/search-index id
+GET /v1/datasources/{id}/vocabulary QB-Subject
+GET /v1/datasources/{id}/vocabulary QB-Tenant
+GET /v1/datasources/{id}/vocabulary id
+GET /v1/whoami QB-Subject
+GET /v1/whoami QB-Tenant
+GenerateRequest.datasource_id
+GenerateRequest.question
+PATCH /v1/datasources/{id} QB-Subject
+PATCH /v1/datasources/{id} QB-Tenant
+PATCH /v1/datasources/{id} id
+POST /v1/datasources QB-Subject
+POST /v1/datasources QB-Tenant
+POST /v1/datasources/{id}/schema/discover QB-Subject
+POST /v1/datasources/{id}/schema/discover QB-Tenant
+POST /v1/datasources/{id}/schema/discover id
+POST /v1/datasources/{id}/schema/snapshots QB-Subject
+POST /v1/datasources/{id}/schema/snapshots QB-Tenant
+POST /v1/datasources/{id}/schema/snapshots id
+POST /v1/datasources/{id}/search-index/refresh QB-Subject
+POST /v1/datasources/{id}/search-index/refresh QB-Tenant
+POST /v1/datasources/{id}/search-index/refresh id
+POST /v1/queries/execute QB-Subject
+POST /v1/queries/execute QB-Tenant
+POST /v1/queries/generate QB-Subject
+POST /v1/queries/generate QB-Tenant
+POST /v1/queries/validate QB-Subject
+POST /v1/queries/validate QB-Tenant
+PUT /v1/datasources/{id}/policy QB-Subject
+PUT /v1/datasources/{id}/policy QB-Tenant
+PUT /v1/datasources/{id}/policy id
+PUT /v1/datasources/{id}/schema/overrides QB-Subject
+PUT /v1/datasources/{id}/schema/overrides QB-Tenant
+PUT /v1/datasources/{id}/schema/overrides id
+PUT /v1/datasources/{id}/vocabulary QB-Subject
+PUT /v1/datasources/{id}/vocabulary QB-Tenant
+PUT /v1/datasources/{id}/vocabulary id
+PolicyDocument.format
+PolicyDocument.rules
+PolicyDocument.rules[].id
+PolicyDocument.rules[].resources
+PolicyDocument.rules[].resources{}.columns
+PolicyDocument.rules[].roles
+PolicyRows.op
+PutOverridesRequest.overrides
+PutOverridesRequest.revision
+PutPolicyRequest.policy
+PutPolicyRequest.revision
+PutVocabularyRequest.revision
+PutVocabularyRequest.terms
+SchemaCheck.columns
+SchemaCheck.expression
+SchemaCheck.name
+SchemaColumn.array
+SchemaColumn.capabilities
+SchemaColumn.category
+SchemaColumn.description
+SchemaColumn.generated
+SchemaColumn.has_default
+SchemaColumn.name
+SchemaColumn.nullable
+SchemaColumn.position
+SchemaColumn.type
+SchemaEnum.id
+SchemaEnum.name
+SchemaEnum.schema
+SchemaEnum.values
+SchemaIndex.columns
+SchemaIndex.has_expressions
+SchemaIndex.method
+SchemaIndex.name
+SchemaIndex.partial
+SchemaIndex.unique
+SchemaKey.columns
+SchemaKey.name
+SchemaOverrides.declared_relationships[].cardinality
+SchemaOverrides.declared_relationships[].from
+SchemaOverrides.declared_relationships[].name
+SchemaOverrides.declared_relationships[].to
+SchemaRelationship.cardinality
+SchemaRelationship.description
+SchemaRelationship.from
+SchemaRelationship.id
+SchemaRelationship.name
+SchemaRelationship.optional
+SchemaRelationship.source
+SchemaRelationship.to
+SchemaResource.checks
+SchemaResource.columns
+SchemaResource.description
+SchemaResource.id
+SchemaResource.indexes
+SchemaResource.kind
+SchemaResource.name
+SchemaResource.primary_key
+SchemaResource.schema
+SchemaResource.unique_keys
+SchemaSnapshot.enums
+SchemaSnapshot.format
+SchemaSnapshot.relationships
+SchemaSnapshot.resources
+SchemaSnapshot.warnings
+ValidateRequest.datasource_id
+ValidateRequest.ir
+VocabularyTerm.column
+VocabularyTerm.resource
+VocabularyTerm.value

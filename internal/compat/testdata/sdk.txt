@@ -1,0 +1,128 @@
+API_VERSION
+AbortedError
+Adapter
+AdapterCapabilities
+AdapterTypeSupport
+Aggregation
+ApiError
+ApiErrorCode
+ApiErrorDetail
+Capabilities
+Cardinality
+Clarification
+ColumnOverride
+CompiledQuery
+ConfigError
+Datasource
+DatasourceCreate
+DatasourceKind
+DatasourceList
+DatasourceMode
+DatasourceUpdate
+DeclaredRelationship
+EffectiveColumn
+EffectiveRelationship
+EffectiveResource
+EffectiveSchema
+Endpoint
+ExecuteRequest
+FetchLike
+GenerateRequest
+GenerateResponse
+Generation
+HttpError
+IR
+IRAggregate
+IRBucket
+IRField
+IRGroupItem
+IROrderItem
+IRPredicate
+IRRelative
+IRScalar
+IRSelectItem
+IRStep
+IR_VERSION
+InvalidResponseError
+LivenessStatus
+MongoCommand
+NetworkError
+OutputColumn
+OverridesResponse
+PolicyDocument
+PolicyGrant
+PolicyLimits
+PolicyPrincipal
+PolicyRef
+PolicyResponse
+PolicyRows
+PolicyRule
+Principal
+Problem
+QueryBridgeClient
+QueryBridgeClientOptions
+QueryBridgeError
+QueryBridgeErrorCode
+QueryParameter
+ReadinessStatus
+RequestOptions
+ResourceChange
+ResourceKind
+ResourceOverride
+Retrieval
+SchemaCheck
+SchemaColumn
+SchemaDiff
+SchemaEnum
+SchemaIndex
+SchemaKey
+SchemaOverrides
+SchemaRef
+SchemaRelationship
+SchemaResource
+SchemaSnapshot
+Scope
+SearchIndexRefresh
+SearchIndexStatus
+SnapshotList
+SnapshotMeta
+SnapshotRecord
+SnapshotWriteResponse
+TimeoutError
+TypeCategory
+ValidateRequest
+ValidateResponse
+ValidationIssue
+VocabularyMatch
+VocabularyResponse
+VocabularyTerm
+Warning
+WhoAmI
+client method createDatasource
+client method diffSchema
+client method discoverSchema
+client method execute
+client method forPrincipal
+client method generate
+client method getDatasource
+client method getPolicy
+client method getSchema
+client method getSchemaOverrides
+client method getSchemaSnapshot
+client method getSearchIndex
+client method getVocabulary
+client method health
+client method listAdapters
+client method listDatasources
+client method listSchemaSnapshots
+client method putPolicy
+client method putSchemaOverrides
+client method putVocabulary
+client method ready
+client method refreshSearchIndex
+client method updateDatasource
+client method uploadSchemaSnapshot
+client method validate
+client method whoami
+isApiError
+mongoCommand

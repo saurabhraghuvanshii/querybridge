@@ -1,0 +1,1133 @@
+Adapter.capabilities is AdapterCapabilities
+Adapter.dialect: string
+Adapter.interface = qb.adapter/v1
+Adapter.interface: string
+Adapter.ir_version = qb.ir/v1
+Adapter.ir_version: string
+Adapter.kind is DatasourceKind
+Adapter.placeholder: string
+Adapter.schema_discovery: boolean
+Adapter.version: string
+Adapter: object
+AdapterCapabilities.aggregates: boolean
+AdapterCapabilities.arrays: boolean
+AdapterCapabilities.case_insensitive: boolean
+AdapterCapabilities.case_sensitive: boolean
+AdapterCapabilities.exists_hops: integer
+AdapterCapabilities.field_hops: integer
+AdapterCapabilities.having: boolean
+AdapterCapabilities.logic: array
+AdapterCapabilities.logic[] = and
+AdapterCapabilities.logic[] = exists
+AdapterCapabilities.logic[] = not
+AdapterCapabilities.logic[] = or
+AdapterCapabilities.logic[]: string
+AdapterCapabilities.nulls_first: boolean
+AdapterCapabilities.offset: boolean
+AdapterCapabilities.order_by: boolean
+AdapterCapabilities.row_filters: boolean
+AdapterCapabilities.rows: boolean
+AdapterCapabilities.tenant_scope: boolean
+AdapterCapabilities.types: array
+AdapterCapabilities.types[].aggregates: array
+AdapterCapabilities.types[].aggregates[]: string
+AdapterCapabilities.types[].buckets: array
+AdapterCapabilities.types[].buckets[]: string
+AdapterCapabilities.types[].category is TypeCategory
+AdapterCapabilities.types[].group: boolean
+AdapterCapabilities.types[].operators: array
+AdapterCapabilities.types[].operators[]: string
+AdapterCapabilities.types[].relative_time: boolean
+AdapterCapabilities.types[].sort: boolean
+AdapterCapabilities.types[]: object
+AdapterCapabilities: object
+AdapterList.items: array
+AdapterList.items[] is Adapter
+AdapterList: object
+Aggregation = avg
+Aggregation = count
+Aggregation = max
+Aggregation = min
+Aggregation = sum
+Aggregation: string
+Capabilities.aggregations: array
+Capabilities.aggregations[] is Aggregation
+Capabilities.filter: boolean
+Capabilities.sort: boolean
+Capabilities: object
+Cardinality = many_to_one
+Cardinality = one_to_one
+Cardinality: string
+Clarification.options: array
+Clarification.options[]: string
+Clarification.question: string
+Clarification: object
+CompiledQuery.columns: array
+CompiledQuery.columns[].array: boolean
+CompiledQuery.columns[].category is TypeCategory
+CompiledQuery.columns[].enum: string
+CompiledQuery.columns[].name: string
+CompiledQuery.columns[].nullable: boolean
+CompiledQuery.columns[]: object
+CompiledQuery.dialect: string
+CompiledQuery.parameters: array
+CompiledQuery.parameters[].position: integer
+CompiledQuery.parameters[].type: string
+CompiledQuery.parameters[]: object
+CompiledQuery.text: string
+CompiledQuery: object
+Datasource.created_at: string
+Datasource.created_by_application: string
+Datasource.created_by_subject: string
+Datasource.credential_ref: string
+Datasource.description: string
+Datasource.id is DatasourceId
+Datasource.introspection_credential_ref: string
+Datasource.kind is DatasourceKind
+Datasource.mode is DatasourceMode
+Datasource.name: string
+Datasource.tenant_column: string
+Datasource.tenant_id: string
+Datasource.updated_at: string
+Datasource: object
+DatasourceCreate.credential_ref: string
+DatasourceCreate.description: string
+DatasourceCreate.introspection_credential_ref is IntrospectionCredentialRef
+DatasourceCreate.kind is DatasourceKind
+DatasourceCreate.mode is DatasourceMode
+DatasourceCreate.name: string
+DatasourceCreate.tenant_column is TenantColumn
+DatasourceCreate: object
+DatasourceId: string
+DatasourceKind: string
+DatasourceList.items: array
+DatasourceList.items[] is Datasource
+DatasourceList.next_cursor: string
+DatasourceList: object
+DatasourceMode = execution
+DatasourceMode = generation_only
+DatasourceMode: string
+DatasourceUpdate.description: string
+DatasourceUpdate.introspection_credential_ref#0 is IntrospectionCredentialRef
+DatasourceUpdate.tenant_column#0 is TenantColumn
+DatasourceUpdate: object
+DiscoverRequest.schemas: array
+DiscoverRequest.schemas[] is Identifier
+DiscoverRequest: object
+EffectiveColumn.array: boolean
+EffectiveColumn.capabilities is Capabilities
+EffectiveColumn.category is TypeCategory
+EffectiveColumn.description: string
+EffectiveColumn.description_source = database
+EffectiveColumn.description_source = override
+EffectiveColumn.description_source: string
+EffectiveColumn.enum: string
+EffectiveColumn.generated: boolean
+EffectiveColumn.has_default: boolean
+EffectiveColumn.name: string
+EffectiveColumn.nullable: boolean
+EffectiveColumn.position: integer
+EffectiveColumn.synonyms: array
+EffectiveColumn.synonyms[]: string
+EffectiveColumn.type: string
+EffectiveColumn: object
+EffectiveRelationship.cardinality is Cardinality
+EffectiveRelationship.description: string
+EffectiveRelationship.description_source = database
+EffectiveRelationship.description_source = override
+EffectiveRelationship.description_source: string
+EffectiveRelationship.from is Endpoint
+EffectiveRelationship.id: string
+EffectiveRelationship.name: string
+EffectiveRelationship.optional: boolean
+EffectiveRelationship.source = declared
+EffectiveRelationship.source = foreign_key
+EffectiveRelationship.source: string
+EffectiveRelationship.to is Endpoint
+EffectiveRelationship: object
+EffectiveResource.checks: array
+EffectiveResource.checks[] is SchemaCheck
+EffectiveResource.columns: array
+EffectiveResource.columns[] is EffectiveColumn
+EffectiveResource.description: string
+EffectiveResource.description_source = database
+EffectiveResource.description_source = override
+EffectiveResource.description_source: string
+EffectiveResource.id: string
+EffectiveResource.indexes: array
+EffectiveResource.indexes[] is SchemaIndex
+EffectiveResource.kind is ResourceKind
+EffectiveResource.name: string
+EffectiveResource.primary_key#0 is SchemaKey
+EffectiveResource.schema: string
+EffectiveResource.synonyms: array
+EffectiveResource.synonyms[]: string
+EffectiveResource.unique_keys: array
+EffectiveResource.unique_keys[] is SchemaKey
+EffectiveResource: object
+EffectiveSchema.datasource_id is DatasourceId
+EffectiveSchema.effective_sha256: string
+EffectiveSchema.enums: array
+EffectiveSchema.enums[] is SchemaEnum
+EffectiveSchema.format: string
+EffectiveSchema.issues: array
+EffectiveSchema.issues[] is Problem
+EffectiveSchema.overrides_revision: integer
+EffectiveSchema.policy is PolicyRef
+EffectiveSchema.relationships: array
+EffectiveSchema.relationships[] is EffectiveRelationship
+EffectiveSchema.resources: array
+EffectiveSchema.resources[] is EffectiveResource
+EffectiveSchema.snapshot_sha256: string
+EffectiveSchema.snapshot_version: integer
+EffectiveSchema: object
+Endpoint.columns: array
+Endpoint.columns[]: string
+Endpoint.resource is ResourceId
+Endpoint: object
+Error.error.code is ErrorCode
+Error.error.details: array
+Error.error.details[].field: string
+Error.error.details[].reason: string
+Error.error.details[]: object
+Error.error.message: string
+Error.error.request_id: string
+Error.error: object
+Error: object
+ErrorCode = conflict
+ErrorCode = embedding_failed
+ErrorCode = engine_unavailable
+ErrorCode = execution_disabled
+ErrorCode = forbidden_field
+ErrorCode = generation_failed
+ErrorCode = generation_timeout
+ErrorCode = insufficient_scope
+ErrorCode = internal_error
+ErrorCode = introspection_failed
+ErrorCode = introspection_not_configured
+ErrorCode = invalid_principal
+ErrorCode = invalid_query
+ErrorCode = invalid_request
+ErrorCode = method_not_allowed
+ErrorCode = not_found
+ErrorCode = payload_too_large
+ErrorCode = plan_changed
+ErrorCode = policy_required
+ErrorCode = prompt_budget_exceeded
+ErrorCode = question_unsupported
+ErrorCode = schema_not_registered
+ErrorCode = service_unavailable
+ErrorCode = tenant_not_allowed
+ErrorCode = tenant_scope_required
+ErrorCode = unauthenticated
+ErrorCode = unsupported_api_version
+ErrorCode = unsupported_media_type
+ErrorCode: string
+ExecuteRequest.datasource_id: string
+ExecuteRequest.ir is IRInput
+ExecuteRequest.plan_id is PlanId
+ExecuteRequest: object
+GET /healthz
+GET /healthz 200 is Liveness
+GET /readyz
+GET /readyz 200 is Readiness
+GET /readyz 503 is Readiness
+GET /v1/adapters
+GET /v1/adapters 200 is AdapterList
+GET /v1/adapters 400 is Error
+GET /v1/adapters 401 is Error
+GET /v1/adapters 403 is Error
+GET /v1/adapters header QB-API-Version
+GET /v1/adapters header QB-Roles
+GET /v1/adapters header QB-Subject
+GET /v1/adapters header QB-Tenant
+GET /v1/datasources
+GET /v1/datasources 200 is DatasourceList
+GET /v1/datasources 400 is Error
+GET /v1/datasources 401 is Error
+GET /v1/datasources 403 is Error
+GET /v1/datasources 503 is Error
+GET /v1/datasources header QB-API-Version
+GET /v1/datasources header QB-Roles
+GET /v1/datasources header QB-Subject
+GET /v1/datasources header QB-Tenant
+GET /v1/datasources query cursor
+GET /v1/datasources query limit
+GET /v1/datasources/{id}
+GET /v1/datasources/{id} 200 is Datasource
+GET /v1/datasources/{id} 400 is Error
+GET /v1/datasources/{id} 401 is Error
+GET /v1/datasources/{id} 403 is Error
+GET /v1/datasources/{id} 404 is Error
+GET /v1/datasources/{id} 503 is Error
+GET /v1/datasources/{id} header QB-API-Version
+GET /v1/datasources/{id} header QB-Roles
+GET /v1/datasources/{id} header QB-Subject
+GET /v1/datasources/{id} header QB-Tenant
+GET /v1/datasources/{id} path id
+GET /v1/datasources/{id}/policy
+GET /v1/datasources/{id}/policy 200 is PolicyResponse
+GET /v1/datasources/{id}/policy 400 is Error
+GET /v1/datasources/{id}/policy 401 is Error
+GET /v1/datasources/{id}/policy 403 is Error
+GET /v1/datasources/{id}/policy 404 is Error
+GET /v1/datasources/{id}/policy 503 is Error
+GET /v1/datasources/{id}/policy header QB-API-Version
+GET /v1/datasources/{id}/policy header QB-Roles
+GET /v1/datasources/{id}/policy header QB-Subject
+GET /v1/datasources/{id}/policy header QB-Tenant
+GET /v1/datasources/{id}/policy path id
+GET /v1/datasources/{id}/schema
+GET /v1/datasources/{id}/schema 200 is EffectiveSchema
+GET /v1/datasources/{id}/schema 400 is Error
+GET /v1/datasources/{id}/schema 401 is Error
+GET /v1/datasources/{id}/schema 403 is Error
+GET /v1/datasources/{id}/schema 404 is Error
+GET /v1/datasources/{id}/schema 503 is Error
+GET /v1/datasources/{id}/schema header QB-API-Version
+GET /v1/datasources/{id}/schema header QB-Roles
+GET /v1/datasources/{id}/schema header QB-Subject
+GET /v1/datasources/{id}/schema header QB-Tenant
+GET /v1/datasources/{id}/schema path id
+GET /v1/datasources/{id}/schema/diff
+GET /v1/datasources/{id}/schema/diff 200 is SchemaDiff
+GET /v1/datasources/{id}/schema/diff 400 is Error
+GET /v1/datasources/{id}/schema/diff 401 is Error
+GET /v1/datasources/{id}/schema/diff 403 is Error
+GET /v1/datasources/{id}/schema/diff 404 is Error
+GET /v1/datasources/{id}/schema/diff 503 is Error
+GET /v1/datasources/{id}/schema/diff header QB-API-Version
+GET /v1/datasources/{id}/schema/diff header QB-Roles
+GET /v1/datasources/{id}/schema/diff header QB-Subject
+GET /v1/datasources/{id}/schema/diff header QB-Tenant
+GET /v1/datasources/{id}/schema/diff path id
+GET /v1/datasources/{id}/schema/diff query from
+GET /v1/datasources/{id}/schema/diff query to
+GET /v1/datasources/{id}/schema/overrides
+GET /v1/datasources/{id}/schema/overrides 200 is OverridesResponse
+GET /v1/datasources/{id}/schema/overrides 400 is Error
+GET /v1/datasources/{id}/schema/overrides 401 is Error
+GET /v1/datasources/{id}/schema/overrides 403 is Error
+GET /v1/datasources/{id}/schema/overrides 404 is Error
+GET /v1/datasources/{id}/schema/overrides 503 is Error
+GET /v1/datasources/{id}/schema/overrides header QB-API-Version
+GET /v1/datasources/{id}/schema/overrides header QB-Roles
+GET /v1/datasources/{id}/schema/overrides header QB-Subject
+GET /v1/datasources/{id}/schema/overrides header QB-Tenant
+GET /v1/datasources/{id}/schema/overrides path id
+GET /v1/datasources/{id}/schema/snapshots
+GET /v1/datasources/{id}/schema/snapshots 200 is SnapshotList
+GET /v1/datasources/{id}/schema/snapshots 400 is Error
+GET /v1/datasources/{id}/schema/snapshots 401 is Error
+GET /v1/datasources/{id}/schema/snapshots 403 is Error
+GET /v1/datasources/{id}/schema/snapshots 404 is Error
+GET /v1/datasources/{id}/schema/snapshots 503 is Error
+GET /v1/datasources/{id}/schema/snapshots header QB-API-Version
+GET /v1/datasources/{id}/schema/snapshots header QB-Roles
+GET /v1/datasources/{id}/schema/snapshots header QB-Subject
+GET /v1/datasources/{id}/schema/snapshots header QB-Tenant
+GET /v1/datasources/{id}/schema/snapshots path id
+GET /v1/datasources/{id}/schema/snapshots query cursor
+GET /v1/datasources/{id}/schema/snapshots query limit
+GET /v1/datasources/{id}/schema/snapshots/{version}
+GET /v1/datasources/{id}/schema/snapshots/{version} 200 is SnapshotRecord
+GET /v1/datasources/{id}/schema/snapshots/{version} 400 is Error
+GET /v1/datasources/{id}/schema/snapshots/{version} 401 is Error
+GET /v1/datasources/{id}/schema/snapshots/{version} 403 is Error
+GET /v1/datasources/{id}/schema/snapshots/{version} 404 is Error
+GET /v1/datasources/{id}/schema/snapshots/{version} 503 is Error
+GET /v1/datasources/{id}/schema/snapshots/{version} header QB-API-Version
+GET /v1/datasources/{id}/schema/snapshots/{version} header QB-Roles
+GET /v1/datasources/{id}/schema/snapshots/{version} header QB-Subject
+GET /v1/datasources/{id}/schema/snapshots/{version} header QB-Tenant
+GET /v1/datasources/{id}/schema/snapshots/{version} path id
+GET /v1/datasources/{id}/schema/snapshots/{version} path version
+GET /v1/datasources/{id}/search-index
+GET /v1/datasources/{id}/search-index 200 is SearchIndexStatus
+GET /v1/datasources/{id}/search-index 400 is Error
+GET /v1/datasources/{id}/search-index 401 is Error
+GET /v1/datasources/{id}/search-index 403 is Error
+GET /v1/datasources/{id}/search-index 404 is Error
+GET /v1/datasources/{id}/search-index 409 is Error
+GET /v1/datasources/{id}/search-index 503 is Error
+GET /v1/datasources/{id}/search-index header QB-API-Version
+GET /v1/datasources/{id}/search-index header QB-Roles
+GET /v1/datasources/{id}/search-index header QB-Subject
+GET /v1/datasources/{id}/search-index header QB-Tenant
+GET /v1/datasources/{id}/search-index path id
+GET /v1/datasources/{id}/vocabulary
+GET /v1/datasources/{id}/vocabulary 200 is VocabularyResponse
+GET /v1/datasources/{id}/vocabulary 400 is Error
+GET /v1/datasources/{id}/vocabulary 401 is Error
+GET /v1/datasources/{id}/vocabulary 403 is Error
+GET /v1/datasources/{id}/vocabulary 404 is Error
+GET /v1/datasources/{id}/vocabulary 503 is Error
+GET /v1/datasources/{id}/vocabulary header QB-API-Version
+GET /v1/datasources/{id}/vocabulary header QB-Roles
+GET /v1/datasources/{id}/vocabulary header QB-Subject
+GET /v1/datasources/{id}/vocabulary header QB-Tenant
+GET /v1/datasources/{id}/vocabulary path id
+GET /v1/whoami
+GET /v1/whoami 200 is WhoAmI
+GET /v1/whoami 400 is Error
+GET /v1/whoami 401 is Error
+GET /v1/whoami 403 is Error
+GET /v1/whoami header QB-API-Version
+GET /v1/whoami header QB-Roles
+GET /v1/whoami header QB-Subject
+GET /v1/whoami header QB-Tenant
+GenerateRequest.datasource_id: string
+GenerateRequest.options.max_rows: integer
+GenerateRequest.options: object
+GenerateRequest.question: string
+GenerateRequest: object
+GenerateResponse.clarification is Clarification
+GenerateResponse.datasource_id is DatasourceId
+GenerateResponse.engine: string
+GenerateResponse.generation is Generation
+GenerateResponse.ir is IRv1Query
+GenerateResponse.mode = generation_only
+GenerateResponse.mode: string
+GenerateResponse.plan_id is PlanId
+GenerateResponse.policy is PolicyRef
+GenerateResponse.query is CompiledQuery
+GenerateResponse.schema is SchemaRef
+GenerateResponse.simulated: boolean
+GenerateResponse.status = clarification_needed
+GenerateResponse.status = ok
+GenerateResponse.status: string
+GenerateResponse.warnings: array
+GenerateResponse.warnings[] is Warning
+GenerateResponse: object
+Generation.calls: integer
+Generation.model: string
+Generation.prompt_version: string
+Generation.provider: string
+Generation.repairs: integer
+Generation.retrieval is Retrieval
+Generation: object
+IRInput: object
+IRIssue.code: string
+IRIssue.message: string
+IRIssue.path: string
+IRIssue: object
+IRv1Aggregate#0.as is IRv1Alias
+IRv1Aggregate#0.field is IRv1Field
+IRv1Aggregate#0.fn = count
+IRv1Aggregate#0.fn: string
+IRv1Aggregate#0: object
+IRv1Aggregate#1.as is IRv1Alias
+IRv1Aggregate#1.field is IRv1Field
+IRv1Aggregate#1.fn = avg
+IRv1Aggregate#1.fn = count_distinct
+IRv1Aggregate#1.fn = max
+IRv1Aggregate#1.fn = min
+IRv1Aggregate#1.fn = sum
+IRv1Aggregate#1.fn: string
+IRv1Aggregate#1: object
+IRv1Alias: string
+IRv1Compare.field is IRv1Field
+IRv1Compare.op = eq
+IRv1Compare.op = gt
+IRv1Compare.op = gte
+IRv1Compare.op = lt
+IRv1Compare.op = lte
+IRv1Compare.op = ne
+IRv1Compare.op: string
+IRv1Compare.ref is Identifier
+IRv1Compare.value is IRv1Value
+IRv1Compare: object
+IRv1Exists.op = exists
+IRv1Exists.op: string
+IRv1Exists.path: array
+IRv1Exists.path[] is IRv1Step
+IRv1Exists.where is IRv1Predicate
+IRv1Exists: object
+IRv1Field.column is Identifier
+IRv1Field.via: array
+IRv1Field.via[] is IRv1Step
+IRv1Field: object
+IRv1GroupItem.as is IRv1Alias
+IRv1GroupItem.bucket = day
+IRv1GroupItem.bucket = hour
+IRv1GroupItem.bucket = month
+IRv1GroupItem.bucket = quarter
+IRv1GroupItem.bucket = week
+IRv1GroupItem.bucket = year
+IRv1GroupItem.bucket: string
+IRv1GroupItem.field is IRv1Field
+IRv1GroupItem: object
+IRv1In.field is IRv1Field
+IRv1In.op = in
+IRv1In.op = not_in
+IRv1In.op: string
+IRv1In.ref is Identifier
+IRv1In.values: array
+IRv1In.values[] is IRv1Scalar
+IRv1In: object
+IRv1Logical.args: array
+IRv1Logical.args[] is IRv1Predicate
+IRv1Logical.op = and
+IRv1Logical.op = or
+IRv1Logical.op: string
+IRv1Logical: object
+IRv1Not.arg is IRv1Predicate
+IRv1Not.op = not
+IRv1Not.op: string
+IRv1Not: object
+IRv1NullCheck.field is IRv1Field
+IRv1NullCheck.op = is_not_null
+IRv1NullCheck.op = is_null
+IRv1NullCheck.op: string
+IRv1NullCheck.ref is Identifier
+IRv1NullCheck: object
+IRv1OrderItem.direction = asc
+IRv1OrderItem.direction = desc
+IRv1OrderItem.direction: string
+IRv1OrderItem.field is IRv1Field
+IRv1OrderItem.nulls = first
+IRv1OrderItem.nulls = last
+IRv1OrderItem.nulls: string
+IRv1OrderItem.ref is Identifier
+IRv1OrderItem: object
+IRv1Predicate#0 is IRv1Logical
+IRv1Predicate#1 is IRv1Not
+IRv1Predicate#2 is IRv1Compare
+IRv1Predicate#3 is IRv1In
+IRv1Predicate#4 is IRv1TextMatch
+IRv1Predicate#5 is IRv1NullCheck
+IRv1Predicate#6 is IRv1Exists
+IRv1Query.aggregates: array
+IRv1Query.aggregates[] is IRv1Aggregate
+IRv1Query.extensions: object
+IRv1Query.group_by: array
+IRv1Query.group_by[] is IRv1GroupItem
+IRv1Query.having is IRv1Predicate
+IRv1Query.limit: integer
+IRv1Query.offset: integer
+IRv1Query.order_by: array
+IRv1Query.order_by[] is IRv1OrderItem
+IRv1Query.resource: string
+IRv1Query.select: array
+IRv1Query.select[] is IRv1SelectItem
+IRv1Query.timezone: string
+IRv1Query.version = qb.ir/v1
+IRv1Query.version: string
+IRv1Query.where is IRv1Predicate
+IRv1Query: object
+IRv1Relative.relative.amount: integer
+IRv1Relative.relative.unit = day
+IRv1Relative.relative.unit = hour
+IRv1Relative.relative.unit = minute
+IRv1Relative.relative.unit = month
+IRv1Relative.relative.unit = quarter
+IRv1Relative.relative.unit = week
+IRv1Relative.relative.unit = year
+IRv1Relative.relative.unit: string
+IRv1Relative.relative: object
+IRv1Relative: object
+IRv1Scalar#0: string
+IRv1Scalar#1: number
+IRv1Scalar#2: boolean
+IRv1SelectItem.as is IRv1Alias
+IRv1SelectItem.field is IRv1Field
+IRv1SelectItem: object
+IRv1Step.direction = forward
+IRv1Step.direction = reverse
+IRv1Step.direction: string
+IRv1Step.relationship: string
+IRv1Step: object
+IRv1TextMatch.case_sensitive: boolean
+IRv1TextMatch.field is IRv1Field
+IRv1TextMatch.op = contains
+IRv1TextMatch.op = ends_with
+IRv1TextMatch.op = starts_with
+IRv1TextMatch.op: string
+IRv1TextMatch.ref is Identifier
+IRv1TextMatch.value: string
+IRv1TextMatch: object
+IRv1Value#0: string
+IRv1Value#1: number
+IRv1Value#2: boolean
+IRv1Value#3 is IRv1Relative
+Identifier: string
+IntrospectionCredentialRef: string
+Liveness.service: string
+Liveness.status = ok
+Liveness.status: string
+Liveness.version: string
+Liveness: object
+OverridesResponse.datasource_id is DatasourceId
+OverridesResponse.issues: array
+OverridesResponse.issues[] is Problem
+OverridesResponse.overrides is SchemaOverrides
+OverridesResponse.revision: integer
+OverridesResponse.updated_at: string
+OverridesResponse.updated_by_application: string
+OverridesResponse.updated_by_subject: string
+OverridesResponse: object
+PATCH /v1/datasources/{id}
+PATCH /v1/datasources/{id} 200 is Datasource
+PATCH /v1/datasources/{id} 400 is Error
+PATCH /v1/datasources/{id} 401 is Error
+PATCH /v1/datasources/{id} 403 is Error
+PATCH /v1/datasources/{id} 404 is Error
+PATCH /v1/datasources/{id} 413 is Error
+PATCH /v1/datasources/{id} 415 is Error
+PATCH /v1/datasources/{id} 503 is Error
+PATCH /v1/datasources/{id} header QB-API-Version
+PATCH /v1/datasources/{id} header QB-Roles
+PATCH /v1/datasources/{id} header QB-Subject
+PATCH /v1/datasources/{id} header QB-Tenant
+PATCH /v1/datasources/{id} path id
+PATCH /v1/datasources/{id} request is DatasourceUpdate
+POST /v1/datasources
+POST /v1/datasources 201 is Datasource
+POST /v1/datasources 400 is Error
+POST /v1/datasources 401 is Error
+POST /v1/datasources 403 is Error
+POST /v1/datasources 409 is Error
+POST /v1/datasources 413 is Error
+POST /v1/datasources 415 is Error
+POST /v1/datasources 503 is Error
+POST /v1/datasources header QB-API-Version
+POST /v1/datasources header QB-Roles
+POST /v1/datasources header QB-Subject
+POST /v1/datasources header QB-Tenant
+POST /v1/datasources request is DatasourceCreate
+POST /v1/datasources/{id}/schema/discover
+POST /v1/datasources/{id}/schema/discover 200 is SnapshotWriteResponse
+POST /v1/datasources/{id}/schema/discover 201 is SnapshotWriteResponse
+POST /v1/datasources/{id}/schema/discover 400 is Error
+POST /v1/datasources/{id}/schema/discover 401 is Error
+POST /v1/datasources/{id}/schema/discover 403 is Error
+POST /v1/datasources/{id}/schema/discover 404 is Error
+POST /v1/datasources/{id}/schema/discover 409 is Error
+POST /v1/datasources/{id}/schema/discover 413 is Error
+POST /v1/datasources/{id}/schema/discover 415 is Error
+POST /v1/datasources/{id}/schema/discover 502 is Error
+POST /v1/datasources/{id}/schema/discover 503 is Error
+POST /v1/datasources/{id}/schema/discover header QB-API-Version
+POST /v1/datasources/{id}/schema/discover header QB-Roles
+POST /v1/datasources/{id}/schema/discover header QB-Subject
+POST /v1/datasources/{id}/schema/discover header QB-Tenant
+POST /v1/datasources/{id}/schema/discover path id
+POST /v1/datasources/{id}/schema/discover request is DiscoverRequest
+POST /v1/datasources/{id}/schema/snapshots
+POST /v1/datasources/{id}/schema/snapshots 200 is SnapshotWriteResponse
+POST /v1/datasources/{id}/schema/snapshots 201 is SnapshotWriteResponse
+POST /v1/datasources/{id}/schema/snapshots 400 is Error
+POST /v1/datasources/{id}/schema/snapshots 401 is Error
+POST /v1/datasources/{id}/schema/snapshots 403 is Error
+POST /v1/datasources/{id}/schema/snapshots 404 is Error
+POST /v1/datasources/{id}/schema/snapshots 413 is Error
+POST /v1/datasources/{id}/schema/snapshots 415 is Error
+POST /v1/datasources/{id}/schema/snapshots 503 is Error
+POST /v1/datasources/{id}/schema/snapshots header QB-API-Version
+POST /v1/datasources/{id}/schema/snapshots header QB-Roles
+POST /v1/datasources/{id}/schema/snapshots header QB-Subject
+POST /v1/datasources/{id}/schema/snapshots header QB-Tenant
+POST /v1/datasources/{id}/schema/snapshots path id
+POST /v1/datasources/{id}/schema/snapshots request is SchemaSnapshot
+POST /v1/datasources/{id}/search-index/refresh
+POST /v1/datasources/{id}/search-index/refresh 200 is SearchIndexRefresh
+POST /v1/datasources/{id}/search-index/refresh 400 is Error
+POST /v1/datasources/{id}/search-index/refresh 401 is Error
+POST /v1/datasources/{id}/search-index/refresh 403 is Error
+POST /v1/datasources/{id}/search-index/refresh 404 is Error
+POST /v1/datasources/{id}/search-index/refresh 409 is Error
+POST /v1/datasources/{id}/search-index/refresh 502 is Error
+POST /v1/datasources/{id}/search-index/refresh 503 is Error
+POST /v1/datasources/{id}/search-index/refresh header QB-API-Version
+POST /v1/datasources/{id}/search-index/refresh header QB-Roles
+POST /v1/datasources/{id}/search-index/refresh header QB-Subject
+POST /v1/datasources/{id}/search-index/refresh header QB-Tenant
+POST /v1/datasources/{id}/search-index/refresh path id
+POST /v1/queries/execute
+POST /v1/queries/execute 400 is Error
+POST /v1/queries/execute 401 is Error
+POST /v1/queries/execute 403 is Error
+POST /v1/queries/execute 404 is Error
+POST /v1/queries/execute 409 is Error
+POST /v1/queries/execute 413 is Error
+POST /v1/queries/execute 415 is Error
+POST /v1/queries/execute 422 is Error
+POST /v1/queries/execute 503 is Error
+POST /v1/queries/execute header QB-API-Version
+POST /v1/queries/execute header QB-Roles
+POST /v1/queries/execute header QB-Subject
+POST /v1/queries/execute header QB-Tenant
+POST /v1/queries/execute request is ExecuteRequest
+POST /v1/queries/generate
+POST /v1/queries/generate 200 is GenerateResponse
+POST /v1/queries/generate 400 is Error
+POST /v1/queries/generate 401 is Error
+POST /v1/queries/generate 403 is Error
+POST /v1/queries/generate 404 is Error
+POST /v1/queries/generate 409 is Error
+POST /v1/queries/generate 413 is Error
+POST /v1/queries/generate 415 is Error
+POST /v1/queries/generate 422 is Error
+POST /v1/queries/generate 502 is Error
+POST /v1/queries/generate 503 is Error
+POST /v1/queries/generate 504 is Error
+POST /v1/queries/generate header QB-API-Version
+POST /v1/queries/generate header QB-Roles
+POST /v1/queries/generate header QB-Subject
+POST /v1/queries/generate header QB-Tenant
+POST /v1/queries/generate request is GenerateRequest
+POST /v1/queries/validate
+POST /v1/queries/validate 200 is ValidateResponse
+POST /v1/queries/validate 400 is Error
+POST /v1/queries/validate 401 is Error
+POST /v1/queries/validate 403 is Error
+POST /v1/queries/validate 404 is Error
+POST /v1/queries/validate 409 is Error
+POST /v1/queries/validate 413 is Error
+POST /v1/queries/validate 415 is Error
+POST /v1/queries/validate 503 is Error
+POST /v1/queries/validate header QB-API-Version
+POST /v1/queries/validate header QB-Roles
+POST /v1/queries/validate header QB-Subject
+POST /v1/queries/validate header QB-Tenant
+POST /v1/queries/validate request is ValidateRequest
+PUT /v1/datasources/{id}/policy
+PUT /v1/datasources/{id}/policy 200 is PolicyResponse
+PUT /v1/datasources/{id}/policy 400 is Error
+PUT /v1/datasources/{id}/policy 401 is Error
+PUT /v1/datasources/{id}/policy 403 is Error
+PUT /v1/datasources/{id}/policy 404 is Error
+PUT /v1/datasources/{id}/policy 409 is Error
+PUT /v1/datasources/{id}/policy 413 is Error
+PUT /v1/datasources/{id}/policy 415 is Error
+PUT /v1/datasources/{id}/policy 503 is Error
+PUT /v1/datasources/{id}/policy header QB-API-Version
+PUT /v1/datasources/{id}/policy header QB-Roles
+PUT /v1/datasources/{id}/policy header QB-Subject
+PUT /v1/datasources/{id}/policy header QB-Tenant
+PUT /v1/datasources/{id}/policy path id
+PUT /v1/datasources/{id}/policy request is PutPolicyRequest
+PUT /v1/datasources/{id}/schema/overrides
+PUT /v1/datasources/{id}/schema/overrides 200 is OverridesResponse
+PUT /v1/datasources/{id}/schema/overrides 400 is Error
+PUT /v1/datasources/{id}/schema/overrides 401 is Error
+PUT /v1/datasources/{id}/schema/overrides 403 is Error
+PUT /v1/datasources/{id}/schema/overrides 404 is Error
+PUT /v1/datasources/{id}/schema/overrides 409 is Error
+PUT /v1/datasources/{id}/schema/overrides 413 is Error
+PUT /v1/datasources/{id}/schema/overrides 415 is Error
+PUT /v1/datasources/{id}/schema/overrides 503 is Error
+PUT /v1/datasources/{id}/schema/overrides header QB-API-Version
+PUT /v1/datasources/{id}/schema/overrides header QB-Roles
+PUT /v1/datasources/{id}/schema/overrides header QB-Subject
+PUT /v1/datasources/{id}/schema/overrides header QB-Tenant
+PUT /v1/datasources/{id}/schema/overrides path id
+PUT /v1/datasources/{id}/schema/overrides request is PutOverridesRequest
+PUT /v1/datasources/{id}/vocabulary
+PUT /v1/datasources/{id}/vocabulary 200 is VocabularyResponse
+PUT /v1/datasources/{id}/vocabulary 400 is Error
+PUT /v1/datasources/{id}/vocabulary 401 is Error
+PUT /v1/datasources/{id}/vocabulary 403 is Error
+PUT /v1/datasources/{id}/vocabulary 404 is Error
+PUT /v1/datasources/{id}/vocabulary 409 is Error
+PUT /v1/datasources/{id}/vocabulary 413 is Error
+PUT /v1/datasources/{id}/vocabulary 415 is Error
+PUT /v1/datasources/{id}/vocabulary 503 is Error
+PUT /v1/datasources/{id}/vocabulary header QB-API-Version
+PUT /v1/datasources/{id}/vocabulary header QB-Roles
+PUT /v1/datasources/{id}/vocabulary header QB-Subject
+PUT /v1/datasources/{id}/vocabulary header QB-Tenant
+PUT /v1/datasources/{id}/vocabulary path id
+PUT /v1/datasources/{id}/vocabulary request is PutVocabularyRequest
+PlanId: string
+PolicyColumns: array
+PolicyColumns[] is Identifier
+PolicyDocument.allow_unscoped: boolean
+PolicyDocument.description: string
+PolicyDocument.format = qb.policy/v1
+PolicyDocument.format: string
+PolicyDocument.limits.max_conditions: integer
+PolicyDocument.limits.max_offset: integer
+PolicyDocument.limits.max_resources: integer
+PolicyDocument.limits.max_rows: integer
+PolicyDocument.limits.require_filter: object
+PolicyDocument.limits.require_filter{} is PolicyColumns
+PolicyDocument.limits: object
+PolicyDocument.rules: array
+PolicyDocument.rules[].applications: array
+PolicyDocument.rules[].applications[]: string
+PolicyDocument.rules[].description: string
+PolicyDocument.rules[].id: string
+PolicyDocument.rules[].resources: object
+PolicyDocument.rules[].resources{}.columns#0 is PolicyColumns
+PolicyDocument.rules[].resources{}.except#0 is PolicyColumns
+PolicyDocument.rules[].resources{}.rows is PolicyRows
+PolicyDocument.rules[].resources{}: object
+PolicyDocument.rules[].roles: array
+PolicyDocument.rules[].roles[]: string
+PolicyDocument.rules[]: object
+PolicyDocument: object
+PolicyRef.revision: integer
+PolicyRef.sha256: string
+PolicyRef: object
+PolicyResponse.datasource_id is DatasourceId
+PolicyResponse.issues: array
+PolicyResponse.issues[] is Problem
+PolicyResponse.policy#0 is PolicyDocument
+PolicyResponse.revision: integer
+PolicyResponse.sha256: string
+PolicyResponse.updated_at: string
+PolicyResponse.updated_by_application: string
+PolicyResponse.updated_by_subject: string
+PolicyResponse: object
+PolicyRows.op: string
+PolicyRows: object
+Problem.path: string
+Problem.reason: string
+Problem: object
+PutOverridesRequest.overrides is SchemaOverrides
+PutOverridesRequest.revision: integer
+PutOverridesRequest: object
+PutPolicyRequest.policy is PolicyDocument
+PutPolicyRequest.revision: integer
+PutPolicyRequest: object
+PutVocabularyRequest.revision: integer
+PutVocabularyRequest.terms: array
+PutVocabularyRequest.terms[] is VocabularyTerm
+PutVocabularyRequest: object
+Readiness.checks: object
+Readiness.checks{} = ok
+Readiness.checks{} = timeout
+Readiness.checks{} = unavailable
+Readiness.checks{}: string
+Readiness.status = not_ready
+Readiness.status = ready
+Readiness.status: string
+Readiness: object
+ResourceChange.added_columns: array
+ResourceChange.added_columns[]: string
+ResourceChange.changed: array
+ResourceChange.changed[] = checks
+ResourceChange.changed[] = description
+ResourceChange.changed[] = indexes
+ResourceChange.changed[] = kind
+ResourceChange.changed[] = primary_key
+ResourceChange.changed[] = unique_keys
+ResourceChange.changed[]: string
+ResourceChange.changed_columns: array
+ResourceChange.changed_columns[].changed: array
+ResourceChange.changed_columns[].changed[] = array
+ResourceChange.changed_columns[].changed[] = category
+ResourceChange.changed_columns[].changed[] = description
+ResourceChange.changed_columns[].changed[] = enum
+ResourceChange.changed_columns[].changed[] = generated
+ResourceChange.changed_columns[].changed[] = has_default
+ResourceChange.changed_columns[].changed[] = nullable
+ResourceChange.changed_columns[].changed[] = type
+ResourceChange.changed_columns[].changed[]: string
+ResourceChange.changed_columns[].name: string
+ResourceChange.changed_columns[]: object
+ResourceChange.id: string
+ResourceChange.removed_columns: array
+ResourceChange.removed_columns[]: string
+ResourceChange: object
+ResourceId: string
+ResourceKind = foreign_table
+ResourceKind = materialized_view
+ResourceKind = partitioned_table
+ResourceKind = table
+ResourceKind = view
+ResourceKind: string
+Retrieval.joined: array
+Retrieval.joined[]: string
+Retrieval.method = hybrid
+Retrieval.method = lexical
+Retrieval.method: string
+Retrieval.resources: array
+Retrieval.resources[]: string
+Retrieval.schema_scope = full
+Retrieval.schema_scope = selected
+Retrieval.schema_scope: string
+Retrieval.vocabulary: array
+Retrieval.vocabulary[] is VocabularyMatch
+Retrieval: object
+SchemaCheck.columns: array
+SchemaCheck.columns[]: string
+SchemaCheck.expression: string
+SchemaCheck.name is Identifier
+SchemaCheck: object
+SchemaColumn.array: boolean
+SchemaColumn.capabilities#0 is Capabilities
+SchemaColumn.category is TypeCategory
+SchemaColumn.description: string
+SchemaColumn.enum: string
+SchemaColumn.generated: boolean
+SchemaColumn.has_default: boolean
+SchemaColumn.name is Identifier
+SchemaColumn.nullable: boolean
+SchemaColumn.position: integer
+SchemaColumn.type: string
+SchemaColumn: object
+SchemaDiff.added_enums: array
+SchemaDiff.added_enums[]: string
+SchemaDiff.added_relationships: array
+SchemaDiff.added_relationships[]: string
+SchemaDiff.added_resources: array
+SchemaDiff.added_resources[]: string
+SchemaDiff.changed_enums: array
+SchemaDiff.changed_enums[]: string
+SchemaDiff.changed_relationships: array
+SchemaDiff.changed_relationships[]: string
+SchemaDiff.changed_resources: array
+SchemaDiff.changed_resources[] is ResourceChange
+SchemaDiff.datasource_id is DatasourceId
+SchemaDiff.from: integer
+SchemaDiff.from_sha256: string
+SchemaDiff.removed_enums: array
+SchemaDiff.removed_enums[]: string
+SchemaDiff.removed_relationships: array
+SchemaDiff.removed_relationships[]: string
+SchemaDiff.removed_resources: array
+SchemaDiff.removed_resources[]: string
+SchemaDiff.to: integer
+SchemaDiff.to_sha256: string
+SchemaDiff: object
+SchemaEnum.id: string
+SchemaEnum.name is Identifier
+SchemaEnum.schema is Identifier
+SchemaEnum.values: array
+SchemaEnum.values[]: string
+SchemaEnum: object
+SchemaIndex.columns: array
+SchemaIndex.columns[]: string
+SchemaIndex.has_expressions: boolean
+SchemaIndex.method: string
+SchemaIndex.name is Identifier
+SchemaIndex.partial: boolean
+SchemaIndex.unique: boolean
+SchemaIndex: object
+SchemaKey.columns: array
+SchemaKey.columns[]: string
+SchemaKey.name is Identifier
+SchemaKey: object
+SchemaOverrides.declared_relationships: array
+SchemaOverrides.declared_relationships[].cardinality is Cardinality
+SchemaOverrides.declared_relationships[].description: string
+SchemaOverrides.declared_relationships[].from is Endpoint
+SchemaOverrides.declared_relationships[].name is Identifier
+SchemaOverrides.declared_relationships[].to is Endpoint
+SchemaOverrides.declared_relationships[]: object
+SchemaOverrides.relationships: object
+SchemaOverrides.relationships{}.description: string
+SchemaOverrides.relationships{}.hidden: boolean
+SchemaOverrides.relationships{}: object
+SchemaOverrides.resources: object
+SchemaOverrides.resources{}.columns: object
+SchemaOverrides.resources{}.columns{}.description: string
+SchemaOverrides.resources{}.columns{}.hidden: boolean
+SchemaOverrides.resources{}.columns{}.synonyms is Synonyms
+SchemaOverrides.resources{}.columns{}: object
+SchemaOverrides.resources{}.description: string
+SchemaOverrides.resources{}.hidden: boolean
+SchemaOverrides.resources{}.synonyms is Synonyms
+SchemaOverrides.resources{}: object
+SchemaOverrides: object
+SchemaRef.effective_sha256: string
+SchemaRef.overrides_revision: integer
+SchemaRef.snapshot_sha256: string
+SchemaRef.snapshot_version: integer
+SchemaRef: object
+SchemaRelationship.cardinality#0 is Cardinality
+SchemaRelationship.description: string
+SchemaRelationship.from is Endpoint
+SchemaRelationship.id: string
+SchemaRelationship.name is Identifier
+SchemaRelationship.optional: boolean
+SchemaRelationship.source = declared
+SchemaRelationship.source = foreign_key
+SchemaRelationship.source: string
+SchemaRelationship.to is Endpoint
+SchemaRelationship: object
+SchemaResource.checks: array
+SchemaResource.checks[] is SchemaCheck
+SchemaResource.columns: array
+SchemaResource.columns[] is SchemaColumn
+SchemaResource.description: string
+SchemaResource.id: string
+SchemaResource.indexes: array
+SchemaResource.indexes[] is SchemaIndex
+SchemaResource.kind is ResourceKind
+SchemaResource.name is Identifier
+SchemaResource.primary_key#0 is SchemaKey
+SchemaResource.schema is Identifier
+SchemaResource.unique_keys: array
+SchemaResource.unique_keys[] is SchemaKey
+SchemaResource: object
+SchemaSnapshot.enums: array
+SchemaSnapshot.enums[] is SchemaEnum
+SchemaSnapshot.format = qb.schema/v1
+SchemaSnapshot.format: string
+SchemaSnapshot.relationships: array
+SchemaSnapshot.relationships[] is SchemaRelationship
+SchemaSnapshot.resources: array
+SchemaSnapshot.resources[] is SchemaResource
+SchemaSnapshot.source.schemas: array
+SchemaSnapshot.source.schemas[]: string
+SchemaSnapshot.source.server_version: string
+SchemaSnapshot.source: object
+SchemaSnapshot.warnings: array
+SchemaSnapshot.warnings[]: string
+SchemaSnapshot: object
+Scope = datasources:read
+Scope = datasources:write
+Scope = policy:read
+Scope = policy:write
+Scope = query:execute
+Scope = query:generate
+Scope = schema:read
+Scope = schema:write
+Scope: string
+SearchIndexRefresh.chunks: integer
+SearchIndexRefresh.computed: integer
+SearchIndexRefresh.datasource_id is DatasourceId
+SearchIndexRefresh.embedded: integer
+SearchIndexRefresh.embedder: string
+SearchIndexRefresh.refreshed_at: string
+SearchIndexRefresh.source is SearchIndexSource
+SearchIndexRefresh.status = missing
+SearchIndexRefresh.status = ready
+SearchIndexRefresh.status = stale
+SearchIndexRefresh.status: string
+SearchIndexRefresh: object
+SearchIndexSource.overrides_revision: integer
+SearchIndexSource.snapshot_version: integer
+SearchIndexSource.vocabulary_revision: integer
+SearchIndexSource: object
+SearchIndexStatus.chunks: integer
+SearchIndexStatus.datasource_id is DatasourceId
+SearchIndexStatus.embedded: integer
+SearchIndexStatus.embedder: string
+SearchIndexStatus.refreshed_at: string
+SearchIndexStatus.source is SearchIndexSource
+SearchIndexStatus.status = missing
+SearchIndexStatus.status = ready
+SearchIndexStatus.status = stale
+SearchIndexStatus.status: string
+SearchIndexStatus: object
+SnapshotList.items: array
+SnapshotList.items[] is SnapshotMeta
+SnapshotList.next_cursor: string
+SnapshotList: object
+SnapshotMeta.content_sha256: string
+SnapshotMeta.created_at: string
+SnapshotMeta.created_by_application: string
+SnapshotMeta.created_by_subject: string
+SnapshotMeta.datasource_id is DatasourceId
+SnapshotMeta.format: string
+SnapshotMeta.method = introspection
+SnapshotMeta.method = upload
+SnapshotMeta.method: string
+SnapshotMeta.relationship_count: integer
+SnapshotMeta.resource_count: integer
+SnapshotMeta.version: integer
+SnapshotMeta.warning_count: integer
+SnapshotMeta: object
+SnapshotRecord.content_sha256: string
+SnapshotRecord.created_at: string
+SnapshotRecord.created_by_application: string
+SnapshotRecord.created_by_subject: string
+SnapshotRecord.datasource_id is DatasourceId
+SnapshotRecord.document is SchemaSnapshot
+SnapshotRecord.format: string
+SnapshotRecord.method = introspection
+SnapshotRecord.method = upload
+SnapshotRecord.method: string
+SnapshotRecord.relationship_count: integer
+SnapshotRecord.resource_count: integer
+SnapshotRecord.version: integer
+SnapshotRecord.warning_count: integer
+SnapshotRecord: object
+SnapshotWriteResponse.created: boolean
+SnapshotWriteResponse.snapshot is SnapshotMeta
+SnapshotWriteResponse.warnings: array
+SnapshotWriteResponse.warnings[]: string
+SnapshotWriteResponse: object
+Synonyms: array
+Synonyms[]: string
+TenantColumn: string
+TypeCategory = binary
+TypeCategory = boolean
+TypeCategory = date
+TypeCategory = decimal
+TypeCategory = enum
+TypeCategory = float
+TypeCategory = integer
+TypeCategory = interval
+TypeCategory = json
+TypeCategory = other
+TypeCategory = text
+TypeCategory = time
+TypeCategory = timestamp
+TypeCategory = timestamptz
+TypeCategory = uuid
+TypeCategory: string
+ValidateRequest.datasource_id: string
+ValidateRequest.ir is IRInput
+ValidateRequest: object
+ValidateResponse.datasource_id is DatasourceId
+ValidateResponse.ir#0 is IRv1Query
+ValidateResponse.issues: array
+ValidateResponse.issues[] is IRIssue
+ValidateResponse.plan_id is PlanId
+ValidateResponse.policy is PolicyRef
+ValidateResponse.query#0 is CompiledQuery
+ValidateResponse.schema is SchemaRef
+ValidateResponse.valid: boolean
+ValidateResponse.warnings: array
+ValidateResponse.warnings[] is Warning
+ValidateResponse: object
+VocabularyId: string
+VocabularyMatch.column: string
+VocabularyMatch.id is VocabularyId
+VocabularyMatch.match = alias
+VocabularyMatch.match = similar
+VocabularyMatch.match = value
+VocabularyMatch.match: string
+VocabularyMatch.resource: string
+VocabularyMatch.value: string
+VocabularyMatch: object
+VocabularyResponse.datasource_id is DatasourceId
+VocabularyResponse.issues: array
+VocabularyResponse.issues[] is Problem
+VocabularyResponse.revision: integer
+VocabularyResponse.terms: array
+VocabularyResponse.terms[] is VocabularyTerm
+VocabularyResponse.updated_at: string
+VocabularyResponse.updated_by_application: string
+VocabularyResponse.updated_by_subject: string
+VocabularyResponse: object
+VocabularyTerm.aliases: array
+VocabularyTerm.aliases[]: string
+VocabularyTerm.column is Identifier
+VocabularyTerm.description: string
+VocabularyTerm.id#0 is VocabularyId
+VocabularyTerm.resource is ResourceId
+VocabularyTerm.value: string
+VocabularyTerm: object
+Warning.code: string
+Warning.message: string
+Warning.path: string
+Warning: object
+WhoAmI.api_version = 1
+WhoAmI.api_version: string
+WhoAmI.application_id: string
+WhoAmI.engine: string
+WhoAmI.execution_enabled: boolean
+WhoAmI.key_id: string
+WhoAmI.roles: array
+WhoAmI.roles[]: string
+WhoAmI.scopes: array
+WhoAmI.scopes[] is Scope
+WhoAmI.subject: string
+WhoAmI.tenant: string
+WhoAmI: object
