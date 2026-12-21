@@ -23,6 +23,7 @@ import (
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/config"
 	"github.com/saurabhraghuvanshii/querybridge/internal/gateway"
+	"github.com/saurabhraghuvanshii/querybridge/pkg/adapter"
 )
 
 // Options configure a Gateway.
@@ -33,6 +34,10 @@ type Options struct {
 	Settings func(name string) (string, bool)
 	// Logger receives the gateway's logs; slog.Default() when nil.
 	Logger *slog.Logger
+	// Adapters are the host's own datasource kinds (docs/adapters/authoring.md).
+	// New fails if one is invalid, built for another contract version, or of a
+	// kind that is already taken.
+	Adapters []adapter.Adapter
 }
 
 func (o Options) load() (config.Config, config.Lookup, *slog.Logger, error) {
@@ -57,7 +62,7 @@ func New(ctx context.Context, o Options) (*Gateway, error) {
 	if err != nil {
 		return nil, err
 	}
-	gw, err := gateway.New(ctx, cfg, lookup, logger)
+	gw, err := gateway.New(ctx, cfg, lookup, logger, o.Adapters...)
 	if err != nil {
 		return nil, err
 	}

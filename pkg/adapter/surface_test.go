@@ -28,7 +28,7 @@ var update = flag.Bool("update", false, "rewrite testdata/surface.txt")
 // After an intended change run: go test ./pkg/adapter -update
 // and check the difference against docs/compatibility.md.
 func TestSurface(t *testing.T) {
-	got := surface(t, module+"pkg/adapter", module+"pkg/adapter/conformance")
+	got := surface(t, module+"pkg/adapter", module+"pkg/adapter/conformance", module+"pkg/querybridge")
 	const golden = "testdata/surface.txt"
 	if *update {
 		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {

@@ -70,7 +70,14 @@ Adapters are compiled in. There is no plugin loading, by design: an adapter runs
 - the manifest is invalid,
 - the kind is already taken, also by a built-in one.
 
-A host that embeds the gateway passes its adapters when it builds the handler, through the public package `pkg/querybridge`. **That package is being written in phase 11.** Until it exists, a module of its own can test an adapter but cannot start a gateway with it; inside this repository `builtin.New(discoverer, extra...)` does it.
+A host that embeds the gateway passes its adapters when it builds it. A program with only this is a complete gateway with your adapter:
+```go
+gw, err := querybridge.New(ctx, querybridge.Options{Adapters: []adapter.Adapter{youradapter.Adapter{}}})
+if err != nil { ... }
+defer gw.Close()
+http.ListenAndServe("127.0.0.1:8080", gw.Handler())
+```
+`querybridge` is `pkg/querybridge`. Settings and API keys are the same as for the [standalone gateway](../development.md#gateway-configuration).
 
 Afterwards the kind appears in `GET /v1/adapters`, and datasources can be created with it.
 

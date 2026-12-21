@@ -63,8 +63,9 @@ func (g *Gateway) Close() {
 }
 
 // New builds a gateway. It does not wait for the metadata store; readiness
-// reports it. lookup also resolves env: credential references.
-func New(ctx context.Context, cfg config.Config, lookup config.Lookup, logger *slog.Logger) (_ *Gateway, err error) {
+// reports it. lookup also resolves env: credential references. extra are the
+// host's own adapters.
+func New(ctx context.Context, cfg config.Config, lookup config.Lookup, logger *slog.Logger, extra ...adapter.Adapter) (_ *Gateway, err error) {
 	g := &Gateway{}
 	defer func() {
 		if err != nil {
@@ -115,7 +116,7 @@ func New(ctx context.Context, cfg config.Config, lookup config.Lookup, logger *s
 			"env", config.EnvMetadataDSN)
 	}
 
-	if deps.Adapters, err = builtin.New(discoverer, executor); err != nil {
+	if deps.Adapters, err = builtin.New(discoverer, executor, extra...); err != nil {
 		return nil, err
 	}
 	if deps.Engine, err = buildEngine(cfg, retriever, logger); err != nil {

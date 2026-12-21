@@ -294,3 +294,12 @@ internal/schema.Snapshot.Source *internal/schema.Source `json:"source,omitempty"
 internal/schema.Snapshot.Warnings []string `json:"warnings"`
 internal/schema.Source.Schemas []string `json:"schemas,omitempty"`
 internal/schema.Source.ServerVersion string `json:"server_version,omitempty"`
+pkg/querybridge.Gateway.Close func()
+pkg/querybridge.Gateway.Handler func() net/http.Handler
+pkg/querybridge.Options.Adapters []pkg/adapter.Adapter ``
+pkg/querybridge.Options.Logger *log/slog.Logger ``
+pkg/querybridge.Options.Settings func(name string) (string, bool) ``
+querybridge.Gateway = pkg/querybridge.Gateway
+querybridge.Migrate func(ctx context.Context, o pkg/querybridge.Options) ([]int, error)
+querybridge.New func(ctx context.Context, o pkg/querybridge.Options) (*pkg/querybridge.Gateway, error)
+querybridge.Options = pkg/querybridge.Options
