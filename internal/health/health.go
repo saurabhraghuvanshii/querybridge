@@ -19,6 +19,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 )
 
 // Status strings are part of the public HTTP contract.
@@ -137,7 +139,7 @@ func (h *Handler) Evaluate(parent context.Context) (ReadinessResponse, bool) {
 func (h *Handler) run(ctx context.Context, c Check) (status string) {
 	defer func() {
 		if rec := recover(); rec != nil {
-			h.logger.Error("readiness check panicked", "check", c.Name())
+			h.logger.ErrorContext(ctx, "readiness check panicked", "check", c.Name())
 			status = CheckFailed
 		}
 	}()
@@ -146,10 +148,10 @@ func (h *Handler) run(ctx context.Context, c Check) (status string) {
 	case err == nil:
 		return CheckOK
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
-		h.logger.Warn("readiness check timed out", "check", c.Name())
+		h.logger.WarnContext(ctx, "readiness check timed out", "check", c.Name())
 		return CheckTimeout
 	default:
-		h.logger.Warn("readiness check failed", "check", c.Name(), "error", err.Error())
+		h.logger.WarnContext(ctx, "readiness check failed", "check", c.Name(), "error", telemetry.ErrText(err))
 		return CheckFailed
 	}
 }

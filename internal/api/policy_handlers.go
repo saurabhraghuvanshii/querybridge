@@ -112,7 +112,7 @@ func (s *server) putPolicy(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, policyError(err))
 		return
 	}
-	s.Logger.Info("policy stored", "request_id", r.Header.Get("X-Request-Id"), "tenant", p.Tenant,
+	s.Logger.InfoContext(r.Context(), "policy stored", "request_id", r.Header.Get("X-Request-Id"),
 		"application_id", p.ApplicationID, "datasource_id", ds.ID, "revision", rec.Revision, "sha256", rec.SHA256,
 		"rules", len(doc.Rules))
 	s.writePolicy(w, r, ds, rec)

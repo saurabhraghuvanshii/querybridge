@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: QueryBridge Gateway API
-  version: 1.0.0-draft.12
+  version: 1.0.0-draft.13
   description: |
     Versioned HTTP API of the QueryBridge gateway.
 
@@ -41,6 +41,9 @@ info:
 
     **Strict input.** JSON bodies must be `application/json`, at most 64 KiB,
     a single object, with no unknown fields.
+
+    **Limits.** Requests and questions are limited per tenant. A 429, and a
+    503 that is worth retrying, has a `Retry-After` header in seconds.
 servers:
   - url: http://127.0.0.1:8080
     description: Local development gateway
@@ -105,6 +108,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /v1/adapters:
     get:
       tags: [datasources]
@@ -130,6 +134,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /v1/datasources:
     get:
       tags: [datasources]
@@ -158,6 +163,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
     post:
       tags: [datasources]
@@ -197,6 +203,7 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/datasources/{id}:
     get:
@@ -225,6 +232,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
     patch:
       tags: [datasources]
@@ -261,6 +269,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/datasources/{id}/schema:
     get:
@@ -292,6 +301,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/datasources/{id}/schema/discover:
     post:
@@ -339,6 +349,7 @@ paths:
         "409": { $ref: "#/components/responses/IntrospectionNotConfigured" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "502": { $ref: "#/components/responses/BadGateway" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/datasources/{id}/schema/snapshots:
@@ -372,6 +383,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
     post:
       tags: [schema]
@@ -416,6 +428,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/datasources/{id}/schema/snapshots/{version}:
     get:
@@ -447,6 +460,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/datasources/{id}/schema/diff:
     get:
@@ -481,6 +495,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/datasources/{id}/schema/overrides:
     get:
@@ -508,6 +523,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
     put:
       tags: [schema]
@@ -543,6 +559,7 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/datasources/{id}/vocabulary:
     get:
@@ -572,6 +589,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
     put:
       tags: [schema]
@@ -611,6 +629,7 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/datasources/{id}/policy:
     get:
@@ -638,6 +657,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
     put:
       tags: [policy]
@@ -678,6 +698,7 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/datasources/{id}/search-index:
     get:
@@ -708,6 +729,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/SchemaNotRegistered" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/datasources/{id}/search-index/refresh:
     post:
@@ -744,6 +766,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "502": { $ref: "#/components/responses/EmbeddingFailed" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/queries/generate:
@@ -810,8 +833,9 @@ paths:
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "422": { $ref: "#/components/responses/QuestionNotAnswerable" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "502": { $ref: "#/components/responses/GenerationFailed" }
-        "503": { $ref: "#/components/responses/Unavailable" }
+        "503": { $ref: "#/components/responses/GenerationUnavailable" }
         "504": { $ref: "#/components/responses/GenerationTimeout" }
   /v1/queries/validate:
     post:
@@ -853,6 +877,7 @@ paths:
         "409": { $ref: "#/components/responses/NotQueryable" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Unavailable" }
   /v1/queries/execute:
     post:
@@ -901,6 +926,7 @@ paths:
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "422": { $ref: "#/components/responses/InvalidQuery" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "502": { $ref: "#/components/responses/ExecutionFailed" }
         "503": { $ref: "#/components/responses/ExecutionUnavailable" }
         "504": { $ref: "#/components/responses/ExecutionTimeout" }
@@ -951,6 +977,7 @@ paths:
         "409": { $ref: "#/components/responses/NotQueryable" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/ExecutionUnavailable" }
 components:
   securitySchemes:
@@ -993,7 +1020,20 @@ components:
     ApiVersion:
       description: API major version that served the response.
       schema: { type: string, enum: ["1"] }
+    RetryAfter:
+      description: Seconds to wait before trying again. A hint, not a promise that the next try works.
+      schema: { type: integer, minimum: 1 }
   responses:
+    RateLimited:
+      description: |
+        rate_limited: the tenant has sent too many requests, asked too many
+        questions, or has too many questions being answered at once. The
+        limits are the operator's and count per gateway process.
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     BadRequest:
       description: "Invalid request: invalid_request, forbidden_field, invalid_principal, unsupported_api_version."
       content:
@@ -1081,6 +1121,8 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
     ExecutionUnavailable:
       description: "execution_busy: too many queries are running, retry later. service_unavailable: the metadata store is not available."
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1093,11 +1135,26 @@ components:
       description: "`embedding_failed`: the embedding provider failed or returned unusable vectors."
       headers:
         QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Unavailable:
-      description: "engine_unavailable or service_unavailable (metadata store not configured, introspection busy)."
+      description: "engine_unavailable or service_unavailable (metadata store not configured or not reachable, introspection busy)."
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    GenerationUnavailable:
+      description: |
+        engine_unavailable: no model is configured, or the provider is down;
+        after repeated failures the gateway does not call it for a while and
+        answers at once. generation_busy: the gateway is answering as many
+        questions as it can, retry later. service_unavailable: the metadata
+        store is not available.
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1154,6 +1211,8 @@ components:
         - execution_timeout
         - execution_failed
         - analysis_disabled
+        - rate_limited
+        - generation_busy
     Error:
       type: object
       additionalProperties: false

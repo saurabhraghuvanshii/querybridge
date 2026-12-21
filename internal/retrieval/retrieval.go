@@ -29,6 +29,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/embed"
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 	"github.com/saurabhraghuvanshii/querybridge/internal/vocab"
 )
 
@@ -110,7 +111,9 @@ type Retriever struct {
 // Retrieve ranks req's schema and vocabulary. Embedding failures never fail
 // it: the result falls back to lexical ranking and says so in Warnings. The
 // only error is the caller's own cancellation or deadline.
-func (r *Retriever) Retrieve(ctx context.Context, req Request) (Result, error) {
+func (r *Retriever) Retrieve(ctx context.Context, req Request) (_ Result, err error) {
+	ctx, span := telemetry.Start(ctx, telemetry.StageRetrieval)
+	defer func() { span.End(err) }()
 	chunks := buildChunks(req.Schema, req.Entries, req.TenantColumn)
 	res := Result{Method: MethodLexical}
 	if len(chunks) == 0 {
@@ -137,8 +140,8 @@ func (r *Retriever) Retrieve(ctx context.Context, req Request) (Result, error) {
 			return Result{}, ctx.Err()
 		case err != nil:
 			res.Warnings = append(res.Warnings, WarnDegraded)
-			r.log().Warn("vector search failed; using lexical retrieval only", "tenant", req.Scope.Tenant,
-				"datasource_id", req.Scope.DatasourceID, "embedder", r.Embedder.ID(), "error", err.Error())
+			r.log().WarnContext(ctx, "vector search failed; using lexical retrieval only",
+				"datasource_id", req.Scope.DatasourceID, "embedder", r.Embedder.ID(), "error", telemetry.ErrText(err))
 		default:
 			if len(hits) > 0 {
 				res.Method = MethodHybrid
@@ -170,7 +173,9 @@ func (r *Retriever) vectorSearch(ctx context.Context, req Request, chunks []chun
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	vecs, err := r.Embedder.Embed(ctx, []string{req.Question})
+	ectx, span := telemetry.Start(ctx, telemetry.StageEmbedding)
+	vecs, err := r.Embedder.Embed(ectx, []string{req.Question})
+	span.End(err)
 	if err != nil {
 		return nil, false, err
 	}
@@ -181,6 +186,9 @@ func (r *Retriever) vectorSearch(ctx context.Context, req Request, chunks []chun
 		chunks = slices.DeleteFunc(slices.Clone(chunks), func(c chunk) bool { return c.columnList })
 	}
 	allowed := distinctSHAs(chunks)
+	ctx, span = telemetry.Start(ctx, telemetry.StageVectorSearch)
+	defer func() { span.End(err) }()
+	span.Int("chunks", int64(len(allowed)))
 	hits, found, err := r.Store.Search(ctx, req.Scope, r.Embedder.ID(), vecs[0], allowed, candidates)
 	return hits, found == len(allowed), err
 }

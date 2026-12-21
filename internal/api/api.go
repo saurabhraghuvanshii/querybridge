@@ -23,10 +23,12 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/audit"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
+	"github.com/saurabhraghuvanshii/querybridge/internal/limits"
 	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 	"github.com/saurabhraghuvanshii/querybridge/internal/vocab"
 )
 
@@ -36,8 +38,10 @@ const (
 	VersionHeader  = "QB-API-Version"
 	CurrentVersion = "1"
 	MaxBodyBytes   = 64 << 10
-	defaultLimit   = 50
-	maxLimit       = 100
+	// DefaultMetadataTimeout is far more than a healthy store needs.
+	DefaultMetadataTimeout = 5 * time.Second
+	defaultLimit           = 50
+	maxLimit               = 100
 )
 
 // forbiddenBodyFields are identity fields a client might try to smuggle into
@@ -90,6 +94,14 @@ type Deps struct {
 	Agent *agent.Agent
 	// AnalysisWriteTimeout is the write timeout for its responses.
 	AnalysisWriteTimeout time.Duration
+	// MetadataTimeout bounds each use of the metadata store, waiting for a
+	// connection included, and whole requests that do nothing else;
+	// DefaultMetadataTimeout when 0.
+	MetadataTimeout time.Duration
+	// Requests limits every tenant's requests, GenerationRate those that
+	// generate, and Generations how many generate at once. Nil is no limit.
+	Requests, GenerationRate *limits.Rate
+	Generations              *limits.Gate
 }
 
 type server struct {
@@ -173,7 +185,7 @@ func NewHandler(d Deps) http.Handler {
 	byPattern := map[string]map[string]http.HandlerFunc{}
 	var order []string
 	for _, r := range s.routes() {
-		h := r.handler
+		h := s.bounded(r.pattern, r.handler)
 		if r.scope != "" {
 			h = auth.RequireScope(r.scope, s.Logger, h)
 		}
@@ -192,7 +204,13 @@ func NewHandler(d Deps) http.Handler {
 	})
 	// Version handling wraps authentication so every /v1 response, including
 	// 401s, carries QB-API-Version.
-	return s.versioned(auth.Middleware(s.Auth, s.Logger, mux))
+	next := s.versioned(auth.Middleware(s.Auth, s.Logger, s.rateLimited(mux)))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pattern := mux.Handler(r); pattern != "/" {
+			telemetry.SetRoute(r.Context(), pattern)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *server) dispatch(methods map[string]http.HandlerFunc) http.HandlerFunc {

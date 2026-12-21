@@ -16,6 +16,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 )
 
 // WhoAmIResponse echoes the server-derived principal and gateway mode.
@@ -117,7 +118,7 @@ func (s *server) createDatasource(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.Logger.Info("datasource registered", "request_id", r.Header.Get("X-Request-Id"),
+	s.Logger.InfoContext(r.Context(), "datasource registered", "request_id", r.Header.Get("X-Request-Id"),
 		"tenant", p.Tenant, "application_id", p.ApplicationID, "datasource_id", ds.ID, "mode", string(ds.Mode))
 	w.Header().Set("Location", "/v1/datasources/"+ds.ID)
 	writeJSON(w, http.StatusCreated, ds)
@@ -189,7 +190,9 @@ func (s *server) lookupDatasource(r *http.Request, id string) (datasource.Dataso
 	if !datasource.ValidID(id) {
 		return datasource.Datasource{}, notFound
 	}
-	ds, err := s.Datasources.Get(r.Context(), principal(r).Tenant, id)
+	ctx, cancel := s.metadata(r.Context())
+	defer cancel()
+	ds, err := s.Datasources.Get(ctx, principal(r).Tenant, id)
 	if errors.Is(err, datasource.ErrNotFound) {
 		return datasource.Datasource{}, notFound
 	}
@@ -228,7 +231,7 @@ func (s *server) generate(w http.ResponseWriter, r *http.Request) {
 	}
 	extendWrite(w, s.GenerateWriteTimeout)
 	stages := query.StartStages()
-	resp, err := s.generateFor(r, ds, req, execute, stages)
+	resp, err := s.generateLimited(r, ds, req, execute, stages)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -252,10 +255,7 @@ func (s *server) runGenerated(r *http.Request, ds string, resp query.GenerateRes
 	if err == nil {
 		return &query.Execution{Status: query.StatusOK, Result: &res.ResultSet}
 	}
-	apiErr := apierror.From(err)
-	if apiErr.Code == apierror.CodeInternal {
-		s.Logger.Error("generated query not executed", "request_id", r.Header.Get("X-Request-Id"), "error", err.Error())
-	}
+	apiErr := apierror.Resolve(r, s.Logger, err)
 	return &query.Execution{Status: query.StatusError,
 		Error: &query.ExecutionError{Code: apiErr.Code, Message: apiErr.Message, Details: apiErr.Details}}
 }
@@ -279,6 +279,17 @@ func (s *server) mayExecute(r *http.Request, ds datasource.Datasource, sc *query
 	}
 	s.auditRefused(r, ev, err)
 	return err
+}
+
+// generateLimited is generateFor within the tenant's limits. The slot is free
+// again before a query runs, which has limits of its own.
+func (s *server) generateLimited(r *http.Request, ds datasource.Datasource, req query.GenerateRequest, execute bool, stages *query.Stages) (query.GenerateResponse, error) {
+	leave, err := s.enterGeneration(r)
+	if err != nil {
+		return query.GenerateResponse{}, err
+	}
+	defer leave()
+	return s.generateFor(r, ds, req, execute, stages)
 }
 
 // generateFor runs the engine and then validates, authorizes and compiles
@@ -311,9 +322,11 @@ func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req quer
 		return query.GenerateResponse{}, err
 	}
 	stages.Done(query.StageSchema)
-	check := func(raw json.RawMessage) (query.Plan, error) { return s.planner.Plan(r.Context(), sc, raw) }
-	resp, err := s.Engine.Generate(r.Context(), query.GenerateInput{Principal: p, Datasource: ds, Schema: &sc.Effective,
+	ctx, span := telemetry.Start(r.Context(), telemetry.StageGeneration)
+	check := func(raw json.RawMessage) (query.Plan, error) { return s.planner.Plan(ctx, sc, raw) }
+	resp, err := s.Engine.Generate(ctx, query.GenerateInput{Principal: p, Datasource: ds, Schema: &sc.Effective,
 		Vocabulary: entries, Request: capRows(req, sc.MaxRows()), Restricted: sc.Restricted, Check: check})
+	span.End(err)
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
@@ -328,7 +341,9 @@ func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req quer
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
-	if err := s.planner.CheckUnchanged(r.Context(), sc, now); err != nil {
+	mctx, cancel := s.metadata(r.Context())
+	defer cancel()
+	if err := s.planner.CheckUnchanged(mctx, sc, now); err != nil {
 		return query.GenerateResponse{}, err
 	}
 	stages.Done(query.StageRecheck)
@@ -342,8 +357,8 @@ func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req quer
 		return query.GenerateResponse{}, err
 	}
 	if !plan.Valid {
-		s.Logger.Warn("engine produced invalid IR", "request_id", r.Header.Get("X-Request-Id"),
-			"tenant", p.Tenant, "datasource_id", ds.ID, "engine", s.Engine.Name(), "issues", issueCodes(plan.Issues))
+		s.Logger.WarnContext(r.Context(), "engine produced invalid IR", "request_id", r.Header.Get("X-Request-Id"),
+			"datasource_id", ds.ID, "engine", s.Engine.Name(), "issues", issueCodes(plan.Issues))
 		return query.GenerateResponse{}, apierror.New(http.StatusBadGateway, apierror.CodeGenerationFailed,
 			"the engine did not produce a valid query; try rephrasing the question")
 	}
@@ -369,7 +384,7 @@ func capRows(req query.GenerateRequest, limit int) query.GenerateRequest {
 func issueCodes(issues []ir.Issue) []string {
 	codes := make([]string, len(issues))
 	for i, is := range issues {
-		codes[i] = is.Code + "@" + is.Path
+		codes[i] = is.LogText()
 	}
 	return codes
 }
@@ -383,8 +398,8 @@ func (s *server) logDenied(r *http.Request, ds datasource.Datasource, ref *query
 		return
 	}
 	p := principal(r)
-	s.Logger.Warn("query refused by policy", "request_id", r.Header.Get("X-Request-Id"), "tenant", p.Tenant,
-		"application_id", p.ApplicationID, "roles", p.Roles, "datasource_id", ds.ID, "policy_revision", ref.Revision,
+	s.Logger.WarnContext(r.Context(), "query refused by policy", "request_id", r.Header.Get("X-Request-Id"),
+		"application_id", p.ApplicationID, "datasource_id", ds.ID, "policy_revision", ref.Revision,
 		"issues", issueCodes(issues))
 }
 
@@ -393,7 +408,9 @@ func (s *server) loadSchema(r *http.Request, ds datasource.Datasource) (*query.S
 	if s.planner == nil {
 		return nil, errNoStore()
 	}
-	return s.planner.Load(r.Context(), principal(r), ds)
+	ctx, cancel := s.metadata(r.Context())
+	defer cancel()
+	return s.planner.Load(ctx, principal(r), ds)
 }
 
 func (s *server) validate(w http.ResponseWriter, r *http.Request) {

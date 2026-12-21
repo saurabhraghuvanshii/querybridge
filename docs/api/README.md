@@ -135,10 +135,13 @@ await qb.refreshSearchIndex(ds.id);   // only if the gateway has an embedding pr
 | 404 / 405 / 409 | `not_found`, `method_not_allowed`, `conflict`, `introspection_not_configured` (409), `schema_not_registered` (409), `tenant_scope_required` (409), `plan_changed` (409) |
 | 413 / 415 | `payload_too_large` (64 KiB; snapshots 4 MiB; overrides and policies 1 MiB), `unsupported_media_type` |
 | 422 | `question_unsupported`, `prompt_budget_exceeded` (generate), `invalid_query` (execute; `details` lists the issues) |
+| 429 | `rate_limited`: too many requests or questions of your tenant |
 | 502 | `introspection_failed`, `generation_failed`, `embedding_failed`, `execution_failed` |
-| 503 | `engine_unavailable`, `service_unavailable`, `execution_busy` (retry later) |
+| 503 | `engine_unavailable`, `service_unavailable`, `generation_busy`, `execution_busy` (the last two: retry later) |
 | 504 | `generation_timeout`, `execution_timeout` |
 | 500 | `internal_error` |
+
+An answer that is worth retrying has a `Retry-After` header; the SDK gives it as `ApiError.retryAfterSeconds`. Wait at least that long, and longer after every further failure. The SDK does not retry by itself: a question can cost money.
 
 Quote `request_id` (also in the `X-Request-Id` header) when reporting problems.
 

@@ -17,6 +17,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,6 +41,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 	"github.com/saurabhraghuvanshii/querybridge/internal/vocab"
 )
 
@@ -64,7 +66,7 @@ type harness struct {
 	handler http.Handler
 	keys    keys
 	// validated counts responses checked against an OpenAPI operation.
-	validated int
+	validated atomic.Int32
 	disc      *fakeDiscoverer
 	trail     *audit.MemoryLog
 }
@@ -123,7 +125,8 @@ type harnessOpts struct {
 	requirePolicy bool
 	logger        *slog.Logger
 	// executor enables execution.
-	executor adapter.Executor
+	executor  adapter.Executor
+	telemetry *telemetry.Telemetry
 	// edit changes the dependencies last.
 	edit func(*api.Deps)
 }
@@ -190,7 +193,7 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 	hh := health.NewHandler("querybridge-gateway", "test", time.Second, nil, ok)
 	return &harness{
 		t: t, doc: doc, router: router,
-		handler: httpserver.NewHandler(hh, api.NewHandler(deps), nil),
+		handler: httpserver.NewHandler(hh, opts.telemetry.Middleware(api.NewHandler(deps)), opts.logger),
 		keys:    keys{full: full, readOnly: ro, betaOnly: beta, app: app, noExecute: noExec},
 		disc:    disc,
 		trail:   trail,
@@ -294,7 +297,7 @@ func (h *harness) validateResponse(req *http.Request, payload []byte, res result
 		h.validateErrorEnvelope(res)
 		return
 	}
-	h.validated++
+	h.validated.Add(1)
 	in := &openapi3filter.RequestValidationInput{
 		Request: vreq, PathParams: params, Route: route,
 		Options: &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc},
@@ -844,8 +847,8 @@ func TestProtocolBehaviour(t *testing.T) {
 		}
 	}
 	// whoami 200, whoami 400, /healthz, /readyz resolve to spec operations.
-	if h.validated != 4 {
-		t.Fatalf("%d responses were validated against operations, want 4", h.validated)
+	if h.validated.Load() != 4 {
+		t.Fatalf("%d responses were validated against operations, want 4", h.validated.Load())
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/audit"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 )
 
 // auditTimeout bounds writing one audit event.
@@ -65,13 +66,14 @@ func (s *server) run(r *http.Request, req query.ExecuteRequest) (query.ExecuteRe
 	ev.PlanID = plan.ID
 	ev.Kind = audit.Started
 	if err := s.record(r.Context(), ev); err != nil {
-		s.Logger.Error("query not executed: audit unavailable", "request_id", ev.RequestID, "error", err.Error())
+		s.Logger.ErrorContext(r.Context(), "query not executed: audit unavailable", "request_id", ev.RequestID, "error", telemetry.ErrText(err))
 		return none, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable,
 			"the execution could not be recorded, so the query was not run")
 	}
 
 	start := time.Now()
-	res, err := s.planner.Execute(r.Context(), plan)
+	ctx, span := telemetry.Start(r.Context(), telemetry.StageExecution)
+	res, err := s.planner.Execute(ctx, plan)
 	ev.Kind, ev.Outcome, ev.Duration = audit.Finished, audit.OutcomeOK, time.Since(start)
 	var detail string
 	if err != nil {
@@ -83,14 +85,16 @@ func (s *server) run(r *http.Request, req query.ExecuteRequest) (query.ExecuteRe
 	} else {
 		ev.Rows, ev.Truncated = len(res.Rows), res.Truncated
 	}
-	s.Logger.Info("query executed", "request_id", ev.RequestID, "execution_id", ev.ExecutionID, "tenant", ev.Tenant,
+	span.Int("rows", int64(ev.Rows))
+	span.EndAs(ev.Outcome)
+	s.Logger.InfoContext(r.Context(), "query executed", "request_id", ev.RequestID, "execution_id", ev.ExecutionID,
 		"application_id", ev.ApplicationID, "datasource_id", ev.DatasourceID, "plan_id", ev.PlanID,
 		"policy_revision", ev.PolicyRevision, "outcome", ev.Outcome, "detail", detail,
 		"rows", ev.Rows, "truncated", ev.Truncated, "duration_ms", ev.Duration.Milliseconds())
 	// The query has run and its start is recorded, so the answer does not
 	// depend on this. The client may be gone; the event must still be written.
 	if err := s.record(context.WithoutCancel(r.Context()), ev); err != nil {
-		s.Logger.Error("execution outcome not recorded", "request_id", ev.RequestID, "execution_id", ev.ExecutionID, "error", err.Error())
+		s.Logger.ErrorContext(r.Context(), "execution outcome not recorded", "request_id", ev.RequestID, "execution_id", ev.ExecutionID, "error", telemetry.ErrText(err))
 	}
 	if err != nil {
 		return none, executionError(ev.Outcome)
@@ -136,7 +140,9 @@ func (s *server) authorizeExecution(r *http.Request, req query.ExecuteRequest) (
 	if s.planner == nil {
 		return query.Plan{}, errNoStore()
 	}
-	plan, err := s.planner.Authorize(r.Context(), principal(r), ds, req.IR, req.PlanID)
+	ctx, cancel := s.metadata(r.Context())
+	defer cancel()
+	plan, err := s.planner.Authorize(ctx, principal(r), ds, req.IR, req.PlanID)
 	if err != nil {
 		s.logDenied(r, ds, plan.Policy, plan.Issues)
 		return plan, err
@@ -162,9 +168,11 @@ func (s *server) executable(ds datasource.Datasource) error {
 	return nil
 }
 
-func (s *server) record(ctx context.Context, ev audit.Event) error {
+func (s *server) record(ctx context.Context, ev audit.Event) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, auditTimeout)
 	defer cancel()
+	ctx, span := telemetry.Start(ctx, telemetry.StageAudit)
+	defer func() { span.End(err) }()
 	return s.Audit.Append(ctx, ev)
 }
 
@@ -180,7 +188,7 @@ func (s *server) auditRefused(r *http.Request, ev audit.Event, cause error) {
 		ev.Outcome = string(apiErr.Code)
 	}
 	if err := s.record(context.WithoutCancel(r.Context()), ev); err != nil {
-		s.Logger.Error("refused execution not recorded", "request_id", ev.RequestID, "outcome", ev.Outcome, "error", err.Error())
+		s.Logger.ErrorContext(r.Context(), "refused execution not recorded", "request_id", ev.RequestID, "outcome", ev.Outcome, "error", telemetry.ErrText(err))
 	}
 }
 
@@ -189,7 +197,7 @@ func (s *server) auditRefused(r *http.Request, ev audit.Event, cause error) {
 func executionError(reason string) *apierror.Error {
 	switch reason {
 	case adapter.ExecBusy:
-		return apierror.New(http.StatusServiceUnavailable, apierror.CodeExecutionBusy, "too many queries are running; try again later")
+		return apierror.New(http.StatusServiceUnavailable, apierror.CodeExecutionBusy, "too many queries are running; try again later").Later(time.Second)
 	case adapter.ExecTimeout:
 		return apierror.New(http.StatusGatewayTimeout, apierror.CodeExecutionTimeout,
 			"the query took too long and was stopped; restrict it further")

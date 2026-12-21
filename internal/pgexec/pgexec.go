@@ -28,6 +28,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/credentials"
 	"github.com/saurabhraghuvanshii/querybridge/internal/pgguard"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 )
 
 const (
@@ -140,6 +141,28 @@ func (e *Executor) leave(tenant string) {
 	if e.perTenant[tenant]--; e.perTenant[tenant] == 0 {
 		delete(e.perTenant, tenant)
 	}
+}
+
+// Usage returns the execution slots in use and their number.
+func (e *Executor) Usage() (inUse, limit int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.running, e.cfg.MaxConcurrent
+}
+
+// PoolStats adds up all pools. Max is the most connections that all of them
+// together may have.
+func (e *Executor) PoolStats() telemetry.PoolStats {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out telemetry.PoolStats
+	for _, p := range e.pools {
+		st := p.Stat()
+		out.InUse += int64(st.AcquiredConns())
+		out.Idle += int64(st.IdleConns())
+	}
+	out.Max = int64(e.cfg.MaxPools * e.cfg.MaxPerTenant)
+	return out
 }
 
 // acquire returns the pool for k. The secret is read every time: when it was
@@ -293,8 +316,8 @@ func (e *Executor) checkRole(ctx context.Context, p *pool, scope pgguard.Scope, 
 			Detail: strings.Join(codes, ", ") + "; see querybridge pg check-role"}
 	}
 	if len(codes) > 0 {
-		e.logger.Warn("row-level security does not fully restrict the execution role; only the gateway keeps tenants apart",
-			"tenant", scope.Tenant, "findings", codes)
+		e.logger.WarnContext(ctx, "row-level security does not fully restrict the execution role; only the gateway keeps tenants apart",
+			"findings", codes)
 	}
 	e.mu.Lock()
 	p.checked[key] = time.Now()

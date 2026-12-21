@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 )
 
 // Principal headers asserted by the authenticated application.
@@ -216,17 +217,20 @@ func Middleware(a *Authenticator, logger *slog.Logger, next http.Handler) http.H
 		logger = slog.New(slog.DiscardHandler)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, span := telemetry.Start(r.Context(), telemetry.StageAuthentication)
 		p, rej := a.Authenticate(r)
 		if rej != nil {
-			logger.Warn("request rejected by authentication",
+			span.End(rej.Err)
+			logger.WarnContext(r.Context(), "request rejected by authentication",
 				"request_id", r.Header.Get("X-Request-Id"),
-				"path", r.URL.Path,
+				"route", telemetry.Route(r.Context()),
 				"code", string(rej.Err.Code),
 				"reason", rej.Reason,
 				"key_id", rej.KeyID)
 			apierror.Write(w, r, logger, rej.Err)
 			return
 		}
+		span.End(nil)
 		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))
 	})
 }

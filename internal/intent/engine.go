@@ -40,6 +40,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 )
 
 // Defaults for Config.
@@ -219,7 +220,7 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 	for {
 		resp, err := e.call(ctx, req, r)
 		if err != nil {
-			return query.GenerateResponse{}, e.fail(in, r, started, err)
+			return query.GenerateResponse{}, e.fail(ctx, in, r, started, err)
 		}
 		var issues []ir.Issue
 		env, perr := parseEnvelope(resp.Text)
@@ -227,7 +228,7 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 		case perr != nil:
 			issues = []ir.Issue{{Path: "", Code: IssueMalformedOutput, Message: perr.Error()}}
 		case env.Kind == KindClarification:
-			e.log(in, r, started, "clarification")
+			e.log(ctx, in, r, started, "clarification")
 			out := e.response(in, r, started)
 			out.Status = query.StatusClarificationNeeded
 			out.Clarification = &query.Clarification{Question: env.Question, Options: env.Options}
@@ -236,7 +237,7 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 			}
 			return out, nil
 		case env.Kind == KindUnsupported:
-			e.log(in, r, started, "unsupported")
+			e.log(ctx, in, r, started, "unsupported")
 			return query.GenerateResponse{}, errUnsupported()
 		default:
 			plan, err := in.Check(json.RawMessage(env.IR))
@@ -244,7 +245,7 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 				return query.GenerateResponse{}, err
 			}
 			if plan.Valid {
-				e.log(in, r, started, "ok")
+				e.log(ctx, in, r, started, "ok")
 				out := e.response(in, r, started)
 				out.Status, out.IR = query.StatusOK, plan.IR
 				out.Warnings = append(out.Warnings, joinWarnings(pr.graph, pr.evidence, plan.IR)...)
@@ -254,15 +255,15 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 		}
 		r.issues = r.issues[:0]
 		for _, is := range issues {
-			r.issues = append(r.issues, is.Code+"@"+is.Path)
+			r.issues = append(r.issues, is.LogText())
 		}
 		if r.repairs >= e.c.MaxRepairs {
 			if !slices.ContainsFunc(issues, func(is ir.Issue) bool { return is.Code != adapter.CodeUnsupported }) {
 				// The IR is right but this kind of datasource cannot run it.
-				e.log(in, r, started, "unsupported_by_adapter")
+				e.log(ctx, in, r, started, "unsupported_by_adapter")
 				return query.GenerateResponse{}, errUnsupported()
 			}
-			e.log(in, r, started, "repairs_exhausted")
+			e.log(ctx, in, r, started, "repairs_exhausted")
 			return query.GenerateResponse{}, apierror.New(http.StatusBadGateway, apierror.CodeGenerationFailed,
 				"the model did not produce a valid query; try rephrasing the question")
 		}
@@ -300,10 +301,14 @@ func (e *Engine) prepare(ctx context.Context, in query.GenerateInput, r *run, st
 		Schema: in.Schema, Entries: in.Vocabulary, TenantColumn: in.Datasource.TenantColumn,
 		Question: in.Request.Question, Restricted: in.Restricted})
 	if err != nil {
-		return prepared{}, e.fail(in, r, started, err)
+		return prepared{}, e.fail(ctx, in, r, started, err)
 	}
-	g := graph.New(in.Schema, in.Datasource.TenantColumn)
-	out := prepared{graph: g, evidence: res.Evidence(in.Request.Question, in.Datasource.TenantColumn)}
+	var g *graph.Graph
+	var out prepared
+	graphStage(ctx, func() {
+		g = graph.New(in.Schema, in.Datasource.TenantColumn)
+		out = prepared{graph: g, evidence: res.Evidence(in.Request.Question, in.Datasource.TenantColumn)}
+	})
 	r.retrieval = query.Retrieval{SchemaScope: query.SchemaScopeFull, Method: res.Method, Resources: []string{}, Joined: []string{},
 		Vocabulary: []query.VocabularyMatch{}}
 	for _, w := range res.Warnings {
@@ -315,21 +320,21 @@ func (e *Engine) prepare(ctx context.Context, in query.GenerateInput, r *run, st
 	}
 	if !selected {
 		if fullErr != nil {
-			return prepared{}, e.overBudget(in, fullErr)
+			return prepared{}, e.overBudget(ctx, in, fullErr)
 		}
 		// Merely similar values add nothing to a complete schema.
 		exact := slices.DeleteFunc(res.Vocabulary, func(v retrieval.VocabularyHit) bool { return v.Match == retrieval.MatchSimilar })
 		out.system, out.vocabulary = system, r.offer(exact, in.Schema)
-		out.joins = retrieval.Connections(g, res, out.evidence, func(string) bool { return true })
+		graphStage(ctx, func() { out.joins = retrieval.Connections(g, res, out.evidence, func(string) bool { return true }) })
 		return out, nil
 	}
 	if len(res.Resources) == 0 {
-		e.log(in, r, started, "no_matching_schema")
+		e.log(ctx, in, r, started, "no_matching_schema")
 		return prepared{}, apierror.New(http.StatusUnprocessableEntity, apierror.CodeQuestionUnsupported,
 			"nothing in this datasource matches the question; try naming the data you are looking for")
 	}
 	r.retrieval.SchemaScope = query.SchemaScopeSelected
-	res = retrieval.Expand(g, res, out.evidence)
+	graphStage(ctx, func() { res = retrieval.Expand(g, res, out.evidence) })
 	// Drop the weakest matches until the prompt fits.
 	for n := min(c.MaxResources, len(res.Resources)); ; n-- {
 		sub := retrieval.Subset(in.Schema, res, n, maxSelectedColumns)
@@ -342,14 +347,24 @@ func (e *Engine) prepare(ctx context.Context, in query.GenerateInput, r *run, st
 				}
 			}
 			out.system, out.vocabulary = system, r.offer(res.Vocabulary, sub)
-			out.joins = retrieval.Connections(g, res, out.evidence,
-				func(id string) bool { return slices.Contains(r.retrieval.Resources, id) })
+			graphStage(ctx, func() {
+				out.joins = retrieval.Connections(g, res, out.evidence,
+					func(id string) bool { return slices.Contains(r.retrieval.Resources, id) })
+			})
 			return out, nil
 		}
 		if _, ok := errors.AsType[*BudgetError](err); !ok || n == 1 {
-			return prepared{}, e.overBudget(in, err)
+			return prepared{}, e.overBudget(ctx, in, err)
 		}
 	}
+}
+
+// graphStage records f as work on the relationship graph. One question needs
+// up to three such steps, between others.
+func graphStage(ctx context.Context, f func()) {
+	_, span := telemetry.Start(ctx, telemetry.StageGraph)
+	defer span.End(nil)
+	f()
 }
 
 // offer keeps the vocabulary whose column the model is shown.
@@ -372,12 +387,13 @@ func (r *run) offer(hits []retrieval.VocabularyHit, shown *schema.Effective) []r
 }
 
 // overBudget maps a BudgetError to a caller-visible error.
-func (e *Engine) overBudget(in query.GenerateInput, err error) error {
+func (e *Engine) overBudget(ctx context.Context, in query.GenerateInput, err error) error {
 	be, ok := errors.AsType[*BudgetError](err)
 	if !ok {
 		return err
 	}
-	e.c.Logger.Warn("schema does not fit the prompt budget", "tenant", in.Principal.Tenant,
+	telemetry.Generation(ctx, "over_budget", 0)
+	e.c.Logger.WarnContext(ctx, "schema does not fit the prompt budget",
 		"datasource_id", in.Datasource.ID, "size", be.Size, "limit", be.Limit)
 	return apierror.New(http.StatusUnprocessableEntity, apierror.CodePromptBudgetExceeded,
 		"the datasource's schema is too large to send to the model; hide unused resources or columns with overrides")
@@ -387,10 +403,19 @@ func (e *Engine) overBudget(in query.GenerateInput, err error) error {
 func (e *Engine) call(ctx context.Context, req llm.Request, r *run) (llm.Response, error) {
 	for attempt := 0; ; attempt++ {
 		actx, cancel := context.WithTimeout(ctx, e.c.AttemptTimeout)
+		actx, span := telemetry.Start(actx, telemetry.StageModel)
 		r.calls++
+		span.Int("model.call", int64(r.calls))
+		span.Int("model.retry", int64(attempt))
+		span.Int("model.repair", int64(r.repairs))
 		resp, err := e.p.Complete(actx, req)
+		span.Int("model.input_tokens", resp.Usage.InputTokens)
+		span.Int("model.output_tokens", resp.Usage.OutputTokens)
+		span.End(err)
 		cancel()
 		if err == nil {
+			telemetry.Tokens(ctx, e.p.Name(), e.p.Model(), telemetry.Usage{Input: resp.Usage.InputTokens, Output: resp.Usage.OutputTokens,
+				CacheRead: resp.Usage.CacheReadTokens, CacheWrite: resp.Usage.CacheWriteTokens})
 			if resp.Model != "" {
 				r.model = resp.Model
 			}
@@ -432,15 +457,16 @@ func (e *Engine) backoff(attempt int, retryAfter time.Duration) time.Duration {
 
 // fail maps a provider failure to a caller-visible error. Messages are
 // generic: provider error text stays in the logs.
-func (e *Engine) fail(in query.GenerateInput, r *run, started time.Time, err error) error {
+func (e *Engine) fail(ctx context.Context, in query.GenerateInput, r *run, started time.Time, err error) error {
 	le := llm.AsError(err)
 	level := slog.LevelWarn
 	if le.Kind == llm.KindMisconfigured {
 		level = slog.LevelError
 	}
-	e.c.Logger.Log(context.Background(), level, "model provider call failed", "tenant", in.Principal.Tenant,
+	telemetry.Generation(ctx, string(le.Kind), r.repairs)
+	e.c.Logger.Log(ctx, level, "model provider call failed",
 		"datasource_id", in.Datasource.ID, "provider", e.p.Name(), "model", r.model, "kind", string(le.Kind),
-		"status", le.Status, "calls", r.calls, "repairs", r.repairs, "error", le.Error(),
+		"status", le.Status, "calls", r.calls, "repairs", r.repairs, "error", telemetry.ErrText(le),
 		"duration_ms", time.Since(started).Milliseconds())
 	switch le.Kind {
 	case llm.KindTimeout:
@@ -454,6 +480,9 @@ func (e *Engine) fail(in query.GenerateInput, r *run, started time.Time, err err
 	case llm.KindMisconfigured:
 		return apierror.New(http.StatusServiceUnavailable, apierror.CodeEngineUnavailable,
 			"the model provider rejected the request; the gateway's model configuration needs attention")
+	case llm.KindCircuitOpen:
+		return apierror.New(http.StatusServiceUnavailable, apierror.CodeEngineUnavailable,
+			"the model provider has failed repeatedly and is not called for a while; retry later").Later(le.RetryAfter)
 	case llm.KindCanceled:
 		return apierror.New(http.StatusServiceUnavailable, apierror.CodeEngineUnavailable, "the request was canceled")
 	default: // rate limited, unavailable
@@ -485,8 +514,9 @@ func (e *Engine) response(in query.GenerateInput, r *run, started time.Time) que
 }
 
 // log records the outcome without the question, prompt or model text.
-func (e *Engine) log(in query.GenerateInput, r *run, started time.Time, outcome string) {
-	e.c.Logger.Info("generation finished", "tenant", in.Principal.Tenant, "datasource_id", in.Datasource.ID,
+func (e *Engine) log(ctx context.Context, in query.GenerateInput, r *run, started time.Time, outcome string) {
+	telemetry.Generation(ctx, outcome, r.repairs)
+	e.c.Logger.InfoContext(ctx, "generation finished", "datasource_id", in.Datasource.ID,
 		"provider", e.p.Name(), "model", r.model, "prompt_version", PromptVersion, "outcome", outcome,
 		"calls", r.calls, "repairs", r.repairs, "last_issues", r.issues,
 		"schema_scope", r.retrieval.SchemaScope, "retrieval_method", r.retrieval.Method,

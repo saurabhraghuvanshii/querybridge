@@ -18,6 +18,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 )
 
 // Warning codes added by the Planner.
@@ -135,7 +136,9 @@ func (p *Planner) schema(ctx context.Context, tenant, id string) (schema.Snapsho
 // principal's tenant, and cuts the schema down to what principal may see.
 // Nothing in the result, including its hash, depends on what was removed
 // apart from the snapshot's own version and hash.
-func (p *Planner) Load(ctx context.Context, principal auth.Principal, ds datasource.Datasource) (*SchemaContext, error) {
+func (p *Planner) Load(ctx context.Context, principal auth.Principal, ds datasource.Datasource) (_ *SchemaContext, err error) {
+	ctx, span := telemetry.Start(ctx, telemetry.StageLoad)
+	defer func() { span.End(err) }()
 	if p.Policies == nil {
 		return nil, errors.New("query: Planner needs a policy store")
 	}
@@ -234,6 +237,7 @@ func (p *Planner) plan(ctx context.Context, sc *SchemaContext, raw json.RawMessa
 		return Plan{}, err
 	}
 	tenantColumn := sc.datasource.TenantColumn
+	_, span := telemetry.Start(ctx, telemetry.StageValidation)
 	q, res := ir.Check(raw, sc.catalog)
 	stages.Done(StageValidation)
 	out := Plan{Issues: res.Issues, Warnings: []Warning{}, Schema: &sc.Ref, Policy: sc.Policy}
@@ -241,6 +245,7 @@ func (p *Planner) plan(ctx context.Context, sc *SchemaContext, raw json.RawMessa
 		out.Warnings = append(out.Warnings, Warning{Code: w.Code, Message: w.Message, Path: w.Path})
 	}
 	if !res.Valid {
+		span.EndAs("invalid")
 		return out, nil
 	}
 	req := adapter.Request{Query: q, Schema: sc.compile, Now: p.now()}
@@ -257,6 +262,7 @@ func (p *Planner) plan(ctx context.Context, sc *SchemaContext, raw json.RawMessa
 		d, issues := sc.access.Authorize(q)
 		stages.Done(StagePolicy)
 		if len(issues) > 0 {
+			span.EndAs("denied")
 			out.Issues = issues
 			return out, nil
 		}
@@ -266,7 +272,14 @@ func (p *Planner) plan(ctx context.Context, sc *SchemaContext, raw json.RawMessa
 				Message: "the access policy limits which rows this query can see"})
 		}
 	}
-	c, issues, err := p.Adapters.Compile(ctx, string(sc.datasource.Kind), req)
+	span.End(nil)
+	cctx, compiling := telemetry.Start(ctx, telemetry.StageCompile)
+	c, issues, err := p.Adapters.Compile(cctx, string(sc.datasource.Kind), req)
+	if err == nil && len(issues) > 0 {
+		compiling.EndAs("unsupported")
+	} else {
+		compiling.End(err)
+	}
 	stages.Done(StageCompilation)
 	if errors.Is(err, adapter.ErrUnknownKind) {
 		return Plan{}, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable,

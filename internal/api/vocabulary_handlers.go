@@ -11,6 +11,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
 	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 	"github.com/saurabhraghuvanshii/querybridge/internal/vocab"
 )
 
@@ -116,7 +117,7 @@ func (s *server) putVocabulary(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, vocabularyError(err))
 		return
 	}
-	s.Logger.Info("vocabulary stored", "request_id", r.Header.Get("X-Request-Id"), "tenant", p.Tenant,
+	s.Logger.InfoContext(r.Context(), "vocabulary stored", "request_id", r.Header.Get("X-Request-Id"),
 		"application_id", p.ApplicationID, "datasource_id", ds.ID, "revision", rec.Revision, "terms", len(rec.Terms))
 	s.writeVocabulary(w, r, ds, rec)
 }
@@ -126,8 +127,13 @@ func (s *server) putVocabulary(w http.ResponseWriter, r *http.Request) {
 func (s *server) vocabularyEntries(ctx context.Context, tenant string, ds datasource.Datasource, eff *schema.Effective) ([]vocab.Entry, int, error) {
 	var rec vocab.Record
 	if s.Vocabulary != nil {
+		ctx, cancel := s.metadata(ctx)
+		defer cancel()
+		ctx, span := telemetry.Start(ctx, telemetry.StageVocabulary)
 		var err error
-		if rec, err = s.Vocabulary.Get(ctx, tenant, ds.ID); err != nil {
+		rec, err = s.Vocabulary.Get(ctx, tenant, ds.ID)
+		span.End(err)
+		if err != nil {
 			return nil, 0, vocabularyError(err)
 		}
 	}
@@ -212,8 +218,8 @@ func (s *server) refreshSearchIndex(w http.ResponseWriter, r *http.Request) {
 	res, err := s.Indexer.Refresh(r.Context(), retrieval.Scope{Tenant: tenant, DatasourceID: ds.ID},
 		func(ctx context.Context) (retrieval.Source, error) { return s.indexSource(ctx, tenant, ds.ID) })
 	if err != nil {
-		s.Logger.Warn("search index refresh failed", "request_id", r.Header.Get("X-Request-Id"), "tenant", tenant,
-			"datasource_id", ds.ID, "error", err.Error())
+		s.Logger.WarnContext(r.Context(), "search index refresh failed", "request_id", r.Header.Get("X-Request-Id"),
+			"datasource_id", ds.ID, "error", telemetry.ErrText(err))
 		s.fail(w, r, refreshError(err))
 		return
 	}
@@ -238,6 +244,9 @@ func refreshError(err error) error {
 	case errors.Is(err, context.DeadlineExceeded):
 		return apierror.New(http.StatusBadGateway, apierror.CodeEmbeddingFailed,
 			"the refresh ran out of time; finished work is kept, so refresh again to continue")
+	case errors.As(err, &le) && le.Kind == llm.KindCircuitOpen:
+		return apierror.New(http.StatusBadGateway, apierror.CodeEmbeddingFailed,
+			"the embedding provider has failed repeatedly and is not called for a while; finished work is kept").Later(le.RetryAfter)
 	case errors.As(err, &le) && le.Kind == llm.KindMisconfigured:
 		return apierror.New(http.StatusBadGateway, apierror.CodeEmbeddingFailed,
 			"the embedding provider rejected the request or returned unusable vectors; the gateway's embedding configuration needs attention")

@@ -15,6 +15,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/introspect"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 )
 
 // Body limits for schema routes. Snapshots of large schemas exceed the
@@ -175,7 +176,7 @@ func (s *server) updateDatasource(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.Logger.Info("datasource updated", "request_id", r.Header.Get("X-Request-Id"), "tenant", p.Tenant,
+	s.Logger.InfoContext(r.Context(), "datasource updated", "request_id", r.Header.Get("X-Request-Id"),
 		"application_id", p.ApplicationID, "datasource_id", ds.ID,
 		"introspection_ref_changed", u.SetIntrospectionRef, "tenant_column_changed", u.SetTenantColumn)
 	writeJSON(w, http.StatusOK, ds)
@@ -189,7 +190,7 @@ func (s *server) writeSnapshot(w http.ResponseWriter, r *http.Request, ds dataso
 		s.fail(w, r, registryError(err, "datasource"))
 		return
 	}
-	s.Logger.Info("schema snapshot stored", "request_id", r.Header.Get("X-Request-Id"), "tenant", p.Tenant,
+	s.Logger.InfoContext(r.Context(), "schema snapshot stored", "request_id", r.Header.Get("X-Request-Id"),
 		"application_id", p.ApplicationID, "datasource_id", ds.ID, "method", method,
 		"version", meta.Version, "created", created, "resources", meta.ResourceCount)
 	status := http.StatusOK
@@ -248,8 +249,8 @@ func (s *server) discoverSchema(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	doc, err := disc.Discover(r.Context(), p.Tenant, *ds.IntrospectionCredentialRef, opts.Schemas)
 	if err != nil {
-		s.Logger.Warn("schema discovery failed", "request_id", r.Header.Get("X-Request-Id"), "tenant", p.Tenant,
-			"datasource_id", ds.ID, "error", err.Error(), "duration_ms", time.Since(start).Milliseconds())
+		s.Logger.WarnContext(r.Context(), "schema discovery failed", "request_id", r.Header.Get("X-Request-Id"),
+			"datasource_id", ds.ID, "error", telemetry.ErrText(err), "duration_ms", time.Since(start).Milliseconds())
 		s.fail(w, r, discoveryError(err))
 		return
 	}
@@ -469,7 +470,7 @@ func (s *server) putOverrides(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, registryError(err, "datasource"))
 		return
 	}
-	s.Logger.Info("schema overrides stored", "request_id", r.Header.Get("X-Request-Id"), "tenant", p.Tenant,
+	s.Logger.InfoContext(r.Context(), "schema overrides stored", "request_id", r.Header.Get("X-Request-Id"),
 		"application_id", p.ApplicationID, "datasource_id", ds.ID, "revision", rec.Revision)
 	resp, err := s.overridesResponse(r, ds, rec)
 	if err != nil {

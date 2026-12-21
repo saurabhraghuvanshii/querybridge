@@ -11,9 +11,11 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/health"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 )
 
 // RequestIDHeader carries the request correlation ID.
@@ -81,7 +83,7 @@ func requestID(next http.Handler) http.Handler {
 		}
 		r.Header.Set(RequestIDHeader, id)
 		w.Header().Set(RequestIDHeader, id)
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(telemetry.NewRequest(r.Context(), id)))
 	})
 }
 
@@ -92,8 +94,8 @@ func recoverer(logger *slog.Logger, next http.Handler) http.Handler {
 				if rec == http.ErrAbortHandler {
 					panic(rec)
 				}
-				logger.Error("panic serving request",
-					"request_id", r.Header.Get(RequestIDHeader), "path", r.URL.Path)
+				logger.ErrorContext(r.Context(), "panic serving request",
+					"request_id", r.Header.Get(RequestIDHeader), "route", telemetry.Route(r.Context()))
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 				w.WriteHeader(http.StatusInternalServerError)
 				_, _ = w.Write([]byte(`{"error":"internal_error"}` + "\n"))
@@ -121,11 +123,15 @@ func accessLog(logger *slog.Logger, next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		// Query strings are not logged: they may carry user input.
-		logger.Info("http request",
+		// The path and the query string are text of the caller; the route is not.
+		route := telemetry.Route(r.Context())
+		if _, p, ok := strings.Cut(r.Pattern, " "); ok && route == telemetry.RouteUnmatched {
+			route = p // health endpoints
+		}
+		logger.InfoContext(r.Context(), "http request",
 			"request_id", r.Header.Get(RequestIDHeader),
-			"method", r.Method,
-			"path", r.URL.Path,
+			"method", telemetry.Method(r.Method),
+			"route", route,
 			"status", rec.status,
 			"duration_ms", time.Since(start).Milliseconds())
 	})

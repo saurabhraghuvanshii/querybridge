@@ -10,6 +10,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/embed"
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 	"github.com/saurabhraghuvanshii/querybridge/internal/vocab"
 )
 
@@ -155,7 +156,7 @@ func (x *Indexer) Refresh(ctx context.Context, sc Scope, load func(context.Conte
 		if err != nil {
 			return RefreshResult{}, err
 		}
-		x.Logger.Info("search index refreshed", "tenant", sc.Tenant, "datasource_id", sc.DatasourceID,
+		x.Logger.InfoContext(ctx, "search index refreshed", "datasource_id", sc.DatasourceID,
 			"embedder", x.Embedder.ID(), "chunks", len(shas), "computed", computed,
 			"duration_ms", time.Since(started).Milliseconds())
 		return RefreshResult{Computed: computed, Status: Status{Status: StatusReady, Embedder: st.Embedder,
@@ -196,7 +197,9 @@ func (x *Indexer) embedMissing(ctx context.Context, sc Scope, chunks []chunk, sh
 // embed calls the embedder, retrying transient failures.
 func (x *Indexer) embed(ctx context.Context, texts []string) ([][]float32, error) {
 	for attempt := 0; ; attempt++ {
-		vecs, err := x.Embedder.Embed(ctx, texts)
+		ectx, span := telemetry.Start(ctx, telemetry.StageEmbedding)
+		vecs, err := x.Embedder.Embed(ectx, texts)
+		span.End(err)
 		if err == nil {
 			return vecs, nil
 		}

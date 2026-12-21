@@ -4,11 +4,22 @@
 package apierror
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"math"
+	"net"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 )
 
 // Code is a stable, machine-readable error code.
@@ -57,6 +68,9 @@ const (
 	CodeExecutionFailed  Code = "execution_failed"
 	// Phase 13: analysis.
 	CodeAnalysisDisabled Code = "analysis_disabled"
+	// Phase 16: limits.
+	CodeRateLimited    Code = "rate_limited"
+	CodeGenerationBusy Code = "generation_busy"
 )
 
 // AllCodes lists every code the gateway can emit.
@@ -70,6 +84,7 @@ func AllCodes() []Code {
 		CodeGenerationTimeout, CodeQuestionUnsupported, CodePromptBudgetExceeded,
 		CodeEmbeddingFailed, CodePolicyRequired, CodeTenantScopeRequired, CodeInvalidQuery, CodePlanChanged,
 		CodeExecutionBusy, CodeExecutionTimeout, CodeExecutionFailed, CodeAnalysisDisabled,
+		CodeRateLimited, CodeGenerationBusy,
 	}
 }
 
@@ -86,9 +101,21 @@ type Error struct {
 	Code    Code
 	Message string
 	Details []Detail
+	// RetryAfter, when positive, is sent as the Retry-After header.
+	RetryAfter time.Duration
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("%s (%d): %s", e.Code, e.Status, e.Message) }
+
+// Outcome is the code that telemetry records.
+func (e *Error) Outcome() string { return string(e.Code) }
+
+// Later returns e with a Retry-After of d, which must be positive.
+func (e *Error) Later(d time.Duration) *Error {
+	out := *e
+	out.RetryAfter = d
+	return &out
+}
 
 // New constructs an Error.
 func New(status int, code Code, message string, details ...Detail) *Error {
@@ -110,12 +137,17 @@ func Internal() *Error {
 	return New(http.StatusInternalServerError, CodeInternal, "internal error")
 }
 
-// From returns the *Error in err. Anything else is an internal error, whose
-// text callers must not see.
+// From returns the *Error in err, or what a caller may know of another
+// error; never its text.
 func From(err error) *Error {
 	var apiErr *Error
-	if errors.As(err, &apiErr) {
+	switch {
+	case errors.As(err, &apiErr):
 		return apiErr
+	case errors.Is(err, context.Canceled): // nobody reads this answer
+		return New(http.StatusServiceUnavailable, CodeServiceUnavailable, "the request was canceled")
+	case unreachable(err):
+		return New(http.StatusServiceUnavailable, CodeServiceUnavailable, "the metadata store does not answer").Later(time.Second)
 	}
 	return Internal()
 }
@@ -133,17 +165,41 @@ type Body struct {
 	Details   []Detail `json:"details,omitempty"`
 }
 
-// Write renders err as a JSON error response. Errors that are not *Error are
-// logged server-side and rendered as a generic internal error, so internal
-// details never reach the caller.
-func Write(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error) {
+// Resolve is From, and logs an error that is not an *Error.
+func Resolve(r *http.Request, logger *slog.Logger, err error) *Error {
 	var apiErr *Error
-	if !errors.As(err, &apiErr) {
-		if logger != nil {
-			logger.Error("unhandled API error", "request_id", r.Header.Get("X-Request-Id"),
-				"path", r.URL.Path, "error", err.Error())
+	if logger != nil && !errors.As(err, &apiErr) {
+		level := slog.LevelError
+		if errors.Is(err, context.Canceled) {
+			level = slog.LevelInfo
 		}
-		apiErr = Internal()
+		logger.Log(r.Context(), level, "unhandled API error", "request_id", r.Header.Get("X-Request-Id"),
+			"route", telemetry.Route(r.Context()), "error", telemetry.ErrText(err))
+	}
+	return From(err)
+}
+
+// unreachable reports whether err means that the metadata store cannot be
+// used at the moment, rather than that something is wrong with a statement.
+func unreachable(err error) bool {
+	var ce *pgconn.ConnectError
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &ce) || errors.As(err, &ne) {
+		return true
+	}
+	var pe *pgconn.PgError
+	// Connection exceptions, insufficient resources, shutting down or starting.
+	return errors.As(err, &pe) && (strings.HasPrefix(pe.Code, "08") || strings.HasPrefix(pe.Code, "53") || strings.HasPrefix(pe.Code, "57P"))
+}
+
+// Write renders err as a JSON error response. Errors that are not *Error are
+// logged server-side and rendered as a generic error, so internal details
+// never reach the caller.
+func Write(w http.ResponseWriter, r *http.Request, logger *slog.Logger, err error) {
+	apiErr := Resolve(r, logger, err)
+	telemetry.SetCode(r.Context(), string(apiErr.Code))
+	if apiErr.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(apiErr.RetryAfter.Seconds()))))
 	}
 	if apiErr.Status == http.StatusUnauthorized {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="querybridge"`)
