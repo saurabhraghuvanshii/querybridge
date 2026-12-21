@@ -1,6 +1,6 @@
 # ADR 0015 — Schema and vocabulary retrieval: content-addressed embeddings, exact, lexical and vector search
 
-Status: proposed (phase 07). Extends [ADR 0014](0014-llm-intent-pipeline.md): the complete schema is still the baseline for small schemas, and the prompt becomes `intent/v2`.
+Status: proposed (phase 07). Extends [ADR 0014](0014-llm-intent-pipeline.md): the complete schema is still the baseline for small schemas, and the prompt becomes `intent/v2`. Extended by [ADR 0016](0016-graph-schema-retrieval.md), which adds the tables that connect the search results.
 
 ## Context
 Phase 06 sends the complete effective schema with every question. A schema over the prompt budget fails with 422, and everything below it is paid for on every question. The model also cannot know that "called off" means `status = 'cancelled'`.

@@ -27,8 +27,9 @@ internal/llm/             model provider interface, typed failures, scripted fak
 internal/llm/claude/      Anthropic (Claude) provider on the official Go SDK
 internal/embed/           embedder interface: offline hashing embedder, OpenAI-compatible client
 internal/vocab/           registered vocabulary, canonical IDs (Postgres + memory)
-internal/retrieval/       chunking, exact + BM25 + pgvector search, index refresh, recall fixture
-internal/intent/          model engine: intent/v2 prompt, schema selection, answer envelope, repair loop, retries, deadlines
+internal/graph/           relationship graph: join paths, cardinality, ranking
+internal/retrieval/       chunking, exact + BM25 + pgvector search, index refresh, graph expansion, recall fixtures
+internal/intent/          model engine: intent/v3 prompt, schema selection, join routes, answer envelope, repair loop, retries, deadlines
 internal/pgsql/           deterministic IR -> parameterized PostgreSQL compiler (golden SQL in testdata/golden)
 internal/buildinfo/       version stamping
 test/integration/         DB-backed tests (build tag `integration`)
@@ -57,7 +58,8 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `go test ./internal/ir -run '^$' -fuzz FuzzCheck -fuzztime 60s` | fuzz the IR parser/validator (not part of `make check`) |
 | `go test ./internal/ir -update` | regenerate `internal/ir/testdata/canonical/` after an intended change to the IR canonical form — review the diff |
 | `go test ./internal/retrieval -run TestRecall -v` | recall and prompt size of retrieval against the full schema, on the synthetic fixture. Set `QB_TEST_EMBED_BASE_URL` (loopback IP only), `QB_TEST_EMBED_MODEL` and `QB_TEST_EMBED_DIMENSIONS` to also measure a local embedding model |
-| `go test ./internal/retrieval -run '^$' -bench Retrieve` | lexical retrieval latency by schema size |
+| `go test ./internal/retrieval -run TestGraphRecall -v` | search alone against search plus graph expansion, on the synthetic fixtures |
+| `go test ./internal/retrieval -run '^$' -bench 'Retrieve\|Graph'` | latency of lexical retrieval and of graph expansion by schema size |
 | `go test ./internal/retrieval -run '^$' -fuzz FuzzRetrieve -fuzztime 60s` | fuzz tokenizing, chunking and ranking (not part of `make check`) |
 | `go test ./internal/pgsql -update` | regenerate `internal/pgsql/testdata/golden/*.sql` (SQL text, parameters, columns) after an intended compiler change — review every diff |
 | `QB_IT_GO_TEST_ARGS=-update scripts/integration.sh` | regenerate `test/integration/testdata/shop_schema.golden.json` after an intended fixture change — review the diff |
@@ -88,7 +90,7 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `ANTHROPIC_API_KEY` | unset | read by the Anthropic SDK itself (or use an `ant auth login` profile); never logged |
 | `QB_RETRIEVAL` | `auto` | `model` engine: `auto` (whole schema when small, otherwise the matching part), `always` (always select) or `off` (always whole) |
 | `QB_RETRIEVAL_FULL_SCHEMA_BYTES` | `65536` | largest rendered schema `auto` sends whole |
-| `QB_RETRIEVAL_MAX_RESOURCES` | `8` | tables and views selected per question |
+| `QB_RETRIEVAL_MAX_RESOURCES` | `8` | tables and views selected per question, connecting tables included |
 | `QB_EMBED_PROVIDER` | `none` | `none` (lexical search only), `local` (offline; compares spelling, not meaning; for tests) or `openai` (any OpenAI-compatible `/embeddings` endpoint) |
 | `QB_EMBED_BASE_URL` | unset | `openai` only, required; https, or http on loopback |
 | `QB_EMBED_ALLOW_EXTERNAL` | `false` | must be `true` for any non-loopback URL: metadata, vocabulary and questions are sent there |

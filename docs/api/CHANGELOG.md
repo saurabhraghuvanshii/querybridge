@@ -1,5 +1,11 @@
 # API changelog
 
+## 1.0.0-draft.7 (phase 08)
+Additive. Existing clients keep working.
+- `Retrieval`: new optional `joined`: the members of `resources` that did not match the question themselves but connect the others, or are what those refer to.
+- New warning code `ambiguous_join`: the query uses one of several relationships between two resources and the question does not say which one it means. Show it to the user or ask them.
+- `generation.prompt_version` is now `intent/v3`.
+
 ## 1.0.0-draft.6 (phase 07)
 Additive. Existing clients keep working.
 - New endpoints:

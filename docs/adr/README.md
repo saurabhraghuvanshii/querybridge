@@ -20,3 +20,4 @@ Phase 01 records are **proposed** until the owner approves the phase.
 | [0013](0013-deterministic-postgresql-compiler.md) | Deterministic PostgreSQL compiler; opt-in tenant_column scoping on every table | proposed |
 | [0014](0014-llm-intent-pipeline.md) | LLM intent pipeline: provider abstraction, structured envelope, validation-driven repair, bounded retries | proposed |
 | [0015](0015-schema-and-vocabulary-retrieval.md) | Schema and vocabulary retrieval: content-addressed embeddings, exact, lexical and vector search | proposed |
+| [0016](0016-graph-schema-retrieval.md) | Graph-based schema retrieval: connecting tables, safe join routes, ambiguity | proposed |
