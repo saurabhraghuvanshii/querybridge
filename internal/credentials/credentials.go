@@ -1,5 +1,5 @@
 // Package credentials resolves tenant-namespaced credential references for
-// gateway-side schema introspection.
+// gateway-side schema introspection and query execution.
 //
 // A datasource stores only a reference; the secret (a PostgreSQL DSN) is
 // provisioned by the gateway operator. References are confined to the
