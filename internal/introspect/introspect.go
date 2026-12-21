@@ -70,18 +70,9 @@ func Discover(ctx context.Context, dsn string, opts Options) (schema.Snapshot, e
 	if err := ValidateOptions(&opts); err != nil {
 		return schema.Snapshot{}, err
 	}
-	cfg, err := pgx.ParseConfig(dsn)
+	conn, err := Connect(ctx, dsn)
 	if err != nil {
-		return schema.Snapshot{}, errors.New("introspect: invalid connection string")
-	}
-	if cfg.ConnectTimeout == 0 || cfg.ConnectTimeout > 10*time.Second {
-		cfg.ConnectTimeout = 10 * time.Second
-	}
-	cfg.RuntimeParams["application_name"] = "querybridge-introspect"
-	cfg.RuntimeParams["default_transaction_read_only"] = "on"
-	conn, err := pgx.ConnectConfig(ctx, cfg)
-	if err != nil {
-		return schema.Snapshot{}, fmt.Errorf("introspect: connect: %w", redact(err))
+		return schema.Snapshot{}, err
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
@@ -90,6 +81,25 @@ func Discover(ctx context.Context, dsn string, opts Options) (schema.Snapshot, e
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	return Run(ctx, tx, opts)
+}
+
+// Connect opens a connection for reading the catalog. Its errors never
+// contain connection details.
+func Connect(ctx context.Context, dsn string) (*pgx.Conn, error) {
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		return nil, errors.New("introspect: invalid connection string")
+	}
+	if cfg.ConnectTimeout == 0 || cfg.ConnectTimeout > 10*time.Second {
+		cfg.ConnectTimeout = 10 * time.Second
+	}
+	cfg.RuntimeParams["application_name"] = "querybridge-introspect"
+	cfg.RuntimeParams["default_transaction_read_only"] = "on"
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("introspect: connect: %w", redact(err))
+	}
+	return conn, nil
 }
 
 // redact drops connection details from pgx errors (which can include host
