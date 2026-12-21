@@ -68,6 +68,8 @@ export class ApiError extends QueryBridgeError {
   readonly apiCode: ApiErrorCode;
   readonly details: readonly ApiErrorDetail[];
   readonly requestId: string | undefined;
+  /** How long the gateway asks to wait before trying again, if it said so. */
+  readonly retryAfterSeconds: number | undefined;
 
   constructor(
     status: number,
@@ -75,6 +77,7 @@ export class ApiError extends QueryBridgeError {
     message: string,
     details: readonly ApiErrorDetail[],
     requestId: string | undefined,
+    retryAfterSeconds?: number,
   ) {
     super("api_error", `${apiCode}: ${message}`);
     this.name = "ApiError";
@@ -82,6 +85,7 @@ export class ApiError extends QueryBridgeError {
     this.apiCode = apiCode;
     this.details = details;
     this.requestId = requestId;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 

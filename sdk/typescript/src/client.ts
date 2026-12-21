@@ -127,6 +127,7 @@ interface RawResponse {
   status: number;
   body: unknown;
   requestId: string | undefined;
+  retryAfter: number | undefined;
 }
 
 /**
@@ -188,15 +189,10 @@ export class QueryBridgeClient {
 
   /** Liveness: resolves when the gateway process is serving HTTP. */
   async health(options: RequestOptions = {}): Promise<LivenessStatus> {
-    const { status, body, requestId } = await this.#send(
-      "GET",
-      "/healthz",
-      undefined,
-      false,
-      options,
-    );
+    const res = await this.#send("GET", "/healthz", undefined, false, options);
+    const { status, body } = res;
     if (status !== 200) {
-      throw errorFrom(status, body, requestId);
+      throw errorFrom(res);
     }
     if (
       !isRecord(body) ||
@@ -211,15 +207,10 @@ export class QueryBridgeClient {
 
   /** Readiness: reports whether the gateway's dependencies are available. */
   async ready(options: RequestOptions = {}): Promise<ReadinessStatus> {
-    const { status, body, requestId } = await this.#send(
-      "GET",
-      "/readyz",
-      undefined,
-      false,
-      options,
-    );
+    const res = await this.#send("GET", "/readyz", undefined, false, options);
+    const { status, body } = res;
     if (status !== 200 && status !== 503) {
-      throw errorFrom(status, body, requestId);
+      throw errorFrom(res);
     }
     if (
       !isRecord(body) ||
@@ -563,11 +554,11 @@ export class QueryBridgeClient {
     expected: number | number[],
     options: RequestOptions,
   ): Promise<unknown> {
-    const { status, body, requestId } = await this.#send(method, path, payload, true, options);
-    if (!(Array.isArray(expected) ? expected.includes(status) : status === expected)) {
-      throw errorFrom(status, body, requestId);
+    const res = await this.#send(method, path, payload, true, options);
+    if (!(Array.isArray(expected) ? expected.includes(res.status) : res.status === expected)) {
+      throw errorFrom(res);
     }
-    return body;
+    return res.body;
   }
 
   async #send(
@@ -617,13 +608,16 @@ export class QueryBridgeClient {
     }
 
     const requestId = response.headers.get("x-request-id") ?? undefined;
+    // The gateway sends seconds. A proxy's HTTP date is ignored.
+    const wait = response.headers.get("retry-after") ?? "";
+    const retryAfter = /^\d{1,9}$/.test(wait) ? Number(wait) : undefined;
     const contentType = response.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().startsWith("application/json")) {
       await response.body?.cancel().catch(() => {});
       if (response.status >= 200 && response.status < 300) {
         throw new InvalidResponseError("unexpected response content-type");
       }
-      return { status: response.status, body: undefined, requestId };
+      return { status: response.status, body: undefined, requestId, retryAfter };
     }
     let text: string;
     try {
@@ -643,12 +637,12 @@ export class QueryBridgeClient {
       }
       body = undefined;
     }
-    return { status: response.status, body, requestId };
+    return { status: response.status, body, requestId, retryAfter };
   }
 }
 
 /** Builds ApiError from an error envelope, or HttpError when there is none. */
-function errorFrom(status: number, body: unknown, requestId: string | undefined): QueryBridgeError {
+function errorFrom({ status, body, requestId, retryAfter }: RawResponse): QueryBridgeError {
   if (isRecord(body) && isRecord(body.error) && typeof body.error.code === "string") {
     const e = body.error;
     const details: ApiErrorDetail[] = Array.isArray(e.details)
@@ -659,7 +653,7 @@ function errorFrom(status: number, body: unknown, requestId: string | undefined)
       : [];
     const rid = typeof e.request_id === "string" ? e.request_id : requestId;
     const message = typeof e.message === "string" ? e.message : "request failed";
-    return new ApiError(status, e.code as ApiErrorCode, message, details, rid);
+    return new ApiError(status, e.code as ApiErrorCode, message, details, rid, retryAfter);
   }
   return new HttpError(status, requestId);
 }

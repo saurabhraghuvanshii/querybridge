@@ -631,7 +631,9 @@ export type ApiErrorCode =
   | "embedding_failed"
   | "execution_busy"
   | "execution_timeout"
-  | "execution_failed";
+  | "execution_failed"
+  | "rate_limited"
+  | "generation_busy";
 
 export interface ApiErrorDetail {
   field: string;

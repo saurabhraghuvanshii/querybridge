@@ -108,6 +108,25 @@ describe("execute", () => {
     }
   });
 
+  it("tells how long to wait before trying again", async () => {
+    for (const [header, want] of [
+      ["7", 7],
+      ["Wed, 21 Oct 2026 07:28:00 GMT", undefined],
+      ["-1", undefined],
+      ["", undefined],
+    ] as const) {
+      const qb = client(async () => {
+        const res = json(429, { error: { code: "rate_limited", message: "m", request_id: "r" } });
+        res.headers.set("Retry-After", header);
+        return res;
+      });
+      await assert.rejects(
+        qb.execute({ datasource_id: DS, ir: {} }),
+        (e: unknown) => isApiError(e, "rate_limited") && e.retryAfterSeconds === want,
+      );
+    }
+  });
+
   it("has its own deadline and can be aborted", async () => {
     assert.equal(client(hang).executeTimeoutMs, 35_000);
     const qb = client(hang, 20);
