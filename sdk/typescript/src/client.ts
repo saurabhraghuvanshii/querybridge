@@ -9,6 +9,7 @@ import {
   TimeoutError,
 } from "./errors.js";
 import type {
+  Adapter,
   ApiErrorCode,
   ApiErrorDetail,
   Datasource,
@@ -210,6 +211,15 @@ export class QueryBridgeClient {
   async whoami(options: RequestOptions = {}): Promise<WhoAmI> {
     const body = await this.#api("GET", "/v1/whoami", undefined, 200, options);
     return expectShape<WhoAmI>(body, ["application_id", "tenant", "subject"], "whoami");
+  }
+
+  /** Lists the datasource kinds the gateway supports and what each can do. */
+  async listAdapters(options: RequestOptions = {}): Promise<Adapter[]> {
+    const body = await this.#api("GET", "/v1/adapters", undefined, 200, options);
+    if (!isRecord(body) || !Array.isArray(body.items)) {
+      throw new InvalidResponseError("unexpected adapter list shape");
+    }
+    return body.items as Adapter[];
   }
 
   /** Registers a datasource for the principal's tenant. */

@@ -18,7 +18,12 @@ export {
   QueryBridgeError,
   TimeoutError,
 } from "./errors.js";
+export type { MongoCommand } from "./mongo.js";
+export { mongoCommand } from "./mongo.js";
 export type {
+  Adapter,
+  AdapterCapabilities,
+  AdapterTypeSupport,
   Aggregation,
   ApiErrorCode,
   ApiErrorDetail,
@@ -29,6 +34,7 @@ export type {
   CompiledQuery,
   Datasource,
   DatasourceCreate,
+  DatasourceKind,
   DatasourceList,
   DatasourceMode,
   DatasourceUpdate,

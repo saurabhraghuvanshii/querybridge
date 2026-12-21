@@ -35,9 +35,56 @@ export interface WhoAmI {
 
 export type DatasourceMode = "generation_only" | "execution";
 
+/** A datasource kind; `listAdapters()` returns those the gateway supports. */
+export type DatasourceKind = "postgresql" | "mongodb" | "efl" | (string & Record<never, never>);
+
+/** What one datasource kind supports (docs/adapters/README.md). */
+export interface Adapter {
+  kind: DatasourceKind;
+  version: string;
+  interface: "qb.adapter/v1";
+  ir_version: "qb.ir/v1";
+  /** `CompiledQuery.dialect` of its queries. */
+  dialect: string;
+  /** How query text refers to parameter n, e.g. `${n}` for $1, $2, ... */
+  placeholder: string;
+  capabilities: AdapterCapabilities;
+  /** Whether `discoverSchema()` works; otherwise upload a snapshot. */
+  schema_discovery: boolean;
+}
+
+export interface AdapterCapabilities {
+  tenant_scope: boolean;
+  rows: boolean;
+  aggregates: boolean;
+  having: boolean;
+  order_by: boolean;
+  nulls_first: boolean;
+  offset: boolean;
+  arrays: boolean;
+  case_insensitive: boolean;
+  case_sensitive: boolean;
+  logic: ("and" | "or" | "not" | "exists")[];
+  /** Relationship steps in a field; 0 means none. */
+  field_hops: number;
+  exists_hops: number;
+  /** The column types that can be used at all. */
+  types: AdapterTypeSupport[];
+}
+
+export interface AdapterTypeSupport {
+  category: TypeCategory;
+  operators: string[];
+  aggregates: string[];
+  group: boolean;
+  sort: boolean;
+  buckets: IRBucket[];
+  relative_time: boolean;
+}
+
 export interface DatasourceCreate {
   name: string;
-  kind: "postgresql";
+  kind: DatasourceKind;
   mode?: DatasourceMode;
   /** Credential reference (env:/file:/vault:) — never a secret. Execution mode only. */
   credential_ref?: string;
@@ -66,7 +113,7 @@ export interface Datasource {
   id: string;
   tenant_id: string;
   name: string;
-  kind: "postgresql";
+  kind: DatasourceKind;
   mode: DatasourceMode;
   credential_ref: string | null;
   /** Tenant-namespaced reference the gateway may use to introspect the schema. */
@@ -188,10 +235,12 @@ export interface OutputColumn {
 }
 
 export interface CompiledQuery {
-  dialect: "postgresql";
+  /** `postgresql`, `mongodb`, `efl/1` or a custom adapter's dialect. */
+  dialect: string;
   /**
-   * A single SELECT with typed positional placeholders only; values are in
-   * `parameters`. With a tenant_column, `$1` is the authenticated tenant.
+   * The query with placeholders only; values are in `parameters`. With a
+   * tenant_column, parameter 1 is the authenticated tenant. For `mongodb`
+   * use `mongoCommand()` to bind the parameters.
    */
   text: string;
   parameters: QueryParameter[];
