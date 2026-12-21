@@ -2,6 +2,7 @@ bin/
 .git/
 .plan/
 sdk/
+playground/
 node_modules/
 docs/
 *.log

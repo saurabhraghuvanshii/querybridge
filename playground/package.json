@@ -1,0 +1,38 @@
+{
+  "name": "@querybridge/playground",
+  "version": "0.0.0",
+  "description": "Local playground for the QueryBridge gateway: question, editable filters, compiled query.",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev -H 127.0.0.1",
+    "build": "NEXT_TELEMETRY_DISABLED=1 next build",
+    "start": "NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1",
+    "setup": "node scripts/setup.mjs",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "node --test --test-reporter=spec \"test/*.test.ts\"",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource-variable/recursive": "5.2.8",
+    "@querybridge/sdk": "file:../sdk/typescript",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@playwright/test": "1.63.0",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "axe-core": "4.14.1",
+    "typescript": "6.0.3"
+  }
+}
