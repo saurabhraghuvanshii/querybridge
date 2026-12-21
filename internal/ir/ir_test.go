@@ -380,3 +380,49 @@ func TestResolutionAnnotations(t *testing.T) {
 		t.Fatalf("operand type: %+v", ot)
 	}
 }
+
+func TestLogTextHidesWhatTheAuthorWrote(t *testing.T) {
+	for path, want := range map[string]string{
+		"/where/args/0/field/column": "c@/where/args/0/field/column",
+		"/zqxsecret":                 "c@/?",
+		"/select/12/zqx~1secret":     "c@/select/12/?",
+		"/select/99999999999999":     "c@/select/?",
+		"":                           "c@",
+	} {
+		if got := (Issue{Path: path, Code: "c", Message: "zqxsecret"}).LogText(); got != want {
+			t.Errorf("%q: %q, want %q", path, got, want)
+		}
+	}
+	// All keys that real documents use are known, or logs would lose positions.
+	files, _ := filepath.Glob("testdata/canonical/*.json")
+	if len(files) == 0 {
+		t.Fatal("no corpus")
+	}
+	var walk func(any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case []any:
+			for _, x := range v {
+				walk(x)
+			}
+		case map[string]any:
+			for k, x := range v {
+				if !pathKeys[k] {
+					t.Errorf("key %s is not in pathKeys", k)
+				}
+				walk(x)
+			}
+		}
+	}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc any
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		walk(doc)
+	}
+}

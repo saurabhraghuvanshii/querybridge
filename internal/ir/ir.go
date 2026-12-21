@@ -277,6 +277,28 @@ type Issue struct {
 	Message string `json:"message"`
 }
 
+// pathKeys are the keys a path may show in a log.
+var pathKeys = map[string]bool{
+	"aggregates": true, "amount": true, "arg": true, "args": true, "as": true, "bucket": true, "case_sensitive": true,
+	"column": true, "direction": true, "extensions": true, "field": true, "fn": true, "group_by": true, "having": true,
+	"limit": true, "nulls": true, "offset": true, "op": true, "order_by": true, "path": true, "ref": true,
+	"relationship": true, "relative": true, "resource": true, "select": true, "timezone": true, "unit": true,
+	"value": true, "values": true, "version": true, "via": true, "where": true,
+}
+
+// LogText returns the code and position without anything the author of the
+// document chose: the message, and keys that the IR does not have, become
+// part of a path but may be any text.
+func (i Issue) LogText() string {
+	parts := strings.Split(i.Path, "/")
+	for n, p := range parts {
+		if _, err := strconv.ParseUint(p, 10, 16); p != "" && err != nil && !pathKeys[p] {
+			parts[n] = "?"
+		}
+	}
+	return i.Code + "@" + strings.Join(parts, "/")
+}
+
 // Issue codes. They are part of the API contract and documented in
 // docs/ir/README.md.
 const (
