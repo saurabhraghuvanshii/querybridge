@@ -58,7 +58,7 @@ Start from the [tutorial](tutorial.md), which is a small REST adapter.
 ## What the contract would need
 | Need | For | How it can be added |
 |---|---|---|
-| Executing a query and paging | all of them | optional interface, together with the execution phase |
+| Executing a query and paging | all of them | `adapter.Executor` (phase 11) runs queries; there is no paging |
 | Description of nested results | GraphQL, Elasticsearch | optional interface or a new manifest field in `v2` |
 | Extensions of the IR | PromQL | namespaced extensions, validated by the adapter that declares them; the IR refuses all extensions today |
 | Per-datasource settings, such as a filter mapping | REST, GraphQL | today only one per gateway, through the adapter's constructor |

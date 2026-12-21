@@ -39,6 +39,11 @@ internal/pgsql/           deterministic IR -> parameterized PostgreSQL compiler 
 internal/mongodb/         IR -> MongoDB aggregation pipeline, parameter binding (goldens in testdata/golden)
 internal/efl/             Enterprise Filter Language: grammar, parser, checker, compiler
 examples/adapters/        the tutorial's adapter
+internal/pgexec/          runs compiled queries on PostgreSQL: pools per tenant credential, limits, cancellation, value encoding
+internal/audit/           append-only record of execution attempts (Postgres + memory)
+internal/gateway/         builds a gateway from its configuration; used by cmd/querybridge and pkg/querybridge
+pkg/querybridge/          public Go package: the gateway as an http.Handler inside a host program
+examples/embedded/        a host application with an embedded gateway
 internal/buildinfo/       version stamping
 test/integration/         DB-backed tests (build tag `integration`)
 sdk/typescript/           ESM SDK (@querybridge/sdk, private)
@@ -54,9 +59,11 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 |---|---|
 | `make check` / `scripts/check.sh` | tool versions, `go mod tidy -diff`, `go mod verify`, gofmt, go vet, staticcheck, race unit tests, build, SDK `npm ci` + lint + typecheck + tests + build, shell syntax, `docker compose config`, govulncheck, npm audit |
 | `scripts/check.sh --skip-vuln` | same, without the networked vulnerability scans (reported as skipped) |
-| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, compiled-query result equivalence against reference SQL (as `qb_readonly`), the shared query corpus on PostgreSQL, MongoDB and EFL with equal rows, gateway validate/compile with `tenant_column`, access policies (roles, rows, stale plans, `QB_REQUIRE_POLICY`), row-level security and `pg check-role`, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
-| `make dev-keys` / `scripts/dev-keys.sh` | create `.local/api-keys.json` and `.local/dev-api-key` once (app `dev_host`, tenants `alpha_outfitters`+`beta_books`, scopes datasources read/write, query:generate, schema read/write, policy read/write); an older key without the policy scopes is replaced automatically; `--force` adds another key |
+| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, compiled-query result equivalence against reference SQL (as `qb_readonly`), the shared query corpus on PostgreSQL, MongoDB and EFL with equal rows, gateway validate/compile with `tenant_column`, access policies (roles, rows, stale plans, `QB_REQUIRE_POLICY`), row-level security and `pg check-role`, query execution (read-only, cancellation, limits, tenant pools, credentials, audit; and without credentials), the embedded example, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
+| `make dev-keys` / `scripts/dev-keys.sh` | create `.local/api-keys.json` and `.local/dev-api-key` once (app `dev_host`, tenants `alpha_outfitters`+`beta_books`, scopes datasources read/write, query:generate, query:execute, schema read/write, policy read/write); an older key without `query:execute` is replaced automatically; `--force` adds another key |
 | `make up` / `make down` | start/stop the local dev environment (DB on 127.0.0.1:55432, one-shot `migrate`, gateway on 127.0.0.1:8080 with the fake engine) |
+| `QB_EXECUTION=enabled make up` | the same, and the gateway runs queries on the fixture (`credential_ref` `env:QB_DSN_ALPHA_OUTFITTERS__SHOP`) |
+| `go run ./examples/embedded` | host program with an embedded gateway on 127.0.0.1:8090; needs `make up`, the variables are in the file |
 | `make reset-db` | destroy the local volume and re-initialise from fixtures |
 | `make seed` | re-create and re-seed `shop` in the running dev DB, then verify |
 | `make migrate` | apply metadata migrations to the dev DB from the host |
@@ -68,6 +75,7 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `QB_INTROSPECT_DSN=… go run ./cmd/querybridge pg check-role -schema shop [-strict]` | report what the role can do besides reading; exit 1 when it can write or bypass row-level security (`-strict`: also when row-level security is missing) |
 | `go run ./cmd/querybridge pg rls -snapshot s.json -tenant-column C -role R` | print row-level security policies for review; never runs them |
 | `go test ./internal/policy -run '^$' -fuzz FuzzDecode -fuzztime 60s` | fuzz the policy parser (not part of `make check`) |
+| `go test ./internal/pgexec -run '^$' -fuzz FuzzArray -fuzztime 60s` | fuzz the PostgreSQL array parser (not part of `make check`) |
 | `go run ./cmd/querybridge adapters` | print the manifests of the adapters in this build |
 | `go test ./internal/efl -run '^$' -fuzz FuzzParse -fuzztime 60s` | fuzz the EFL parser (not part of `make check`) |
 | `go test ./internal/mongodb -update` | regenerate `internal/mongodb/testdata/golden/` after an intended compiler change — review every diff |
@@ -92,6 +100,16 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `QB_API_KEYS_FILE` | unset | JSON key file (hashes only). Unset ⇒ every `/v1` request is 401; invalid ⇒ startup aborts |
 | `QB_ENGINE` | `unavailable` | `unavailable` (503 `engine_unavailable`), `fake` (deterministic, `simulated: true`) or `model` (LLM pipeline, below) |
 | `QB_REQUIRE_POLICY` | `false` | `true` refuses queries to datasources without an access policy (403 `policy_required`); recommended in production |
+| `QB_EXECUTION` | `disabled` | `enabled` lets the gateway run queries ([guide](api/README.md#6-running-queries)); needs `QB_METADATA_DATABASE_URL`. The other `QB_EXECUTION_*` settings are only read then |
+| `QB_EXECUTION_REQUIRE_RLS` | `false` | `true` refuses database roles that row-level security does not restrict to one tenant; recommended in production. Roles that can write are always refused |
+| `QB_EXECUTION_TIMEOUT` | `20s` | one execution, connecting included; the response's write deadline is this + 10s |
+| `QB_EXECUTION_STATEMENT_TIMEOUT` | `15s` | the statement; ≤ `QB_EXECUTION_TIMEOUT` |
+| `QB_EXECUTION_LOCK_TIMEOUT` | `2s` | waiting for a lock; ≤ `QB_EXECUTION_TIMEOUT` |
+| `QB_EXECUTION_CONCURRENCY` | `16` | queries at once; more get 503 `execution_busy` |
+| `QB_EXECUTION_TENANT_CONCURRENCY` | `4` | the same per tenant; also the connections per tenant credential |
+| `QB_EXECUTION_MAX_POOLS` | `32` | connection pools (one per tenant credential) kept open |
+| `QB_EXECUTION_MAX_ROWS` | `1000` | rows returned, 1–1000; more are cut (`truncated`) |
+| `QB_EXECUTION_MAX_BYTES` | `2097152` | size of the encoded rows, 1 KiB–6 MiB; more is cut |
 | `QB_LLM_PROVIDER` | unset | `model` engine only, required: `anthropic` or `fake` |
 | `QB_LLM_ALLOW_EXTERNAL` | `false` | must be `true` for `anthropic`: every request sends the question and the effective schema, or the part that matches the question, to Anthropic |
 | `QB_LLM_MODEL` | `claude-opus-5-5` | provider model ID |
@@ -115,9 +133,9 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `QB_EMBED_API_KEY` | unset | `openai` only; never logged |
 | `QB_EMBED_QUERY_TIMEOUT` | `3s` | embedding and searching one question; on failure the search is lexical |
 | `QB_EMBED_REFRESH_TIMEOUT` | `2m` | one index refresh |
-| `QB_CREDENTIALS_DIR` | unset | absolute directory for `file:<tenant>/<name>` introspection DSNs |
+| `QB_CREDENTIALS_DIR` | unset | absolute directory for `file:<tenant>/<name>` DSNs |
 | `QB_INTROSPECTION_TIMEOUT` | `30s` | bound for one gateway-side discovery (≤ 5m) |
-| `QB_DSN_<TENANT>__<NAME>` | unset | operator-provided introspection DSNs referenced as `env:QB_DSN_…`; compose sets `QB_DSN_ALPHA_OUTFITTERS__SHOP` (read-only fixture role) |
+| `QB_DSN_<TENANT>__<NAME>` | unset | operator-provided DSNs for introspection and execution, referenced as `env:QB_DSN_…`; compose sets `QB_DSN_ALPHA_OUTFITTERS__SHOP` (read-only fixture role) |
 
 Durations must be positive and ≤ 5m. Invalid values abort startup with every error listed.
 

@@ -1,8 +1,8 @@
 # Integrating with the QueryBridge API (v1, draft)
 
-The contract is [`api/openapi.yaml`](../../api/openapi.yaml). This page is the practical guide. Decisions: [ADR 0007](../adr/0007-api-key-and-principal-headers.md) (authentication), [ADR 0008](../adr/0008-versioned-api-contract-and-typed-errors.md) (versioning and errors), [ADR 0009](../adr/0009-deployment-modes-and-engines.md) (modes and engines), [ADR 0011](../adr/0011-schema-registry-and-introspection.md) (schema registry and introspection), [ADR 0014](../adr/0014-llm-intent-pipeline.md) (model engine), [ADR 0015](../adr/0015-schema-and-vocabulary-retrieval.md) (retrieval and vocabulary), [ADR 0016](../adr/0016-graph-schema-retrieval.md) (join paths), [ADR 0017](../adr/0017-adapter-platform.md) (adapters), [ADR 0018](../adr/0018-policy-engine.md) (access policies).
+The contract is [`api/openapi.yaml`](../../api/openapi.yaml). This page is the practical guide. Decisions: [ADR 0007](../adr/0007-api-key-and-principal-headers.md) (authentication), [ADR 0008](../adr/0008-versioned-api-contract-and-typed-errors.md) (versioning and errors), [ADR 0009](../adr/0009-deployment-modes-and-engines.md) (modes and engines), [ADR 0011](../adr/0011-schema-registry-and-introspection.md) (schema registry and introspection), [ADR 0014](../adr/0014-llm-intent-pipeline.md) (model engine), [ADR 0015](../adr/0015-schema-and-vocabulary-retrieval.md) (retrieval and vocabulary), [ADR 0016](../adr/0016-graph-schema-retrieval.md) (join paths), [ADR 0017](../adr/0017-adapter-platform.md) (adapters), [ADR 0018](../adr/0018-policy-engine.md) (access policies), [ADR 0019](../adr/0019-query-execution.md) (running queries).
 
-> **Current capability:** the contract, authentication, tenant isolation, datasource registration and the schema registry (introspection, versioned snapshots, diffs, overrides) are real. Generate and validate plan against the registered schema. They validate `qb.ir/v1` and compile it to a parameterized query for the datasource's kind (PostgreSQL, a subset for MongoDB, or the EFL filter language), scoped to the caller's tenant when the datasource has a `tenant_column`, and restricted to what its [access policy](../policy/README.md) grants the caller. The IR comes from the `unavailable` engine (production default, 503), the deterministic **fake** engine (`QB_ENGINE=fake`, `simulated: true`), or the **model** engine (`QB_ENGINE=model`). The model engine sends the effective schema (complete when small, otherwise the part that matches the question) and the question to a model provider: Anthropic, which needs `QB_LLM_ALLOW_EXTERNAL=true`, or the scripted `fake` provider (`simulated: true`). It repairs invalid answers a bounded number of times and fails closed. Its answers have not yet been evaluated against real questions.
+> **Current capability:** the contract, authentication, tenant isolation, datasource registration and the schema registry (introspection, versioned snapshots, diffs, overrides) are real. Generate and validate plan against the registered schema. They validate `qb.ir/v1` and compile it to a parameterized query for the datasource's kind (PostgreSQL, a subset for MongoDB, or the EFL filter language), scoped to the caller's tenant when the datasource has a `tenant_column`, and restricted to what its [access policy](../policy/README.md) grants the caller. If the operator allows it, the gateway also [runs queries](#6-running-queries) on PostgreSQL. The IR comes from the `unavailable` engine (production default, 503), the deterministic **fake** engine (`QB_ENGINE=fake`, `simulated: true`), or the **model** engine (`QB_ENGINE=model`). The model engine sends the effective schema (complete when small, otherwise the part that matches the question) and the question to a model provider: Anthropic, which needs `QB_LLM_ALLOW_EXTERNAL=true`, or the scripted `fake` provider (`simulated: true`). It repairs invalid answers a bounded number of times and fails closed. Its answers have not yet been evaluated against real questions.
 
 ## 1. Get an API key
 ```bash
@@ -12,7 +12,7 @@ go run ./cmd/querybridge keygen -keys-file /etc/querybridge/api-keys.json \
   -scope schema:read -scope schema:write -scope policy:read -scope policy:write
 # prints qbk_<id>.<secret> once — store it in your server's secret manager
 ```
-The key file contains only hashes. Point the gateway at it with `QB_API_KEYS_FILE`. Keys that serve end users need only `datasources:read` and `query:generate`; keep the write and policy scopes for an administration key. Locally, `make up` creates `.local/dev-api-key` for you.
+The key file contains only hashes. Point the gateway at it with `QB_API_KEYS_FILE`. Keys that serve end users need only `datasources:read` and `query:generate`, and `query:execute` if the gateway runs queries; keep the write and policy scopes for an administration key. Locally, `make up` creates `.local/dev-api-key` for you.
 
 ## 2. Call from your server, never from a browser
 Every `/v1` request carries:
@@ -47,12 +47,12 @@ A complete runnable walkthrough, including the rejection cases, is in [`sdk/type
 |---|---|---|
 | `GET /v1/whoami` | any | Server-derived principal, engine, `execution_enabled` |
 | `GET /v1/adapters` | `datasources:read` | Datasource kinds and what each supports |
-| `POST /v1/datasources` | `datasources:write` | `generation_only` (default, no credentials) or `execution` (needs `credential_ref`, currently 403 `execution_disabled`) |
+| `POST /v1/datasources` | `datasources:write` | `generation_only` (default, no credentials) or `execution` (needs `credential_ref`; 403 `execution_disabled` unless the gateway [runs queries](#6-running-queries)) |
 | `GET /v1/datasources?limit=&cursor=` | `datasources:read` | Tenant-scoped, ordered by id; page with `next_cursor` |
 | `GET /v1/datasources/{id}` | `datasources:read` | Another tenant's id returns 404 |
 | `POST /v1/queries/generate` | `query:generate` | `{datasource_id, question, options.max_rows}` returns canonical `qb.ir/v1` plus the compiled query, or a clarification. Needs a registered schema (409 `schema_not_registered`); engine output that does not validate is 502 `generation_failed`. Model engine: 422 `question_unsupported` (not a read query, or declined), 422 `prompt_budget_exceeded`, 504 `generation_timeout`; responses carry `generation` provenance |
 | `POST /v1/queries/validate` | `query:generate` | Revalidates (edited) `qb.ir/v1` and returns `issues`, or the canonical IR, compiled query and `plan_id` |
-| `POST /v1/queries/execute` | `query:execute` | Checks the query against the current schema and policy, and `plan_id` if given, then 403 `execution_disabled` (generation-only mode) |
+| `POST /v1/queries/execute` | `query:execute` | Checks the query against the current schema and policy, and `plan_id` if given, then [runs it](#6-running-queries), or answers 403 `execution_disabled` in generation-only mode |
 | `PATCH /v1/datasources/{id}` | `datasources:write` | Update `description`, `introspection_credential_ref` and/or `tenant_column` (`null` clears either) |
 | `GET /v1/datasources/{id}/schema` | `schema:read` | Effective schema: the latest snapshot with overrides applied, cut down to what the caller may query, plus `issues` |
 | `POST /v1/datasources/{id}/schema/discover` | `schema:write` | `{schemas:[…]}`. The gateway introspects using `introspection_credential_ref`. Returns 201 for a new version, 200 if unchanged |
@@ -130,12 +130,67 @@ await qb.refreshSearchIndex(ds.id);   // only if the gateway has an embedding pr
 | 404 / 405 / 409 | `not_found`, `method_not_allowed`, `conflict`, `introspection_not_configured` (409), `schema_not_registered` (409), `tenant_scope_required` (409), `plan_changed` (409) |
 | 413 / 415 | `payload_too_large` (64 KiB; snapshots 4 MiB; overrides and policies 1 MiB), `unsupported_media_type` |
 | 422 | `question_unsupported`, `prompt_budget_exceeded` (generate), `invalid_query` (execute; `details` lists the issues) |
-| 502 | `introspection_failed`, `generation_failed`, `embedding_failed` |
-| 503 | `engine_unavailable`, `service_unavailable` |
-| 504 | `generation_timeout` |
+| 502 | `introspection_failed`, `generation_failed`, `embedding_failed`, `execution_failed` |
+| 503 | `engine_unavailable`, `service_unavailable`, `execution_busy` (retry later) |
+| 504 | `generation_timeout`, `execution_timeout` |
 | 500 | `internal_error` |
 
 Quote `request_id` (also in the `X-Request-Id` header) when reporting problems.
 
-## 6. Compatibility
+## 6. Running queries
+By default the gateway only returns queries, and your application runs them with its own credentials. It can also run them itself, on PostgreSQL.
+
+**Turn it on (operator).** Set `QB_EXECUTION=enabled` ([all settings](../development.md#gateway-configuration)). Create a role that can only read, check it with `querybridge pg check-role`, turn on row-level security ([guide](../policy/README.md#postgresql-the-second-barrier)) and set `QB_EXECUTION_REQUIRE_RLS=true`. Provide the role's DSN in the tenant's namespace, as for [discovery](#4-registering-a-schema): `QB_DSN_<TENANT>__<NAME>`, or `<tenant>/<name>` in `QB_CREDENTIALS_DIR`. A file can be replaced while the gateway runs.
+
+**Register the datasource** for execution, store its schema, and store an [access policy](../policy/README.md); without a policy nothing runs. The mode of a datasource cannot be changed later.
+```ts
+const ds = await admin.createDatasource({ name: "shop", kind: "postgresql", mode: "execution",
+  credential_ref: "env:QB_DSN_ALPHA_OUTFITTERS__SHOP", tenant_column: "tenant_id" });
+```
+
+**Run a reviewed plan.** Send the IR, not the SQL. The gateway checks and compiles it again. With `plan_id` it only runs what the user has seen.
+```ts
+const plan = await qb.validate({ datasource_id: ds.id, ir: editedIr });
+const res = await qb.execute({ datasource_id: ds.id, ir: plan.ir!, plan_id: plan.plan_id });
+if (res.truncated) { /* tell the user that rows are missing */ }
+```
+`res.rows` is a list of rows, each a list of values in the order of `res.columns`. `truncated` is true when the gateway's limit on rows or bytes cut the result. It does not tell whether there are more rows than the query's own `limit`.
+
+**Values** arrive without loss:
+
+| `category` | JSON |
+|---|---|
+| `integer` | number; a string beyond ±(2^53 − 1) |
+| `decimal` | string, `"10.50"` |
+| `float` | number; `"NaN"`, `"Infinity"`, `"-Infinity"` as strings |
+| `boolean` | `true` or `false` |
+| `timestamptz` | string in UTC, `"2026-03-15T10:30:00.123456Z"` |
+| `timestamp` | the same without `Z`, because PostgreSQL does not know the zone |
+| `date`, `time`, `interval` | string, ISO 8601: `"2026-03-15"`, `"10:30:00"`, `"P1DT2H"` |
+| `text`, `enum`, `uuid` | string |
+| `json` | string with the JSON text; parse it yourself, since numbers in it may be large |
+| `binary` | string, `"\\x00ff"` |
+| `other` | string with PostgreSQL's text, also for arrays |
+| arrays | array of the above, nested for more dimensions |
+
+NULL is `null`. `infinity` and years BC stay PostgreSQL text.
+
+**When it does not run:**
+- `execution_disabled` (403): the gateway, the datasource or its kind does not execute. `whoami().execution_enabled` and `execution` in `listAdapters()` tell in advance.
+- `execution_busy` (503): too many queries at once, in total or for your tenant. Nothing ran; try again later.
+- `execution_timeout` (504): stopped at a deadline. Add a filter.
+- `execution_failed` (502): the credential is missing, the role has too many rights, or the database reported an error. The operator finds the reason in the log by `request_id`.
+- `service_unavailable` (503): among others, the attempt could not be recorded, so nothing ran.
+
+Aborting the request (`signal`) or a timeout in the SDK (`executeTimeoutMs`, 35 s) stops the query in the database.
+
+**Audit.** The table `qb_meta.execution_audit` in the metadata store has every attempt: when, tenant, subject, roles, application, key, datasource, `plan_id`, policy revision, outcome, number of rows and duration. It has no values and no query text. `started` without `finished` means that the outcome is unknown. Requests that are refused before that (wrong key, missing scope, malformed body) are only in the request log.
+```sql
+SELECT at, tenant_id, subject, datasource_id, event, outcome, row_count, duration_ms
+FROM qb_meta.execution_audit WHERE at > now() - interval '1 day' ORDER BY id;
+```
+
+**Inside a Go program.** `pkg/querybridge` gives you the same gateway as an `http.Handler`, with the same settings and API. [`examples/embedded`](../../examples/embedded/main.go) mounts it behind the host's login. The host must remove the client's `QB-*` headers and set its own. The gateway then runs in your process and shares its memory; use the separate service if your process should not hold the credentials.
+
+## 7. Compatibility
 v1 changes are additive. While the spec is `-draft`, breaking changes are possible and are listed in [CHANGELOG.md](CHANGELOG.md). `/v1/queries/*` use `qb.ir/v1`, specified in [docs/ir/README.md](../ir/README.md) and published as the `IRv1Query` schema. The provisional `qb.ir/v0-draft` was removed in 1.0.0-draft.4. Plans can also be checked offline with `querybridge ir validate`.

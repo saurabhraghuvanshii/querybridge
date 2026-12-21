@@ -107,7 +107,7 @@ A datasource with a policy also needs a `tenant_column`; otherwise the answer is
 ## Reviewing and running a plan
 `generate` and `validate` return a `plan_id`. It stands for this query, for this caller, under this schema and policy. Send it back when you act on the plan. If anything has changed, the answer is 409 `plan_changed`: validate again and show the new plan.
 
-Execution is not available yet. `POST /v1/queries/execute` makes all these checks and then returns 403 `execution_disabled`. If your application runs the SQL itself, call `validate` immediately before, for the same user.
+`POST /v1/queries/execute` makes all these checks again and runs the query, if the operator has enabled execution ([guide](../api/README.md#6-running-queries)). If your application runs the SQL itself, call `validate` immediately before, for the same user.
 
 ## PostgreSQL: the second barrier
 The policy is applied by the gateway. Configure the database so that a mistake there does not expose data:
@@ -126,7 +126,7 @@ querybridge pg rls -snapshot shop.schema.json -tenant-column tenant_id -role rea
 ```
 This only prints SQL. Read it, try it on a copy, and let an administrator run it. Row-level security affects **every** role that is not the table's owner, so other applications see no rows until they have a policy of their own.
 
-Every transaction then has to set the tenant; without it no row is visible:
+Every transaction then has to set the tenant; without it no row is visible. The gateway does this when it runs queries, and with `QB_EXECUTION_REQUIRE_RLS=true` it refuses a role that is not restricted this way. In your own code:
 ```sql
 BEGIN READ ONLY;
 SELECT set_config('qb.tenant', $1, true);   -- true: only for this transaction

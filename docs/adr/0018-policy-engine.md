@@ -22,7 +22,7 @@ Until now every caller of a tenant could query every column that was not hidden 
 
 **No policy: allow with a warning** (owner's decision). Existing installations keep working. `QB_REQUIRE_POLICY=true` refuses instead. Execution always needs a policy.
 
-**The database as a second barrier.** `internal/pgguard` opens read-only transactions that carry the tenant, checks what a role can do, and writes row-level security policies. An administrator runs the SQL; the gateway never does. Execution (phase 11) will use the transactions.
+**The database as a second barrier.** `internal/pgguard` opens read-only transactions that carry the tenant, checks what a role can do, and writes row-level security policies. An administrator runs the SQL; the gateway never does. Execution uses the transactions ([ADR 0019](0019-query-execution.md)).
 
 ## Evidence
 - The 10 row cases return the same rows on PostgreSQL as the same condition written into the query, and MongoDB and EFL return the same rows as PostgreSQL for those they support.

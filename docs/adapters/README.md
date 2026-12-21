@@ -91,7 +91,8 @@ It **cannot** show that a query returns the right rows. For that, run `conforman
 - Raise the adapter's own `Version` when its output changes. Hosts may store compiled queries.
 - Changing a dialect in a way that breaks its readers needs a new dialect name, such as `efl/2`.
 - Removing an adapter leaves its datasources registered. Generate and validate then return 503 `service_unavailable` for them.
-- **Not part of the contract yet:** running queries and resolving vocabulary. No adapter does either, and query execution is a later phase. They will be separate optional interfaces.
+- **Running queries** is the optional interface `adapter.Executor`. Only PostgreSQL implements it. An executor must only read, stop the query when the context ends, limit time, rows and memory, and hide database messages; `internal/pgexec` is the example. Without it `execute` returns 403 `execution_disabled` and the host runs the query.
+- **Not part of the contract yet:** resolving vocabulary.
 
 ## Same query, different systems
 Adapters agree on the IR's semantics, not on everything their systems do. Remaining differences are listed per adapter. The most common one is text order, which follows each system's collation.

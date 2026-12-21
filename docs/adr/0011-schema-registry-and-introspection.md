@@ -57,4 +57,4 @@ Later phases (retrieval, graph paths, IR validation, compilation) need a trusted
 ## Consequences
 - Later phases consume `EffectiveSchema` and must treat names, comments and check expressions as **untrusted text**. A visible table's comment may mention hidden objects; for example, the `orders` comment names `total_amount`.
 - Integer id columns advertise `sum`/`avg`, because capabilities are type-level. Semantic restrictions arrive with vocabulary and policy (phases 07 and 10).
-- The execution `credential_ref` from Phase 02 is not yet tenant-namespaced. Phase 11 must apply the same rules.
+- The execution `credential_ref` from Phase 02 is not yet tenant-namespaced. Phase 11 must apply the same rules. (Done.)

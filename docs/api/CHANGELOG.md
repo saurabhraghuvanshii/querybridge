@@ -1,5 +1,13 @@
 # API changelog
 
+## 1.0.0-draft.10 (phase 11)
+Additive. A gateway without `QB_EXECUTION=enabled` answers as before.
+- `execute` can run queries on PostgreSQL ([guide](README.md#6-running-queries)): 200 with `ExecuteResponse` (`columns`, `rows`, `row_count`, `truncated`, `duration_ms`, and the query, schema and policy it ran under).
+- `mode: "execution"` can be registered when execution is enabled. `credential_ref` must then be in the tenant's namespace, and the kind must support execution (400 otherwise).
+- `Adapter.execution` says whether this gateway runs queries of a kind.
+- New error codes: `execution_busy` (503), `execution_timeout` (504), `execution_failed` (502). `execution_disabled` also covers datasources and kinds that are not executed.
+- SDK: `execute()` returns `ExecuteResponse` instead of `unknown` and has its own deadline, `executeTimeoutMs`. New type `Cell`.
+
 ## 1.0.0-draft.9 (phase 10)
 Datasources without a policy behave as before, with one more warning. Exceptions are marked **changed**.
 - New endpoints `GET` / `PUT /v1/datasources/{id}/policy` and scopes `policy:read`, `policy:write` ([guide](../policy/README.md)). Existing keys do not have the scopes; create a new key.

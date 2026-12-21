@@ -23,3 +23,4 @@ Phase 01 records are **proposed** until the owner approves the phase.
 | [0016](0016-graph-schema-retrieval.md) | Graph-based schema retrieval: connecting tables, safe join routes, ambiguity | proposed |
 | [0017](0017-adapter-platform.md) | Adapter platform: one contract, declared capabilities, a custom DSL and MongoDB | proposed |
 | [0018](0018-policy-engine.md) | Policy engine: grants per role, schema cut before use, row conditions in every adapter, plan IDs, PostgreSQL as second barrier | proposed |
+| [0019](0019-query-execution.md) | Query execution: off by default, only freshly authorized plans, tenant pools, deadlines, caps, audit; embedded gateway | proposed |
