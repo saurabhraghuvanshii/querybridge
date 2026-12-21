@@ -15,7 +15,7 @@ const (
 	// Dialect names the language version in compiled queries.
 	Dialect = "efl/1"
 	// Version is the EFL adapter's version.
-	Version = "1.0.0"
+	Version = "1.1.0"
 )
 
 // Adapter serves "efl" datasources: row queries over one resource.
@@ -24,7 +24,7 @@ type Adapter struct{}
 // Manifest implements adapter.Adapter.
 func (Adapter) Manifest() adapter.Manifest {
 	c := adapter.Capabilities{
-		TenantScope: true, Rows: true, OrderBy: true, NullsFirst: true, Offset: true, CaseInsensitive: true,
+		TenantScope: true, RowFilters: true, Rows: true, OrderBy: true, NullsFirst: true, Offset: true, CaseInsensitive: true,
 		Logic: []ir.Op{ir.OpAnd, ir.OpOr, ir.OpNot},
 	}
 	for _, cat := range schema.AllCategories() {
@@ -95,23 +95,33 @@ func (c *compiler) statement(res *schema.Resource) (*Statement, error) {
 		outputs[o.As] = o.Field
 		s.Show = append(s.Show, o)
 	}
-	var tenant Cond
+	var conds []Cond
 	if t := c.req.Tenant; t != nil {
 		if err := c.req.Schema.CheckTextTenant(t, res.ID, "/resource"); err != nil {
 			return nil, err
 		}
-		tenant = &Test{Field: t.Column, Op: Eq, Params: []int{c.param(TypeText, t.Value)}}
-		s.Where = tenant
+		conds = append(conds, &Test{Field: t.Column, Op: Eq, Params: []int{c.param(TypeText, t.Value)}})
+	}
+	if f := c.req.RowFilters[res.ID]; f != nil {
+		r, err := c.cond(f, "/resource")
+		if err != nil {
+			return nil, err
+		}
+		conds = append(conds, r)
 	}
 	if q.Where != nil {
 		w, err := c.cond(q.Where, "/where")
 		if err != nil {
 			return nil, err
 		}
-		s.Where = w
-		if tenant != nil {
-			s.Where = &Logic{Args: []Cond{tenant, w}}
-		}
+		conds = append(conds, w)
+	}
+	switch len(conds) {
+	case 0:
+	case 1:
+		s.Where = conds[0]
+	default:
+		s.Where = &Logic{Args: conds}
 	}
 	for i := range q.OrderBy {
 		o := &q.OrderBy[i]

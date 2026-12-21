@@ -39,7 +39,7 @@ const (
 	// Dialect is the dialect name reported with compiled queries.
 	Dialect = "mongodb"
 	// Version is the MongoDB adapter's version.
-	Version = "1.0.0"
+	Version = "1.1.0"
 	// reserved prefixes fields the pipeline adds to documents.
 	reserved = "__qb_"
 	// maxDecimalDigits is the precision of BSON Decimal128.
@@ -55,7 +55,7 @@ type Adapter struct{}
 // would sort alphabetically, not in declaration order), arrays, binary.
 func (Adapter) Manifest() adapter.Manifest {
 	c := adapter.Capabilities{
-		TenantScope: true, Rows: true, Aggregates: true, Having: true, OrderBy: true, NullsFirst: true, Offset: true,
+		TenantScope: true, RowFilters: true, Rows: true, Aggregates: true, Having: true, OrderBy: true, NullsFirst: true, Offset: true,
 		CaseInsensitive: true, CaseSensitive: true,
 		Logic:     []ir.Op{ir.OpAnd, ir.OpOr, ir.OpNot, ir.OpExists},
 		FieldHops: ir.MaxPathHops, ExistsHops: ir.MaxPathHops,
@@ -150,7 +150,8 @@ func (c *compiler) param(typ string, v any) string {
 	return "$$p" + strconv.Itoa(len(c.params))
 }
 
-// open starts a pipeline over resource, restricted by conds and the tenant.
+// open starts a pipeline over resource, restricted by conds, the tenant
+// and the policy's row filter.
 func (c *compiler) open(resource, path string, conds []any) (*scope, error) {
 	if err := c.req.Schema.CheckTextTenant(c.req.Tenant, resource, path); err != nil {
 		return nil, err
@@ -162,6 +163,16 @@ func (c *compiler) open(resource, path string, conds []any) (*scope, error) {
 		conds = append([]any{op("$eq", "$"+t.Column, c.tenant)}, conds...)
 	}
 	sc := &scope{resource: resource, byPath: map[string]joined{}}
+	if f := c.req.RowFilters[resource]; f != nil {
+		e, err := c.pred(f, sc, path, nil)
+		if err != nil {
+			return nil, err
+		}
+		if len(sc.stages) > 0 {
+			return nil, notValidated(path, "row filters cannot use related resources")
+		}
+		conds = append(conds, e)
+	}
 	sc.match(conds)
 	return sc, nil
 }

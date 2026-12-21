@@ -332,11 +332,13 @@ func (is *issues) add(path, code, msg string) {
 
 func (is *issues) ok() bool { return len(is.list) == 0 }
 
+var pointerEscaper = strings.NewReplacer("~", "~0", "/", "~1")
+
 // ptr appends a JSON pointer token (RFC 6901 escaping) to path.
 func ptr(path string, tok any) string {
 	switch t := tok.(type) {
 	case string:
-		return path + "/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(t)
+		return path + "/" + pointerEscaper.Replace(t)
 	case int:
 		return path + "/" + strconv.Itoa(t)
 	default:

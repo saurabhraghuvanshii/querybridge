@@ -77,6 +77,81 @@ type Case struct {
 	Ordered bool   // the order is total: compare rows in order
 	MinRows int    // guards against comparing two empty results
 	IR      string
+	// RowFilters are policy row conditions: resource ID to predicate.
+	RowFilters map[string]string
+	// SameAs, when set, is a query that returns the same rows without
+	// RowFilters.
+	SameAs string
+}
+
+// Request prepares c for compilation.
+func (f *Fixture) Request(t testing.TB, c Case) adapter.Request {
+	t.Helper()
+	req := adapter.Request{Query: f.Parse(t, c.IR), Schema: f.Schema, Now: Now}
+	if c.Tenant != "" {
+		req.Tenant = &adapter.TenantScope{Column: "tenant_id", Value: c.Tenant}
+	}
+	for id, p := range c.RowFilters {
+		if req.RowFilters == nil {
+			req.RowFilters = map[string]*ir.Predicate{}
+		}
+		req.RowFilters[id] = f.Filter(t, id, p)
+	}
+	return req
+}
+
+// Filter returns the predicate p over resource as a policy would supply it.
+func (f *Fixture) Filter(t testing.TB, resource, p string) *ir.Predicate {
+	t.Helper()
+	return f.Parse(t, `{"version":"qb.ir/v1","resource":"`+resource+`","limit":1,"select":[`+idCol+`],"where":`+p+`}`).Where
+}
+
+// rowCases returns queries under a policy's row conditions. A condition
+// must hold wherever the resource is read, or rows could be counted, joined
+// or tested for existence that cannot be selected.
+func rowCases() []Case {
+	filtered := func(name string, minRows int, filters map[string]string, irDoc, same string) Case {
+		c := shopCase("policy rows: "+name, minRows, irDoc)
+		c.RowFilters, c.SameAs = filters, same
+		return c
+	}
+	count := func(resource, where string) string {
+		s := `{"version":"qb.ir/v1","resource":"` + resource + `","limit":1,"aggregates":[{"fn":"count","as":"n"}]`
+		if where != "" {
+			s += `,"where":` + where
+		}
+		return s + `}`
+	}
+	const (
+		shipped   = `{"op":"eq","field":{"column":"status"},"value":"shipped"}`
+		delivered = `{"op":"eq","field":{"column":"status"},"value":"delivered"}`
+		gold      = `{"op":"eq","field":{"column":"tier"},"value":"gold"}`
+		either    = `{"op":"or","args":[` + shipped + `,` + delivered + `]}`
+		some      = `{"op":"or","args":[{"op":"gt","field":{"column":"id"},"value":0},{"op":"is_not_null","field":{"column":"currency"}}]}`
+	)
+	orders := func(p string) map[string]string { return map[string]string{"shop.orders": p} }
+	return []Case{
+		filtered("the queried resource", 5, orders(shipped), rows("shop.orders", idCol, "", ""), rows("shop.orders", idCol, shipped, "")),
+		filtered("a condition of the query cannot undo them", 5, orders(either), rows("shop.orders", idCol, some, ""),
+			rows("shop.orders", idCol, `{"op":"and","args":[`+either+`,`+some+`]}`, "")),
+		filtered("contradiction", 0, orders(shipped), rows("shop.orders", idCol, delivered, ""), rows("shop.orders", idCol, `{"op":"lt","field":{"column":"id"},"value":0}`, "")),
+		filtered("hostile value", 0, orders(`{"op":"eq","field":{"column":"currency"},"value":"' OR true OR ''='"}`), rows("shop.orders", idCol, "", ""), ""),
+		filtered("aggregate", 1, orders(shipped), count("shop.orders", ""), count("shop.orders", shipped)),
+		// A related row that may not be seen is missing, not an error.
+		filtered("related row", 1, map[string]string{"shop.customers": gold},
+			count("shop.orders", `{"op":"is_null","field":{"via":[`+relOrderCustomer+`],"column":"id"}}`),
+			count("shop.orders", `{"op":"ne","field":{"via":[`+relOrderCustomer+`],"column":"tier"},"value":"gold"}`)),
+		filtered("related row in between", 1, orders(shipped),
+			count("shop.order_items", `{"op":"is_null","field":{"via":[`+relItemOrder+`,`+relOrderCustomer+`],"column":"id"}}`),
+			count("shop.order_items", `{"op":"ne","field":{"via":[`+relItemOrder+`],"column":"status"},"value":"shipped"}`)),
+		filtered("exists", 5, orders(delivered), rows("shop.customers", idCol, `{"op":"exists","path":[`+relCustomerOrder+`]}`, ""),
+			rows("shop.customers", idCol, `{"op":"exists","path":[`+relCustomerOrder+`],"where":`+delivered+`}`, "")),
+		filtered("exists in between", 1, orders(either), rows("shop.customers", idCol, `{"op":"exists","path":[`+relCustomerOrder+`,`+relOrderRefund+`]}`, ""),
+			rows("shop.customers", idCol, `{"op":"exists","path":[`+relCustomerOrder+`],"where":{"op":"and","args":[`+either+`,{"op":"exists","path":[`+relOrderRefund+`]}]}}`, "")),
+		filtered("two resources at once", 1, map[string]string{"shop.orders": shipped, "shop.customers": gold},
+			rows("shop.customers", idCol, `{"op":"exists","path":[`+relCustomerOrder+`]}`, ""),
+			rows("shop.customers", idCol, `{"op":"and","args":[`+gold+`,{"op":"exists","path":[`+relCustomerOrder+`],"where":`+shipped+`}]}`, "")),
+	}
 }
 
 const (
@@ -250,5 +325,5 @@ func Cases() []Case {
 			"group_by":[{"field":{"column":"seen_at"},"bucket":"`+unit+`","as":"b"}],"aggregates":[{"fn":"count","as":"n"},{"fn":"min","field":{"column":"id"},"as":"first"}],
 			"order_by":[{"ref":"b"}]}`))
 	}
-	return cases
+	return append(cases, rowCases()...)
 }

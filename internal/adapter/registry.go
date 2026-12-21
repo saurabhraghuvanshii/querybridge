@@ -111,7 +111,7 @@ func (r *Registry) Compile(ctx context.Context, kind string, req Request) (*Comp
 	if err != nil {
 		return nil, nil, err
 	}
-	issues, err := negotiate(m, req.Query)
+	issues, err := unsupported(m, req)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -135,6 +135,45 @@ func (r *Registry) Compile(ctx context.Context, kind string, req Request) (*Comp
 	return &Compiled{Dialect: m.Dialect, Text: out.Text, Params: out.Params, Columns: cols}, nil, nil
 }
 
+// unsupported lists what the query and the row filters need but m does not
+// declare.
+func unsupported(m Manifest, req Request) ([]ir.Issue, error) {
+	issues, err := negotiate(m, req.Query)
+	if err != nil {
+		return nil, err
+	}
+	more, err := rowFilterIssues(m, req)
+	return append(issues, more...), err
+}
+
+// checkRowFilter rejects what a row filter must not contain: it applies to
+// one row of one resource.
+func checkRowFilter(resource string, p *ir.Predicate) error {
+	bad := errors.New("adapter: invalid row filter for " + resource)
+	if p == nil || p.Op == ir.OpExists || p.Ref != "" {
+		return bad
+	}
+	if p.Field != nil {
+		if r := p.Field.Resolved(); len(p.Field.Via) > 0 || r == nil || r.Resource != resource {
+			return bad
+		}
+		return nil
+	}
+	children := p.Args
+	if p.Op == ir.OpNot {
+		children = []*ir.Predicate{p.Arg}
+	}
+	if len(children) == 0 {
+		return bad
+	}
+	for _, a := range children {
+		if err := checkRowFilter(resource, a); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CheckRequest verifies what every adapter relies on.
 func CheckRequest(req Request) error {
 	switch {
@@ -146,6 +185,11 @@ func CheckRequest(req Request) error {
 		return errors.New("adapter: Request.Now is required")
 	case req.Tenant != nil && (!schema.ValidIdentifier(req.Tenant.Column) || req.Tenant.Value == ""):
 		return errors.New("adapter: invalid tenant scope")
+	}
+	for id, p := range req.RowFilters {
+		if err := checkRowFilter(id, p); err != nil {
+			return err
+		}
 	}
 	if _, err := ir.LoadTimezone(req.Query.Timezone); err != nil {
 		return &Error{Path: "/timezone", Code: CodeNotValidated, Message: err.Error()}
@@ -167,7 +211,7 @@ func Preflight(ctx context.Context, m Manifest, req Request) error {
 	if req.Tenant != nil && !m.Capabilities.TenantScope {
 		return &Error{Code: CodeTenantScope, Message: m.Kind + " datasources cannot restrict queries to one tenant"}
 	}
-	issues, err := negotiate(m, req.Query)
+	issues, err := unsupported(m, req)
 	if err != nil {
 		return err
 	}

@@ -6,7 +6,7 @@
 //
 // Run checks that the adapter compiles everything its manifest declares,
 // refuses everything else, never puts a value into query text, always binds
-// the tenant, honours cancellation and is deterministic. It cannot check
+// the tenant and policy row conditions, honours cancellation and is deterministic. It cannot check
 // that a query returns the right rows: for that, run Cases against the real
 // system, as test/integration does for PostgreSQL, MongoDB and EFL.
 package conformance
@@ -52,6 +52,7 @@ func Run(t *testing.T, a adapter.Adapter) {
 	t.Run("corpus", s.corpus)
 	t.Run("capabilities", s.capabilities)
 	t.Run("tenant", s.tenant)
+	t.Run("policy rows", s.policyRows)
 	t.Run("requests", s.requests)
 	t.Run("concurrency", s.concurrency)
 }
@@ -82,7 +83,7 @@ func (s *suite) check(t testing.TB, req adapter.Request) (*adapter.Compiled, boo
 	if err != nil {
 		t.Fatal(err)
 	}
-	refused := adapter.Negotiate(s.m, req.Query)
+	refused := adapter.NegotiateRequest(s.m, req)
 	got, issues, err := s.reg.Compile(context.Background(), s.m.Kind, req)
 	if err != nil {
 		t.Errorf("Compile failed: %v", err)
@@ -116,7 +117,10 @@ func (s *suite) corpus(t *testing.T) {
 	supported := 0
 	for _, c := range Cases() {
 		t.Run(c.Name, func(t *testing.T) {
-			if _, ok := s.check(t, s.request(t, c.Fixture, c.IR, c.Tenant)); ok {
+			if !s.m.Capabilities.TenantScope {
+				c.Tenant = ""
+			}
+			if _, ok := s.check(t, s.fixtures[c.Fixture].Request(t, c)); ok {
 				supported++
 			}
 		})
@@ -283,6 +287,44 @@ func (s *suite) tenant(t *testing.T) {
 			t.Errorf("text depends on the tenant:\n%s\n%s", texts[0], texts[1])
 		}
 	})
+}
+
+// policyRows checks that row filters are never dropped: an adapter applies
+// them with their values as parameters, or refuses the query.
+func (s *suite) policyRows(t *testing.T) {
+	filter := func(value string) map[string]*ir.Predicate {
+		return map[string]*ir.Predicate{"lab.samples": s.fixtures["lab"].Filter(t, "lab.samples",
+			`{"op":"eq","field":{"column":"label"},"value":"`+value+`"}`)}
+	}
+	plain := s.simple(t)
+	base, _, err := s.reg.Compile(context.Background(), s.m.Kind, plain)
+	if err != nil || base == nil {
+		t.Fatalf("got %v, %v", base, err)
+	}
+	var texts []string
+	for _, value := range []string{markText, markText + "'; --"} {
+		req := plain
+		req.RowFilters = filter(value)
+		got, ok := s.check(t, req)
+		if !ok {
+			return // refused by both the registry and the adapter
+		}
+		if !slices.ContainsFunc(got.Params, func(p adapter.Param) bool { return p.Value == value }) || strings.Contains(got.Text, markText) {
+			t.Errorf("value of the row filter is not a parameter: %+v\n%s", got.Params, got.Text)
+		}
+		if got.Text == base.Text {
+			t.Errorf("row filter ignored:\n%s", got.Text)
+		}
+		texts = append(texts, got.Text)
+	}
+	if texts[0] != texts[1] {
+		t.Errorf("text depends on the filter's value:\n%s\n%s", texts[0], texts[1])
+	}
+	other := plain
+	other.RowFilters = map[string]*ir.Predicate{"shop.orders": filter(markText)["lab.samples"]}
+	if out, err := s.a.Compile(context.Background(), other); out != nil || err == nil {
+		t.Errorf("accepted a filter over another resource's columns: %+v, %v", out, err)
+	}
 }
 
 // simple returns a query every adapter supports: ids or a count.

@@ -164,7 +164,7 @@ func TestConformance(t *testing.T) { conformance.Run(t, Adapter{}) }
 go test ./examples/adapters/filterurl -run TestConformance -v
 ```
 
-The log says how much of the shared corpus the adapter supports: `supports 0 of 68 corpus queries`. That is expected here, because each of those queries sorts, renames a field or uses an operator this service lacks. The suite still checks every declared capability on its own, and that all 68 are refused.
+The log says how much of the shared corpus the adapter supports: `supports 0 of 78 corpus queries`. That is expected here, because each of those queries sorts, renames a field or uses an operator this service lacks. The suite still checks every declared capability on its own, and that all 78 are refused.
 
 Try breaking something. Write `p.Value.Text()` into the URL, or remove the tenant block, and run the test again.
 

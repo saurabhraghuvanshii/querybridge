@@ -71,6 +71,10 @@ type Capabilities struct {
 	// TenantScope: the adapter can restrict every resource it reads to one
 	// tenant. Without it, datasources with a tenant column are refused.
 	TenantScope bool `json:"tenant_scope"`
+	// RowFilters: the adapter applies Request.RowFilters to every reference
+	// to the resources they name. Without it, queries that a policy limits
+	// to some rows are refused.
+	RowFilters bool `json:"row_filters"`
 	// Rows and Aggregates are the two query shapes.
 	Rows       bool `json:"rows"`
 	Aggregates bool `json:"aggregates"`
@@ -112,6 +116,13 @@ type Request struct {
 	Now time.Time
 	// Tenant, when non-nil, must restrict every resource the query reads.
 	Tenant *TenantScope
+	// RowFilters maps resource IDs to conditions that every reference to
+	// the resource must satisfy: where the query starts, on a related
+	// resource (as part of the join, so that a row it excludes counts as
+	// missing) and inside exists. They come from the policy. They are
+	// validated, only use columns of the resource itself and may use columns
+	// that the query's author cannot see. Their literals are parameters.
+	RowFilters map[string]*ir.Predicate
 }
 
 // TenantScope restricts every resource reference to rows whose Column

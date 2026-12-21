@@ -89,7 +89,8 @@ func checkPipeline(t *testing.T, p []any, scoped bool) (lookups int) {
 			}
 			if i == 0 && scoped {
 				b, _ := json.Marshal(stage)
-				if name != "$match" || !strings.Contains(string(b), `{"$eq":["$tenant_id","$$p1"]}`) || strings.Contains(string(b), `"$or"`) {
+				const tenant = `{"$eq":["$tenant_id","$$p1"]}`
+				if s := string(b); !strings.HasPrefix(s, `{"$match":{"$expr":`+tenant) && !strings.HasPrefix(s, `{"$match":{"$expr":{"$and":[`+tenant) {
 					t.Fatalf("pipeline does not start with the tenant: %s", b)
 				}
 			}
@@ -107,7 +108,7 @@ func checkPipeline(t *testing.T, p []any, scoped bool) (lookups int) {
 func TestPipelineStructure(t *testing.T) {
 	lookups := 0
 	for _, c := range conformance.Cases() {
-		out, err := compile(t, conformance.Load(t, c.Fixture), c.IR, c.Tenant)
+		out, err := Adapter{}.Compile(context.Background(), conformance.Load(t, c.Fixture).Request(t, c))
 		var ae *adapter.Error
 		if errors.As(err, &ae) && ae.Code == adapter.CodeUnsupported {
 			continue

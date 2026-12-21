@@ -55,6 +55,9 @@ type Options struct {
 	Now time.Time
 	// Tenant, when non-nil, scopes every table reference.
 	Tenant *TenantScope
+	// RowFilters restricts every reference to the tables it names (see
+	// adapter.Request).
+	RowFilters map[string]*ir.Predicate
 }
 
 // Compiled is a parameterized query.
@@ -169,14 +172,40 @@ func (c *compiler) tenantCond(alias, resource, path string) (string, error) {
 	return alias + "." + QuoteIdent(c.opts.Tenant.Column) + " = " + c.tenantRef(), nil
 }
 
-func (c *compiler) newScope(resource, path string) (*scope, string, error) {
+// restrict returns the conditions that every row read from alias must
+// meet: the tenant's and the policy's. They belong wherever the table is
+// referenced: WHERE for the base table, ON for a join.
+func (c *compiler) restrict(alias, resource, path string) ([]string, error) {
+	var conds []string
+	tc, err := c.tenantCond(alias, resource, path)
+	if err != nil {
+		return nil, err
+	}
+	if tc != "" {
+		conds = append(conds, tc)
+	}
+	if f := c.opts.RowFilters[resource]; f != nil {
+		sc := &scope{alias: alias, resource: resource, byPath: map[string]joined{}}
+		p, err := c.pred(f, sc, path, nil)
+		if err != nil {
+			return nil, err
+		}
+		if len(sc.joins) > 0 {
+			return nil, &Error{Path: path, Code: CodeNotValidated, Message: "row filters cannot use related resources"}
+		}
+		conds = append(conds, p)
+	}
+	return conds, nil
+}
+
+func (c *compiler) newScope(resource, path string) (*scope, []string, error) {
 	r := c.sch.Resource(resource)
 	if r == nil {
-		return nil, "", &Error{Path: path, Code: CodeSchemaMismatch, Message: "resource " + resource + " is not in the snapshot"}
+		return nil, nil, &Error{Path: path, Code: CodeSchemaMismatch, Message: "resource " + resource + " is not in the snapshot"}
 	}
 	sc := &scope{alias: c.newAlias(), resource: resource, byPath: map[string]joined{}}
-	cond, err := c.tenantCond(sc.alias, resource, path)
-	return sc, cond, err
+	conds, err := c.restrict(sc.alias, resource, path)
+	return sc, conds, err
 }
 
 func (c *compiler) query(q *ir.Query) (*Compiled, error) {
@@ -184,7 +213,7 @@ func (c *compiler) query(q *ir.Query) (*Compiled, error) {
 	if c.opts.Tenant != nil {
 		c.tenantRef()
 	}
-	sc, tenantCond, err := c.newScope(q.Resource, "/resource")
+	sc, where, err := c.newScope(q.Resource, "/resource")
 	if err != nil {
 		return nil, err
 	}
@@ -245,10 +274,6 @@ func (c *compiler) query(q *ir.Query) (*Compiled, error) {
 		return nil, &Error{Path: "", Code: CodeNotValidated, Message: "query has no outputs"}
 	}
 
-	var where []string
-	if tenantCond != "" {
-		where = append(where, tenantCond)
-	}
 	if q.Where != nil {
 		w, err := c.pred(q.Where, sc, "/where", nil)
 		if err != nil {
@@ -351,12 +376,11 @@ func (c *compiler) field(f *ir.FieldRef, sc *scope, path string) (string, ir.Typ
 			return "", ir.Type{}, err
 		}
 		na := c.newAlias()
-		conds := on(na)
-		if tc, err := c.tenantCond(na, next, sp); err != nil {
+		limits, err := c.restrict(na, next, sp)
+		if err != nil {
 			return "", ir.Type{}, err
-		} else if tc != "" {
-			conds = append(conds, tc)
 		}
+		conds := append(on(na), limits...)
 		sc.joins = append(sc.joins, "LEFT JOIN "+quoteResource(c.sch.Resource(next))+" AS "+na+" ON "+strings.Join(conds, " AND "))
 		sc.byPath[key] = joined{na, next}
 		alias, resource = na, next
@@ -560,12 +584,11 @@ func (c *compiler) exists(p *ir.Predicate, outer *scope, path string) (string, e
 			return "", err
 		}
 		na := c.newAlias()
-		hopConds := on(na)
-		if tc, err := c.tenantCond(na, next, sp); err != nil {
+		limits, err := c.restrict(na, next, sp)
+		if err != nil {
 			return "", err
-		} else if tc != "" {
-			hopConds = append(hopConds, tc)
 		}
+		hopConds := append(on(na), limits...)
 		table := quoteResource(c.sch.Resource(next)) + " AS " + na
 		if i == 0 {
 			from = table

@@ -1011,9 +1011,10 @@ components:
       type: object
       additionalProperties: false
       description: The parts of qb.ir/v1 the adapter compiles. Everything else is refused.
-      required: [tenant_scope, rows, aggregates, having, order_by, nulls_first, offset, arrays, case_insensitive, case_sensitive, logic, field_hops, exists_hops, types]
+      required: [tenant_scope, row_filters, rows, aggregates, having, order_by, nulls_first, offset, arrays, case_insensitive, case_sensitive, logic, field_hops, exists_hops, types]
       properties:
         tenant_scope: { type: boolean, description: "`tenant_column` can be used." }
+        row_filters: { type: boolean, description: "Row conditions of access policies can be applied. Otherwise queries they affect are refused." }
         rows: { type: boolean, description: Row queries (`select`). }
         aggregates: { type: boolean, description: "Aggregate queries (`group_by`, `aggregates`)." }
         having: { type: boolean }

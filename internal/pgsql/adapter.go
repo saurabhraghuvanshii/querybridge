@@ -9,7 +9,7 @@ import (
 )
 
 // Version is the PostgreSQL adapter's version.
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 // Adapter serves "postgresql" datasources. It supports the whole IR.
 type Adapter struct{}
@@ -26,7 +26,7 @@ func WithDiscovery(d adapter.SchemaDiscoverer) adapter.Adapter {
 // Manifest implements adapter.Adapter.
 func (Adapter) Manifest() adapter.Manifest {
 	c := adapter.Capabilities{
-		TenantScope: true, Rows: true, Aggregates: true, Having: true, OrderBy: true, NullsFirst: true, Offset: true,
+		TenantScope: true, RowFilters: true, Rows: true, Aggregates: true, Having: true, OrderBy: true, NullsFirst: true, Offset: true,
 		Arrays: true, CaseInsensitive: true, CaseSensitive: true,
 		Logic:     []ir.Op{ir.OpAnd, ir.OpOr, ir.OpNot, ir.OpExists},
 		FieldHops: ir.MaxPathHops, ExistsHops: ir.MaxPathHops,
@@ -43,7 +43,7 @@ func (a Adapter) Compile(ctx context.Context, req adapter.Request) (*adapter.Out
 	if err := adapter.Preflight(ctx, a.Manifest(), req); err != nil {
 		return nil, err
 	}
-	c, err := Compile(req.Query, req.Schema, Options{Now: req.Now, Tenant: req.Tenant})
+	c, err := Compile(req.Query, req.Schema, Options{Now: req.Now, Tenant: req.Tenant, RowFilters: req.RowFilters})
 	if err != nil {
 		return nil, err
 	}

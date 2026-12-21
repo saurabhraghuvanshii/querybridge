@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 
@@ -28,12 +29,40 @@ func Negotiate(m Manifest, q *ir.Query) []ir.Issue {
 	return issues
 }
 
+// NegotiateRequest is Negotiate for a request with row filters: it also
+// reports the resources whose filter m cannot apply.
+func NegotiateRequest(m Manifest, req Request) []ir.Issue {
+	issues, _ := unsupported(m, req)
+	return issues
+}
+
 // negotiate also returns an error if q contains a field or condition that
 // ir.Validate has not resolved. Names in such a query are untrusted text.
 func negotiate(m Manifest, q *ir.Query) ([]ir.Issue, error) {
 	n := &negotiator{kind: m.Kind, caps: &m.Capabilities, q: q}
 	n.query()
 	return n.issues, n.err
+}
+
+// rowFilterIssues reports the resources whose row filter the adapter cannot
+// apply. The message does not describe the filter: the caller may not know
+// the columns it uses.
+func rowFilterIssues(m Manifest, req Request) ([]ir.Issue, error) {
+	var out []ir.Issue
+	for _, id := range slices.Sorted(maps.Keys(req.RowFilters)) {
+		n := &negotiator{kind: m.Kind, caps: &m.Capabilities, q: req.Query}
+		if m.Capabilities.RowFilters {
+			n.pred(req.RowFilters[id], "", nil)
+		}
+		if n.err != nil {
+			return nil, n.err
+		}
+		if !m.Capabilities.RowFilters || len(n.issues) > 0 {
+			out = append(out, ir.Issue{Path: "", Code: CodeUnsupported,
+				Message: m.Kind + " datasources cannot apply the policy's row conditions on " + id})
+		}
+	}
+	return out, nil
 }
 
 type negotiator struct {

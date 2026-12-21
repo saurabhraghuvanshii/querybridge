@@ -25,6 +25,10 @@ func TestCorpusIsValid(t *testing.T) {
 			t.Errorf("duplicate case %q", c.Name)
 		}
 		seen[c.Name] = true
-		Load(t, c.Fixture).Parse(t, c.IR)
+		f := Load(t, c.Fixture)
+		f.Request(t, c)
+		if c.SameAs != "" {
+			f.Parse(t, c.SameAs)
+		}
 	}
 }

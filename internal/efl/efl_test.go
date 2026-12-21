@@ -150,9 +150,7 @@ func TestTenantCannotBeBypassed(t *testing.T) {
 		if c.Tenant == "" {
 			continue
 		}
-		f := conformance.Load(t, c.Fixture)
-		out, err := Adapter{}.Compile(context.Background(), adapter.Request{Query: f.Parse(t, c.IR), Schema: f.Schema, Now: conformance.Now,
-			Tenant: &adapter.TenantScope{Column: "tenant_id", Value: c.Tenant}})
+		out, err := Adapter{}.Compile(context.Background(), conformance.Load(t, c.Fixture).Request(t, c))
 		if err != nil {
 			continue // unsupported, covered by the conformance suite
 		}

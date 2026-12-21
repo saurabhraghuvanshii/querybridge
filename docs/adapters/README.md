@@ -31,13 +31,14 @@ type Adapter interface {
 ```
 
 - **Manifest**: kind, adapter version, contract version, IR version, dialect, placeholder template and capabilities. It never changes while the gateway runs.
-- **Request**: the validated query, the schema with every column (hidden ones too, since the tenant column may be hidden), the time for relative values, and the tenant scope.
+- **Request**: the validated query, the schema with every column (hidden ones too, since the tenant column may be hidden), the time for relative values, the tenant scope, and the row conditions of the access policy.
 - **Output**: text and parameters. The registry adds the output columns, so they are the same for every adapter.
 
 An adapter must:
 - start `Compile` with `adapter.Preflight`, which checks the context, the request and the manifest;
 - put every value from the query and the tenant into `Params`, never into `Text`. `limit` and `offset` are numbers and may be written;
 - restrict **every** resource it reads to the tenant, including joined ones, or leave `TenantScope` false;
+- apply `RowFilters[resource]` to every use of that resource in the same way, or leave `RowFilters` false. A joined row that fails the condition must look like a missing one;
 - take names from the schema, and quote or refuse those its language would interpret;
 - implement the exact IR semantics of whatever it declares, above all [null handling](../ir/README.md#null-semantics). If the target cannot, do not declare it;
 - be deterministic, safe for concurrent use and free of side effects.
@@ -50,6 +51,7 @@ Return `*adapter.Error` for problems. `unsupported_by_adapter`, `unsafe_join` an
 | Field | Meaning |
 |---|---|
 | `tenant_scope` | can restrict to one tenant; otherwise a datasource with `tenant_column` is refused |
+| `row_filters` | can apply row conditions of [access policies](../policy/README.md); otherwise queries they affect are refused |
 | `rows`, `aggregates`, `having` | query shapes |
 | `order_by`, `nulls_first`, `offset` | sorting and paging |
 | `case_insensitive`, `case_sensitive` | text matching modes; the IR default is case-insensitive |
@@ -74,9 +76,10 @@ The host application runs the query, so it also binds the values. Each language 
 func TestConformance(t *testing.T) { conformance.Run(t, Adapter{}) }
 ```
 It needs no database. It checks that the adapter
-- compiles or refuses each of the 68 corpus queries exactly as its manifest says;
+- compiles or refuses each of the 78 corpus queries exactly as its manifest says;
 - handles each declared capability, probed one by one, and refuses each undeclared one;
 - never shows a value from the query or the tenant in the text;
+- applies row conditions of access policies wherever a table is read;
 - binds the tenant, and refuses resources without the tenant column;
 - refuses queries that were not validated, honours cancellation, and gives the same output every time, also concurrently.
 
