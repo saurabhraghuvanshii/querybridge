@@ -77,7 +77,7 @@ The owner chose Anthropic (Claude) as the first real provider. A scripted fake p
 - Model output can at most produce a valid plan over visible, tenant-scoped data. Everything else is rejected before a caller sees it.
 - The baseline sends the whole effective schema. Large schemas hit the budget and must hide objects with overrides until retrieval (07/08) narrows the prompt.
 - No live model call has been made: correctness on real questions is **unmeasured**. The evaluation harness (phase 17) and an opt-in, budgeted live run are needed before any accuracy claim.
-- Retries and repairs multiply cost: at most `(repairs+1) × (retries+1)` calls, bounded by the deadline. Per-tenant quotas and rate limiting are future work (phase 16).
+- Retries and repairs multiply cost: at most `(repairs+1) × (retries+1)` calls, bounded by the deadline. Rate and concurrency limits per tenant: [ADR 0024](0024-reliability-and-observability.md).
 - A new runtime dependency: `github.com/anthropics/anthropic-sdk-go/v2` (official SDK; it brings OpenTelemetry API packages as indirect dependencies).
 
 ## Alternatives considered

@@ -46,8 +46,12 @@ internal/audit/           append-only record of execution attempts (Postgres + m
 internal/gateway/         builds a gateway from its configuration; used by cmd/querybridge and pkg/querybridge
 pkg/querybridge/          public Go package: the gateway as an http.Handler inside a host program
 examples/embedded/        a host application with an embedded gateway
+internal/telemetry/       OpenTelemetry spans and metrics, log handler (docs/operations/observability.md)
+internal/limits/          rate limit and concurrency gate per tenant
+internal/breaker/         circuit breaker for the model provider and the embedder
 internal/buildinfo/       version stamping
 test/integration/         DB-backed tests (build tag `integration`)
+test/bench/               benchmarks and failure tests (scripts/bench.sh)
 sdk/typescript/           ESM SDK (@querybridge/sdk, private)
 playground/               Next.js playground: IR editor, server routes on the SDK, browser tests (docs/playground.md)
 pkg/adapter/              public adapter contract for other Go modules (aliases of internal types)
@@ -56,8 +60,8 @@ examples/external-adapter/  an adapter in its own Go module
 internal/compat/          tests that notice breaking changes (docs/compatibility.md)
 fixtures/mongo/           users for the MongoDB test container
 fixtures/postgres/        initdb script, schema/seed SQL, seed assertions
-scripts/                  check.sh, integration.sh, seed.sh, dev-keys.sh, lib.sh
-docs/                     charter, ADRs, threat model, API guide (docs/api), IR spec (docs/ir), adapters (docs/adapters), policies (docs/policy)
+scripts/                  check.sh, integration.sh, bench.sh, seed.sh, dev-keys.sh, lib.sh
+docs/                     charter, ADRs, threat model, API guide (docs/api), IR spec (docs/ir), adapters (docs/adapters), policies (docs/policy), operations (docs/operations), measurements (docs/benchmarks)
 .local/                   git-ignored dev secrets (API key file + token)
 ```
 
@@ -66,7 +70,8 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 |---|---|
 | `make check` / `scripts/check.sh` | tool versions, `go mod tidy -diff`, `go mod verify`, gofmt, go vet, staticcheck, race unit tests, build, external adapter example (tidy, vet, staticcheck, race tests), SDK and playground `npm ci` + lint + typecheck + tests + build, shell syntax, `docker compose config`, govulncheck, npm audit |
 | `scripts/check.sh --skip-vuln` | same, without the networked vulnerability scans (reported as skipped) |
-| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, compiled-query result equivalence against reference SQL (as `qb_readonly`), the shared query corpus on PostgreSQL, MongoDB and EFL with equal rows, gateway validate/compile with `tenant_column`, access policies (roles, rows, stale plans, `QB_REQUIRE_POLICY`), row-level security and `pg check-role`, query execution (read-only, cancellation, limits, tenant pools, credentials, audit; and without credentials), questions to rows with the scripted model and a failure at each stage, an analysis in several steps compared with SQL (limits, injected text, cancellation), the embedded example, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
+| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, compiled-query result equivalence against reference SQL (as `qb_readonly`), the shared query corpus on PostgreSQL, MongoDB and EFL with equal rows, gateway validate/compile with `tenant_column`, access policies (roles, rows, stale plans, `QB_REQUIRE_POLICY`), row-level security and `pg check-role`, query execution (read-only, cancellation, limits, tenant pools, credentials, audit; and without credentials), telemetry sent to a stand-in collector and searched for private data, generation limits and the circuit breaker, questions to rows with the scripted model and a failure at each stage, an analysis in several steps compared with SQL (limits, injected text, cancellation), the embedded example, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
+| `make bench` / `scripts/bench.sh [cost\|vectors\|pipeline\|failures]` | benchmarks and failure tests against a disposable compose project (`qb-bench`, port 55716), about 50 minutes for all; writes `docs/benchmarks/results/*.json`. `QB_BENCH_QUICK=1` tries the script in under two minutes and writes to `.local`; `QB_BENCH_RUNS`, `QB_BENCH_OUT`, `QB_BENCH_PROJECT`, `QB_BENCH_DB_PORT` |
 | `make playground` | register the demo shop, build and serve the playground on http://127.0.0.1:3000 (`make up` first) |
 | `make playground-setup` | only register the demo shop: datasource, schema and access policy for both demo tenants; repeatable |
 | `make playground-e2e` / `scripts/playground-e2e.sh` | browser tests against a stub gateway and a disposable compose project and a second gateway that runs queries (ports 55434, 18081, 3914-3918; `QB_PG_*` to change); removes everything it started |
@@ -110,6 +115,15 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `QB_SHUTDOWN_TIMEOUT` | `10s` | graceful shutdown bound |
 | `QB_READINESS_TIMEOUT` | `2s` | whole readiness probe bound |
 | `QB_READ_HEADER_TIMEOUT` | `5s` | HTTP header read bound |
+| `QB_METADATA_TIMEOUT` | `5s` | one use of the metadata store; then 503 `service_unavailable` |
+| `QB_METADATA_MAX_CONNS` | `4` | connections to the metadata store, 1–1000 |
+| `QB_TELEMETRY` | `disabled` | `otlp` exports traces and metrics; the rest is set with the standard `OTEL_*` variables ([guide](operations/observability.md)) |
+| `QB_RATE_LIMIT` | `600` | requests per tenant and minute, 0 for no limit. This and the next three count per process |
+| `QB_GENERATION_RATE_LIMIT` | `60` | questions per tenant and minute, 0 for no limit |
+| `QB_GENERATION_CONCURRENCY` | `32` | questions answered at once; more get 503 `generation_busy` |
+| `QB_GENERATION_TENANT_CONCURRENCY` | `8` | the same per tenant (429 `rate_limited`); ≤ `QB_GENERATION_CONCURRENCY` |
+| `QB_BREAKER_FAILURES` | `5` | failed calls in a row after which the model provider, or the embedding server, is not called for a while; 0 switches this off |
+| `QB_BREAKER_COOLDOWN` | `30s` | how long |
 | `QB_API_KEYS_FILE` | unset | JSON key file (hashes only). Unset ⇒ every `/v1` request is 401; invalid ⇒ startup aborts |
 | `QB_ENGINE` | `unavailable` | `unavailable` (503 `engine_unavailable`), `fake` (deterministic, `simulated: true`) or `model` (LLM pipeline, below) |
 | `QB_REQUIRE_POLICY` | `false` | `true` refuses queries to datasources without an access policy (403 `policy_required`); recommended in production |
