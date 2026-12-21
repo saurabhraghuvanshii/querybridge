@@ -20,6 +20,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
+	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
 func lookup(m map[string]string) config.Lookup {
@@ -159,5 +160,34 @@ func TestLimitsAreWired(t *testing.T) {
 	buildEmbedder(config.EmbedConfig{Provider: "openai", Model: "m", Dimensions: 3, BaseURL: "http://127.0.0.1:1/v1"}, circuit, slog.New(slog.DiscardHandler))
 	if !slices.Equal(circuits, []string{"model", "embedder"}) {
 		t.Errorf("circuits %v", circuits)
+	}
+}
+
+// TestModelBehindCircuit: the provider that buildProvider makes uses the circuit.
+func TestModelBehindCircuit(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "fake.json")
+	if err := os.WriteFile(script, []byte(`{"rules":[{"match":"","error":"unavailable"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(lookup(map[string]string{config.EnvEngine: config.EngineModel, config.EnvLLMProvider: config.LLMProviderFake, config.EnvLLMFakeScript: script}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := breaker.New("model", 1, time.Minute, nil)
+	p, err := buildProvider(cfg, func(string) *breaker.Breaker { return b }, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := buildEngine(cfg, p, retrieval.Retriever{}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.Generate(context.Background(), query.GenerateInput{
+		Schema:  &schema.Effective{Resources: []schema.EffectiveResource{{}}},
+		Request: query.GenerateRequest{Question: "orders"},
+		Check:   func(json.RawMessage) (query.Plan, error) { return query.Plan{}, nil },
+	})
+	if err == nil || b.State() != breaker.Open {
+		t.Errorf("%v, circuit %s", err, b.State())
 	}
 }

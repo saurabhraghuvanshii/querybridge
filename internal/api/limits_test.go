@@ -11,7 +11,9 @@ import (
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/agent"
 	"github.com/saurabhraghuvanshii/querybridge/internal/api"
+	"github.com/saurabhraghuvanshii/querybridge/internal/breaker"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
+	"github.com/saurabhraghuvanshii/querybridge/internal/intent"
 	"github.com/saurabhraghuvanshii/querybridge/internal/limits"
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
@@ -58,7 +60,8 @@ func TestRequestRateLimit(t *testing.T) {
 }
 
 func TestGenerationRateLimit(t *testing.T) {
-	h := newHarness(t, harnessOpts{edit: func(d *api.Deps) { d.GenerationRate = limits.NewRate(2, nil) }})
+	gate := limits.NewGate(1, 1)
+	h := newHarness(t, harnessOpts{edit: func(d *api.Deps) { d.GenerationRate, d.Generations = limits.NewRate(2, nil), gate }})
 	ds := h.createShop(alpha, "shop", "tenant_id")
 	for range 2 {
 		if r := h.generate(ds, "orders"); r.status != 200 {
@@ -66,6 +69,9 @@ func TestGenerationRateLimit(t *testing.T) {
 		}
 	}
 	wantLater(t, h.generate(ds, "orders"), 429, "rate_limited")
+	if n, _ := gate.Usage(); n != 0 {
+		t.Error("the refused question kept its slot")
+	}
 	if r := h.query("validate", ds, "", `{"version":"qb.ir/v1","resource":"shop.orders","limit":1,"select":[{"field":{"column":"id"}}]}`, nil); r.status != 200 {
 		t.Errorf("validate shares the budget of generate: %d", r.status)
 	}
@@ -235,4 +241,29 @@ func TestEveryRouteHasADeadline(t *testing.T) {
 			t.Errorf("%s did not get to the metadata store: %d %s", name, res.status, res.body)
 		}
 	}
+}
+
+// TestOpenCircuits: during an outage of the model or the embedding server
+// callers are told at once how long to wait.
+func TestOpenCircuits(t *testing.T) {
+	provider := &llm.FakeProvider{Rules: []llm.Rule{{Error: llm.KindUnavailable}}}
+	c := intent.DefaultConfig()
+	c.MaxRetries = 1
+	c.BackoffBase, c.BackoffMax = time.Millisecond, time.Millisecond
+	embedErr := error(&llm.Error{Kind: llm.KindUnavailable})
+	h := newHarness(t, harnessOpts{
+		engine:   intent.New(breaker.Provider(provider, breaker.New("model", 2, time.Minute, nil)), c),
+		embedder: breaker.Embedder(moodyEmbedder{err: &embedErr}, breaker.New("embedder", 1, time.Minute, nil)),
+	})
+	ds := h.createShop(alpha, "shop", "tenant_id")
+	if r := h.generate(ds, "orders"); r.status != 503 || r.header.Get("Retry-After") != "" {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	before := len(provider.Calls())
+	r := h.generate(ds, "orders")
+	wantLater(t, r, 503, "engine_unavailable")
+	if r.header.Get("Retry-After") != "60" || len(provider.Calls()) != before {
+		t.Errorf("Retry-After %q, %d more calls", r.header.Get("Retry-After"), len(provider.Calls())-before)
+	}
+	wantLater(t, h.index("POST", ds), 502, "embedding_failed")
 }

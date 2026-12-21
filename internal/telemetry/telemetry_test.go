@@ -238,7 +238,7 @@ func TestExport(t *testing.T) {
 }
 
 func TestExportFailureIsLoggedWithoutURL(t *testing.T) {
-	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://user:secret@127.0.0.1:1")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://user:secret@127.0.0.1:1/secret-path")
 	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "100")
 	t.Setenv("OTEL_METRICS_EXPORTER", "none")
 	var buf bytes.Buffer
