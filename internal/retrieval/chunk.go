@@ -36,6 +36,8 @@ type chunk struct {
 	entry    *vocab.Entry // value chunks
 	text     string
 	sha      string
+	// columnList: text lists columns of the resource.
+	columnList bool
 
 	// Lexical fields.
 	names   string   // the object's own name (or the value)
@@ -82,7 +84,7 @@ func buildChunks(eff *schema.Effective, entries []vocab.Entry, tenantColumn *str
 			}
 		}
 		for _, w := range windows(strings.Join(names, " "), columnWindow, columnOverlap) {
-			add(chunk{kind: chunkResource, resource: r.ID, text: r.ID + " columns: " + w, body: w, context: r.Name})
+			add(chunk{kind: chunkResource, resource: r.ID, text: r.ID + " columns: " + w, body: w, context: r.Name, columnList: true})
 		}
 	}
 	for i := range entries {

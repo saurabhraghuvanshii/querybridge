@@ -257,6 +257,34 @@ func TestStaleIndexCannotReturnWhatIsGone(t *testing.T) {
 	}
 }
 
+// TestRestrictedSchemaIsNotStale: a caller who sees part of the schema has
+// other column lists than the index, but nothing needs a refresh.
+func TestRestrictedSchemaIsNotStale(t *testing.T) {
+	s, st := newShop(), retrieval.NewMemoryStore()
+	refresh(t, embed.Local{}, st, s)
+	r := &retrieval.Retriever{Embedder: embed.Local{}, Store: st}
+	retrieve := func(restricted bool) retrieval.Result {
+		src := s.source(t)
+		res, err := r.Retrieve(t.Context(), retrieval.Request{Scope: testScope, Schema: src.Schema, Entries: src.Entries,
+			TenantColumn: src.Ref.TenantColumn, Question: "credit rating of customers", Restricted: restricted})
+		if err != nil || res.Method != retrieval.MethodHybrid {
+			t.Fatalf("%+v, %v", res, err)
+		}
+		return res
+	}
+	s.hide("shop.customers", "credit_rating")
+	if res := retrieve(true); len(res.Warnings) != 0 || mentions(res, "credit_rating") {
+		t.Errorf("restricted: %+v", res)
+	}
+	if res := retrieve(false); !slices.Equal(res.Warnings, []string{retrieval.WarnStale}) {
+		t.Errorf("a changed schema must still be reported: %+v", res.Warnings)
+	}
+	s.snap.Resources[0].Description = "Rewritten since."
+	if res := retrieve(true); !slices.Equal(res.Warnings, []string{retrieval.WarnStale}) {
+		t.Errorf("restricted and changed: %+v", res.Warnings)
+	}
+}
+
 func TestNewMetadataIsFoundBeforeTheNextRefresh(t *testing.T) {
 	s, st := newShop(), retrieval.NewMemoryStore()
 	refresh(t, embed.Local{}, st, s)

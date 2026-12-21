@@ -66,6 +66,10 @@ type Request struct {
 	Entries      []vocab.Entry
 	TenantColumn *string
 	Question     string
+	// Restricted: Schema is a part of what the index was built from. The
+	// lists of a table's columns then differ from the indexed ones, which
+	// does not mean that the index is stale; they are searched by words only.
+	Restricted bool
 }
 
 // Result ranks schema resources and vocabulary for a question.
@@ -172,6 +176,9 @@ func (r *Retriever) vectorSearch(ctx context.Context, req Request, chunks []chun
 	}
 	if len(vecs) != 1 {
 		return nil, false, &llm.Error{Kind: llm.KindMisconfigured}
+	}
+	if req.Restricted {
+		chunks = slices.DeleteFunc(slices.Clone(chunks), func(c chunk) bool { return c.columnList })
 	}
 	allowed := distinctSHAs(chunks)
 	hits, found, err := r.Store.Search(ctx, req.Scope, r.Embedder.ID(), vecs[0], allowed, candidates)
