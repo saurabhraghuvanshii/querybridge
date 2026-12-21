@@ -1,5 +1,18 @@
 # API changelog
 
+## 1.0.0-draft.9 (phase 10)
+Datasources without a policy behave as before, with one more warning. Exceptions are marked **changed**.
+- New endpoints `GET` / `PUT /v1/datasources/{id}/policy` and scopes `policy:read`, `policy:write` ([guide](../policy/README.md)). Existing keys do not have the scopes; create a new key.
+- With a policy, `generate`, `validate` and `GET .../schema` only know what the caller may query, and row conditions are added to queries. New issue codes: `policy_denied`, `policy_limit_exceeded`, `filter_required`.
+- New warnings: `no_policy` (**changed**: on every answer for a datasource without one) and `rows_restricted`.
+- `generate` and `validate` return `policy` (revision and hash) and `plan_id`. `execute` accepts `plan_id`.
+- New error codes: `policy_required` (403), `tenant_scope_required` (409), `plan_changed` (409), `invalid_query` (422).
+- **Changed:** `execute` now validates and authorizes the query first. `execution_disabled` is only returned for a query that would be allowed; without a policy the answer is `policy_required`.
+- **Changed**, once a datasource has a policy: snapshots, diff, overrides and vocabulary need `policy:read` in addition to `schema:read`, and changing `tenant_column` needs `policy:write`.
+- `AdapterCapabilities` has `row_filters`.
+- Operators can set `QB_REQUIRE_POLICY=true`; datasources without a policy are then refused.
+- SDK: `getPolicy`, `putPolicy`, the policy types and the new codes.
+
 ## 1.0.0-draft.8 (phase 09)
 Additive for PostgreSQL datasources, whose compiled queries are unchanged. Clients that treat `kind` or `dialect` as a closed set need to accept more values.
 - `Datasource.kind` can be any kind the gateway has an adapter for: `postgresql`, `mongodb`, `efl` or a custom one. The schema is a pattern instead of an enum. An unknown kind is still 400 `invalid_request`.
