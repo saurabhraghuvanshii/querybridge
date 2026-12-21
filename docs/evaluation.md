@@ -95,7 +95,7 @@ docker compose -p qb-eval-live -f compose.yaml down -v
 - The held-out split was not used for tuning, yet it is not blind for the same reason.
 - The descriptions are good and the names are clean. Real schemas are worse. Most table searches succeed, so there is little room to see improvements.
 - 57 tables is medium-sized. ADR 0016 has numbers for 231.
-- Some categories are small: 3 intents for ambiguous links, 8 for `having`. Read the intervals.
+- Some categories are small: 3 intents for ambiguous links, 8 for `having`, all of them in the development split. Read the intervals.
 - The hybrid rows use the offline embedder, which compares spelling. They say nothing about a real embedding model.
 - The prepared wrong answers show what happens to a mistake, not how often a model makes it.
 

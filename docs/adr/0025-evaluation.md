@@ -26,7 +26,7 @@ Lexical search, 8 tables, from `eval/results/REPORT.md`. "Complete" means that e
 | Questions | Complete, search only | Complete, with graph | Mean schema bytes |
 |---|---|---|---|
 | Development, 159 questions, 104 intents | 93.7% | 98.7% | 9,727 → 11,063 |
-| Held out, 87 questions, 56 intents | 94.3% | 98.9% | 9,605 → 11,195 |
+| Held out, 87 questions, 56 intents | 94.2% | 98.9% | 9,605 → 11,195 |
 
 - Of 46 prepared wrong answers, 34 exist as SQL and as IR. 10 do no harm as SQL and 25 as IR. The mistakes were chosen by hand, so this is no error rate.
 - Accuracy, clarification, invalid answers, repairs, tokens and latency with a model: NOT RUN.

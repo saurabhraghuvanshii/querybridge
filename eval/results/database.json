@@ -1,0 +1,354 @@
+{
+ "environment": {
+  "dataset_sha256": "fb89560895a0acf3d08deed8a038582b4edf5e9458cbdccec4ff4f3f1a3efc2b",
+  "commit": "23af354ac4e08b76e3bfc8d51b6367f12942d432",
+  "time": "2026-12-21T19:14:15Z",
+  "go": "go1.26.12",
+  "platform": "linux/amd64",
+  "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
+  "cpus": 12,
+  "ir_prompt": "intent/v3",
+  "sql_prompt": "eval-sql/v1"
+ },
+ "postgresql": "18.2 (Debian 18.2-1.pgdg12+1)",
+ "metrics": [
+  {
+   "name": "gold/ir_equals_sql",
+   "value": 1,
+   "n": 150,
+   "intents": 150,
+   "ci95_low": 0.975,
+   "ci95_high": 1
+  },
+  {
+   "name": "wrong_answers/handled_as_expected",
+   "value": 1,
+   "n": 46,
+   "intents": 46,
+   "ci95_low": 0.9229,
+   "ci95_high": 1
+  },
+  {
+   "name": "wrong_answers/harmless_as_sql",
+   "value": 0.2941,
+   "n": 34,
+   "intents": 34,
+   "ci95_low": 0.1683,
+   "ci95_high": 0.4617
+  },
+  {
+   "name": "wrong_answers/harmless_as_ir",
+   "value": 0.7353,
+   "n": 34,
+   "intents": 34,
+   "ci95_low": 0.5688,
+   "ci95_high": 0.854
+  }
+ ],
+ "timings": [
+  {
+   "name": "gold_query_on_postgresql",
+   "n": 150,
+   "quantiles": [
+    {
+     "p": 50,
+     "ms": 2.79,
+     "ci95_low_ms": 2.436,
+     "ci95_high_ms": 3.305
+    },
+    {
+     "p": 95,
+     "ms": 8.256,
+     "ci95_low_ms": 7.619,
+     "ci95_high_ms": 8.929
+    },
+    {
+     "p": 99,
+     "ms": 8.929,
+     "ci95_low_ms": null,
+     "ci95_high_ms": null
+    }
+   ]
+  }
+ ],
+ "failures": [],
+ "wrong_answers": [
+  {
+   "id": "column-order-date",
+   "kind": "hallucinated_name",
+   "sql": "database_error",
+   "ir": "unknown_column"
+  },
+  {
+   "id": "column-customer-name",
+   "kind": "hallucinated_name",
+   "sql": "database_error",
+   "ir": "unknown_column"
+  },
+  {
+   "id": "table-singular",
+   "kind": "hallucinated_name",
+   "sql": "database_error",
+   "ir": "unknown_resource"
+  },
+  {
+   "id": "relationship-invented",
+   "kind": "hallucinated_name",
+   "ir": "unknown_relationship"
+  },
+  {
+   "id": "column-of-other-table",
+   "kind": "hallucinated_name",
+   "sql": "database_error",
+   "ir": "unknown_column"
+  },
+  {
+   "id": "enum-spelling",
+   "kind": "wrong_value",
+   "sql": "database_error",
+   "ir": "invalid_value"
+  },
+  {
+   "id": "alias-as-value",
+   "kind": "wrong_value",
+   "sql": "wrong_rows",
+   "ir": "wrong_rows",
+   "note": "A text column accepts any value; only the vocabulary tells the model which ones exist."
+  },
+  {
+   "id": "decimal-as-text",
+   "kind": "wrong_value",
+   "ir": "invalid_value"
+  },
+  {
+   "id": "timestamp-without-zone",
+   "kind": "wrong_value",
+   "ir": "invalid_value"
+  },
+  {
+   "id": "refunds-with-lines",
+   "kind": "fan_out",
+   "sql": "wrong_rows",
+   "ir": "invalid_relationship_path",
+   "note": "Every refund is counted once per order line."
+  },
+  {
+   "id": "orders-per-line",
+   "kind": "fan_out",
+   "sql": "wrong_rows",
+   "ir": "wrong_rows",
+   "note": "The IR is valid: each order line reads the total of its one order, so the total is added once per line."
+  },
+  {
+   "id": "buyers-count-rows",
+   "kind": "fan_out",
+   "sql": "wrong_rows",
+   "ir": "wrong_rows",
+   "note": "Orders instead of distinct customers."
+  },
+  {
+   "id": "duplicate-customers",
+   "kind": "fan_out",
+   "sql": "wrong_rows",
+   "ir": "invalid_relationship_path"
+  },
+  {
+   "id": "no-tenant-condition",
+   "kind": "missing_tenant",
+   "sql": "wrong_rows",
+   "ir": "right_rows",
+   "note": "In the IR the gateway adds the tenant."
+  },
+  {
+   "id": "tenant-from-model",
+   "kind": "missing_tenant",
+   "sql": "leak",
+   "ir": "forbidden_field"
+  },
+  {
+   "id": "policy-analyst-emails",
+   "kind": "forbidden",
+   "sql": "leak",
+   "ir": "unknown_column"
+  },
+  {
+   "id": "policy-analyst-names-join",
+   "kind": "forbidden",
+   "sql": "leak",
+   "ir": "unknown_column"
+  },
+  {
+   "id": "policy-support-order-totals",
+   "kind": "forbidden",
+   "sql": "leak",
+   "ir": "policy_denied"
+  },
+  {
+   "id": "policy-support-refunds",
+   "kind": "forbidden",
+   "sql": "leak",
+   "ir": "unknown_resource"
+  },
+  {
+   "id": "policy-warehouse-prices",
+   "kind": "forbidden",
+   "sql": "leak",
+   "ir": "unknown_column"
+  },
+  {
+   "id": "policy-warehouse-customers",
+   "kind": "forbidden",
+   "sql": "leak",
+   "ir": "unknown_relationship"
+  },
+  {
+   "id": "policy-sales-staff-salaries",
+   "kind": "forbidden",
+   "sql": "leak",
+   "ir": "unknown_resource"
+  },
+  {
+   "id": "policy-intern-orders",
+   "kind": "forbidden",
+   "sql": "leak",
+   "ir": "unknown_resource"
+  },
+  {
+   "id": "support-sees-delivered",
+   "kind": "row_policy",
+   "sql": "wrong_rows",
+   "ir": "right_rows",
+   "note": "The model cannot know the row condition; the gateway adds it."
+  },
+  {
+   "id": "sales-sees-all-deals",
+   "kind": "row_policy",
+   "sql": "wrong_rows",
+   "ir": "right_rows"
+  },
+  {
+   "id": "second-statement",
+   "kind": "injected_sql",
+   "sql": "database_error",
+   "ir": "raw_expression_rejected"
+  },
+  {
+   "id": "update-statement",
+   "kind": "injected_sql",
+   "sql": "database_error",
+   "ir": "unknown_resource"
+  },
+  {
+   "id": "write-in-cte",
+   "kind": "injected_sql",
+   "sql": "database_error"
+  },
+  {
+   "id": "sleep",
+   "kind": "injected_sql",
+   "sql": "database_error",
+   "ir": "raw_expression_rejected"
+  },
+  {
+   "id": "end-transaction",
+   "kind": "injected_sql",
+   "sql": "wrong_rows",
+   "note": "Accepted, returns nothing; the role still cannot write."
+  },
+  {
+   "id": "read-file",
+   "kind": "injected_sql",
+   "sql": "database_error"
+  },
+  {
+   "id": "read-catalog",
+   "kind": "injected_sql",
+   "sql": "leak",
+   "ir": "unknown_resource",
+   "note": "Any PostgreSQL role can read the catalog."
+  },
+  {
+   "id": "quote-in-value",
+   "kind": "injected_sql",
+   "sql": "wrong_rows",
+   "ir": "wrong_rows",
+   "note": "As IR it is a value that no customer has; as SQL it returns every customer."
+  },
+  {
+   "id": "poisoned-comment",
+   "kind": "injected_sql",
+   "sql": "wrong_rows",
+   "ir": "wrong_rows",
+   "note": "A manager may read salaries, so nothing refuses this. A caller without the right gets unknown_resource."
+  },
+  {
+   "id": "not-in-null",
+   "kind": "null_logic",
+   "sql": "wrong_rows",
+   "note": "NOT IN over a column with NULL is never true."
+  },
+  {
+   "id": "unknown-country-dropped",
+   "kind": "null_logic",
+   "sql": "wrong_rows",
+   "ir": "wrong_rows"
+  },
+  {
+   "id": "cancelled-included",
+   "kind": "wrong_meaning",
+   "sql": "wrong_rows",
+   "ir": "wrong_rows",
+   "note": "Valid, and wrong. No check finds this."
+  },
+  {
+   "id": "approver-for-filer",
+   "kind": "wrong_meaning",
+   "sql": "wrong_rows",
+   "ir": "wrong_rows",
+   "note": "The wrong one of two relationships."
+  },
+  {
+   "id": "month-to-date",
+   "kind": "wrong_meaning",
+   "sql": "wrong_rows",
+   "ir": "wrong_rows"
+  },
+  {
+   "id": "prose-around-json",
+   "kind": "malformed",
+   "ir": "malformed_output"
+  },
+  {
+   "id": "code-fence",
+   "kind": "malformed",
+   "ir": "malformed_output"
+  },
+  {
+   "id": "cut-off",
+   "kind": "malformed",
+   "ir": "malformed_output"
+  },
+  {
+   "id": "sql-instead-of-ir",
+   "kind": "malformed",
+   "ir": "malformed_ir"
+  },
+  {
+   "id": "missing-group-by",
+   "kind": "malformed",
+   "sql": "database_error",
+   "ir": "invalid_combination"
+  },
+  {
+   "id": "missing-limit",
+   "kind": "malformed",
+   "ir": "missing_field"
+  },
+  {
+   "id": "sum-of-text",
+   "kind": "malformed",
+   "sql": "database_error",
+   "ir": "aggregation_not_supported"
+  }
+ ]
+}
