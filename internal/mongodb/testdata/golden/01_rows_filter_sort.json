@@ -1,0 +1,81 @@
+{
+  "text": {
+    "database": "shop",
+    "collection": "orders",
+    "pipeline": [
+      {
+        "$match": {
+          "$expr": {
+            "$eq": [
+              "$tenant_id",
+              "$$p1"
+            ]
+          }
+        }
+      },
+      {
+        "$match": {
+          "$expr": {
+            "$eq": [
+              "$status",
+              "$$p2"
+            ]
+          }
+        }
+      },
+      {
+        "$set": {
+          "__qb_s0": {
+            "$ifNull": [
+              "$placed_at",
+              null
+            ]
+          }
+        }
+      },
+      {
+        "$sort": {
+          "__qb_s0": -1
+        }
+      },
+      {
+        "$limit": 50
+      },
+      {
+        "$project": {
+          "_id": 0,
+          "id": {
+            "$ifNull": [
+              "$id",
+              null
+            ]
+          },
+          "status": {
+            "$ifNull": [
+              "$status",
+              null
+            ]
+          },
+          "total": {
+            "$ifNull": [
+              "$total_amount",
+              null
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "parameters": [
+    {
+      "position": 1,
+      "type": "string",
+      "value": "alpha_outfitters"
+    },
+    {
+      "position": 2,
+      "type": "string",
+      "value": "paid"
+    }
+  ]
+}

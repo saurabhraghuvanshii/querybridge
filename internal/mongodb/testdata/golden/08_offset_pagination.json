@@ -1,0 +1,97 @@
+{
+  "text": {
+    "database": "shop",
+    "collection": "products",
+    "pipeline": [
+      {
+        "$match": {
+          "$expr": {
+            "$eq": [
+              "$tenant_id",
+              "$$p1"
+            ]
+          }
+        }
+      },
+      {
+        "$match": {
+          "$expr": {
+            "$eq": [
+              "$active",
+              "$$p2"
+            ]
+          }
+        }
+      },
+      {
+        "$set": {
+          "__qb_s0n": {
+            "$cond": [
+              {
+                "$gt": [
+                  "$id",
+                  null
+                ]
+              },
+              0,
+              1
+            ]
+          },
+          "__qb_s0": {
+            "$ifNull": [
+              "$id",
+              null
+            ]
+          }
+        }
+      },
+      {
+        "$sort": {
+          "__qb_s0n": 1,
+          "__qb_s0": 1
+        }
+      },
+      {
+        "$skip": 100
+      },
+      {
+        "$limit": 50
+      },
+      {
+        "$project": {
+          "_id": 0,
+          "id": {
+            "$ifNull": [
+              "$id",
+              null
+            ]
+          },
+          "sku": {
+            "$ifNull": [
+              "$sku",
+              null
+            ]
+          },
+          "name": {
+            "$ifNull": [
+              "$name",
+              null
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "parameters": [
+    {
+      "position": 1,
+      "type": "string",
+      "value": "alpha_outfitters"
+    },
+    {
+      "position": 2,
+      "type": "bool",
+      "value": true
+    }
+  ]
+}

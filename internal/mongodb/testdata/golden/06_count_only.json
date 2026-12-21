@@ -1,0 +1,140 @@
+{
+  "text": {
+    "database": "shop",
+    "collection": "order_items",
+    "pipeline": [
+      {
+        "$match": {
+          "$expr": {
+            "$eq": [
+              "$tenant_id",
+              "$$p1"
+            ]
+          }
+        }
+      },
+      {
+        "$lookup": {
+          "from": "products",
+          "let": {
+            "l1_0": "$tenant_id",
+            "l1_1": "$product_id"
+          },
+          "pipeline": [
+            {
+              "$match": {
+                "$expr": {
+                  "$and": [
+                    {
+                      "$eq": [
+                        "$tenant_id",
+                        "$$p1"
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        "$tenant_id",
+                        "$$l1_0"
+                      ]
+                    },
+                    {
+                      "$gt": [
+                        "$$l1_0",
+                        null
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        "$id",
+                        "$$l1_1"
+                      ]
+                    },
+                    {
+                      "$gt": [
+                        "$$l1_1",
+                        null
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "as": "__qb_j1"
+        }
+      },
+      {
+        "$set": {
+          "__qb_j1": {
+            "$first": "$__qb_j1"
+          }
+        }
+      },
+      {
+        "$facet": {
+          "r": [
+            {
+              "$group": {
+                "_id": null,
+                "a0": {
+                  "$sum": 1
+                },
+                "a1": {
+                  "$avg": {
+                    "$toDecimal": "$quantity"
+                  }
+                },
+                "a2": {
+                  "$max": "$__qb_j1.unit_price"
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "$replaceWith": {
+          "$ifNull": [
+            {
+              "$first": "$r"
+            },
+            {}
+          ]
+        }
+      },
+      {
+        "$project": {
+          "_id": 0,
+          "line_items": {
+            "$ifNull": [
+              "$a0",
+              0
+            ]
+          },
+          "avg_quantity": {
+            "$ifNull": [
+              "$a1",
+              null
+            ]
+          },
+          "max_list_price": {
+            "$ifNull": [
+              "$a2",
+              null
+            ]
+          }
+        }
+      },
+      {
+        "$limit": 1
+      }
+    ]
+  },
+  "parameters": [
+    {
+      "position": 1,
+      "type": "string",
+      "value": "alpha_outfitters"
+    }
+  ]
+}

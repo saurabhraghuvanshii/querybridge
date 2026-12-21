@@ -1,0 +1,208 @@
+{
+  "text": {
+    "database": "shop",
+    "collection": "orders",
+    "pipeline": [
+      {
+        "$match": {
+          "$expr": {
+            "$eq": [
+              "$tenant_id",
+              "$$p1"
+            ]
+          }
+        }
+      },
+      {
+        "$match": {
+          "$expr": {
+            "$and": [
+              {
+                "$gt": [
+                  "$status",
+                  null
+                ]
+              },
+              {
+                "$ne": [
+                  "$status",
+                  "$$p2"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "$group": {
+          "_id": {
+            "g0": {
+              "$ifNull": [
+                {
+                  "$dateTrunc": {
+                    "date": "$placed_at",
+                    "unit": "month",
+                    "timezone": "$$p3"
+                  }
+                },
+                null
+              ]
+            },
+            "g1": {
+              "$ifNull": [
+                "$currency",
+                null
+              ]
+            }
+          },
+          "a0": {
+            "$sum": 1
+          },
+          "a1": {
+            "$sum": {
+              "$toDecimal": "$total_amount"
+            }
+          },
+          "a1n": {
+            "$sum": {
+              "$cond": [
+                {
+                  "$gt": [
+                    "$total_amount",
+                    null
+                  ]
+                },
+                1,
+                0
+              ]
+            }
+          },
+          "a2": {
+            "$addToSet": {
+              "$cond": [
+                {
+                  "$gt": [
+                    "$customer_id",
+                    null
+                  ]
+                },
+                "$customer_id",
+                "$$REMOVE"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "$project": {
+          "_id": 0,
+          "month": "$_id.g0",
+          "currency": "$_id.g1",
+          "orders": {
+            "$ifNull": [
+              "$a0",
+              0
+            ]
+          },
+          "revenue": {
+            "$cond": [
+              {
+                "$gt": [
+                  "$a1n",
+                  0
+                ]
+              },
+              "$a1",
+              null
+            ]
+          },
+          "customers": {
+            "$size": {
+              "$ifNull": [
+                "$a2",
+                []
+              ]
+            }
+          }
+        }
+      },
+      {
+        "$match": {
+          "$expr": {
+            "$gt": [
+              "$revenue",
+              "$$p4"
+            ]
+          }
+        }
+      },
+      {
+        "$set": {
+          "__qb_s0n": {
+            "$cond": [
+              {
+                "$gt": [
+                  "$month",
+                  null
+                ]
+              },
+              0,
+              1
+            ]
+          },
+          "__qb_s0": {
+            "$ifNull": [
+              "$month",
+              null
+            ]
+          },
+          "__qb_s1": {
+            "$ifNull": [
+              "$revenue",
+              null
+            ]
+          }
+        }
+      },
+      {
+        "$sort": {
+          "__qb_s0n": 1,
+          "__qb_s0": 1,
+          "__qb_s1": -1
+        }
+      },
+      {
+        "$limit": 120
+      },
+      {
+        "$unset": [
+          "__qb_s0n",
+          "__qb_s0",
+          "__qb_s1"
+        ]
+      }
+    ]
+  },
+  "parameters": [
+    {
+      "position": 1,
+      "type": "string",
+      "value": "alpha_outfitters"
+    },
+    {
+      "position": 2,
+      "type": "string",
+      "value": "cancelled"
+    },
+    {
+      "position": 3,
+      "type": "string",
+      "value": "Europe/Berlin"
+    },
+    {
+      "position": 4,
+      "type": "decimal",
+      "value": "1000.00"
+    }
+  ]
+}
