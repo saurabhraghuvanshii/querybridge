@@ -23,11 +23,11 @@ package pgsql
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
@@ -35,12 +35,19 @@ import (
 // Dialect is the dialect name reported with compiled queries.
 const Dialect = "postgresql"
 
-// TenantScope restricts every table reference to rows whose Column equals
-// Value. Value comes from the authenticated principal, never from IR.
-type TenantScope struct {
-	Column string
-	Value  string
-}
+// The compiler's inputs and outputs are the shared adapter types.
+type (
+	// TenantScope restricts every table reference to one tenant.
+	TenantScope = adapter.TenantScope
+	// Schema is the structural view the compiler needs.
+	Schema = adapter.Schema
+	// Param is one positional bind parameter, suitable for pgx and JSON.
+	Param = adapter.Param
+	// Column describes one output column, in order.
+	Column = adapter.Column
+	// Error is a compilation failure located by a JSON pointer into the IR.
+	Error = adapter.Error
+)
 
 // Options control compilation.
 type Options struct {
@@ -57,70 +64,19 @@ type Compiled struct {
 	Columns []Column `json:"columns"`
 }
 
-// Param is one positional bind parameter. Value is an int64, float64,
-// bool or string (decimals, dates and times are exact text), suitable for
-// pgx and for JSON.
-type Param struct {
-	Position int    `json:"position"`
-	Type     string `json:"type"`
-	Value    any    `json:"value"`
-}
-
-// Column describes one output column, in order.
-type Column struct {
-	Name string  `json:"name"`
-	Type ir.Type `json:"type"`
-}
-
 // Error codes returned in *Error.
 const (
-	CodeNotValidated     = "not_validated"
-	CodeTenantScope      = "tenant_scope_unavailable"
-	CodeUnsafeJoin       = "unsafe_join"
-	CodeSchemaMismatch   = "schema_mismatch"
-	CodeUnsupportedConst = "unsupported_construct"
+	CodeNotValidated     = adapter.CodeNotValidated
+	CodeTenantScope      = adapter.CodeTenantScope
+	CodeUnsafeJoin       = adapter.CodeUnsafeJoin
+	CodeSchemaMismatch   = adapter.CodeSchemaMismatch
+	CodeUnsupportedConst = adapter.CodeUnsupported
 )
-
-// Error is a compilation failure located by a JSON pointer into the IR.
-type Error struct {
-	Path    string
-	Code    string
-	Message string
-}
-
-func (e *Error) Error() string { return "pgsql: " + e.Code + " at " + e.Path + ": " + e.Message }
-
-// Schema is the structural view the compiler needs: resources with all of
-// their columns and keys (from the snapshot, including columns hidden by
-// overrides, such as a tenant column) and relationships (from the effective
-// schema, including declared ones).
-type Schema struct {
-	resources map[string]*schema.Resource
-	rels      map[string]*schema.EffectiveRelationship
-}
 
 // NewSchema pairs a normalized snapshot with the effective schema merged
 // from it. It fails if eff was not derived from snap.
 func NewSchema(snap *schema.Snapshot, eff *schema.Effective) (*Schema, error) {
-	if eff.SnapshotSHA256 != schema.ContentHash(*snap) {
-		return nil, errors.New("pgsql: effective schema was not derived from this snapshot")
-	}
-	s := &Schema{resources: snap.Index(), rels: map[string]*schema.EffectiveRelationship{}}
-	for i := range eff.Relationships {
-		s.rels[eff.Relationships[i].ID] = &eff.Relationships[i]
-	}
-	return s, nil
-}
-
-func (s *Schema) hasColumn(resource, column string) bool {
-	r := s.resources[resource]
-	return r != nil && slices.ContainsFunc(r.Columns, func(c schema.Column) bool { return c.Name == column })
-}
-
-// uniqueKey reports whether cols are guaranteed unique in resource.
-func (s *Schema) uniqueKey(resource string, cols []string) bool {
-	r := s.resources[resource]
-	return r != nil && r.HasUniqueKey(cols)
+	return adapter.NewSchema(snap, eff)
 }
 
 // QuoteIdent quotes a PostgreSQL identifier.
@@ -178,8 +134,10 @@ type scope struct {
 	alias    string
 	resource string
 	joins    []string          // LEFT JOINs for to-one field paths, in creation order
-	byPath   map[string]string // path key -> alias
+	byPath   map[string]joined // path key -> joined table
 }
+
+type joined struct{ alias, resource string }
 
 func (c *compiler) newAlias() string {
 	a := "t" + strconv.Itoa(c.alias)
@@ -205,19 +163,18 @@ func (c *compiler) tenantCond(alias, resource, path string) (string, error) {
 	if c.opts.Tenant == nil {
 		return "", nil
 	}
-	if !c.sch.hasColumn(resource, c.opts.Tenant.Column) {
-		return "", &Error{Path: path, Code: CodeTenantScope,
-			Message: resource + " has no tenant column " + QuoteIdent(c.opts.Tenant.Column) + "; it cannot be queried with tenant scoping"}
+	if err := c.sch.CheckTenant(c.opts.Tenant, resource, path); err != nil {
+		return "", err
 	}
 	return alias + "." + QuoteIdent(c.opts.Tenant.Column) + " = " + c.tenantRef(), nil
 }
 
 func (c *compiler) newScope(resource, path string) (*scope, string, error) {
-	r := c.sch.resources[resource]
+	r := c.sch.Resource(resource)
 	if r == nil {
 		return nil, "", &Error{Path: path, Code: CodeSchemaMismatch, Message: "resource " + resource + " is not in the snapshot"}
 	}
-	sc := &scope{alias: c.newAlias(), resource: resource, byPath: map[string]string{}}
+	sc := &scope{alias: c.newAlias(), resource: resource, byPath: map[string]joined{}}
 	cond, err := c.tenantCond(sc.alias, resource, path)
 	return sc, cond, err
 }
@@ -342,7 +299,7 @@ func (c *compiler) query(q *ir.Query) (*Compiled, error) {
 	b.WriteString("SELECT ")
 	b.WriteString(strings.Join(selects, ", "))
 	b.WriteString(" FROM ")
-	b.WriteString(quoteResource(c.sch.resources[sc.resource]))
+	b.WriteString(quoteResource(c.sch.Resource(sc.resource)))
 	b.WriteString(" AS ")
 	b.WriteString(sc.alias)
 	for _, j := range sc.joins {
@@ -385,8 +342,8 @@ func (c *compiler) field(f *ir.FieldRef, sc *scope, path string) (string, ir.Typ
 	for i, st := range f.Via {
 		sp := path + "/via/" + strconv.Itoa(i)
 		key += st.Relationship + "|" + string(st.Direction) + "/"
-		if a, ok := sc.byPath[key]; ok {
-			alias, resource = a, c.stepTarget(st)
+		if j, ok := sc.byPath[key]; ok {
+			alias, resource = j.alias, j.resource
 			continue
 		}
 		next, on, err := c.join(st, alias, resource, sp, true)
@@ -400,63 +357,38 @@ func (c *compiler) field(f *ir.FieldRef, sc *scope, path string) (string, ir.Typ
 		} else if tc != "" {
 			conds = append(conds, tc)
 		}
-		sc.joins = append(sc.joins, "LEFT JOIN "+quoteResource(c.sch.resources[next])+" AS "+na+" ON "+strings.Join(conds, " AND "))
-		sc.byPath[key] = na
+		sc.joins = append(sc.joins, "LEFT JOIN "+quoteResource(c.sch.Resource(next))+" AS "+na+" ON "+strings.Join(conds, " AND "))
+		sc.byPath[key] = joined{na, next}
 		alias, resource = na, next
 	}
-	if resource != res.Resource || !c.sch.hasColumn(resource, res.Column) {
+	if resource != res.Resource || !c.sch.HasColumn(resource, res.Column) {
 		return "", ir.Type{}, &Error{Path: path, Code: CodeSchemaMismatch, Message: "field resolution does not match the snapshot"}
 	}
 	return alias + "." + QuoteIdent(res.Column), res.Type, nil
-}
-
-func (c *compiler) stepTarget(st ir.Step) string {
-	rel := c.sch.rels[st.Relationship]
-	if st.Direction == ir.Reverse {
-		return rel.From.Resource
-	}
-	return rel.To.Resource
 }
 
 // join returns the resource reached by st from (alias, resource) and a
 // function producing the join conditions for the new alias. With toOne,
 // the target side must be a unique key, so the join cannot multiply rows.
 func (c *compiler) join(st ir.Step, alias, resource, path string, toOne bool) (string, func(string) []string, error) {
-	rel := c.sch.rels[st.Relationship]
-	if rel == nil {
-		return "", nil, &Error{Path: path, Code: CodeSchemaMismatch, Message: "relationship " + st.Relationship + " is not in the schema"}
+	h, err := c.sch.Follow(resource, st, path)
+	if err != nil {
+		return "", nil, err
 	}
-	var next string
-	var here, there []string // columns on the current side, on the target side
-	switch {
-	case st.Direction == ir.Forward && rel.From.Resource == resource:
-		next, here, there = rel.To.Resource, rel.From.Columns, rel.To.Columns
-	case st.Direction == ir.Reverse && rel.To.Resource == resource:
-		next, here, there = rel.From.Resource, rel.To.Columns, rel.From.Columns
-	default:
-		return "", nil, &Error{Path: path, Code: CodeSchemaMismatch, Message: "relationship does not connect"}
-	}
-	if c.sch.resources[next] == nil {
-		return "", nil, &Error{Path: path, Code: CodeSchemaMismatch, Message: "resource " + next + " is not in the snapshot"}
-	}
-	if toOne {
-		// A database foreign key guarantees its referenced columns are
-		// unique; anything else (declared relationships, reverse steps)
-		// must be proven unique from keys or unique indexes.
-		trusted := st.Direction == ir.Forward && rel.Source == schema.SourceForeignKey
-		if !trusted && !c.sch.uniqueKey(next, there) {
-			return "", nil, &Error{Path: path, Code: CodeUnsafeJoin,
-				Message: "relationship " + rel.ID + " is not backed by a unique key on " + next + ", so following it could duplicate rows"}
-		}
+	// A database foreign key guarantees its referenced columns are unique;
+	// anything else (declared relationships, reverse steps) must be proven
+	// unique from keys or unique indexes.
+	if toOne && !h.ForeignKey && !h.Unique {
+		return "", nil, adapter.UnsafeJoin(h, path)
 	}
 	on := func(na string) []string {
-		conds := make([]string, len(here))
-		for i := range here {
-			conds[i] = na + "." + QuoteIdent(there[i]) + " = " + alias + "." + QuoteIdent(here[i])
+		conds := make([]string, len(h.Here))
+		for i := range h.Here {
+			conds[i] = na + "." + QuoteIdent(h.There[i]) + " = " + alias + "." + QuoteIdent(h.Here[i])
 		}
 		return conds
 	}
-	return next, on, nil
+	return h.Target, on, nil
 }
 
 // bucket truncates a temporal expression. Unit names come from the closed
@@ -634,7 +566,7 @@ func (c *compiler) exists(p *ir.Predicate, outer *scope, path string) (string, e
 		} else if tc != "" {
 			hopConds = append(hopConds, tc)
 		}
-		table := quoteResource(c.sch.resources[next]) + " AS " + na
+		table := quoteResource(c.sch.Resource(next)) + " AS " + na
 		if i == 0 {
 			from = table
 			conds = append(conds, hopConds...)
@@ -643,7 +575,7 @@ func (c *compiler) exists(p *ir.Predicate, outer *scope, path string) (string, e
 		}
 		alias, resource = na, next
 	}
-	inner := &scope{alias: alias, resource: resource, byPath: map[string]string{}}
+	inner := &scope{alias: alias, resource: resource, byPath: map[string]joined{}}
 	if p.Where != nil {
 		w, err := c.pred(p.Where, inner, path+"/where", nil)
 		if err != nil {
