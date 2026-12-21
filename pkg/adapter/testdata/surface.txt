@@ -1,0 +1,296 @@
+adapter.Adapter = internal/adapter.Adapter
+adapter.Aggregate = internal/ir.Aggregate
+adapter.Asc internal/ir.SortDirection = "asc"
+adapter.Capabilities = internal/adapter.Capabilities
+adapter.Category = internal/schema.Category
+adapter.CategoryBinary internal/schema.Category = "binary"
+adapter.CategoryBoolean internal/schema.Category = "boolean"
+adapter.CategoryDate internal/schema.Category = "date"
+adapter.CategoryDecimal internal/schema.Category = "decimal"
+adapter.CategoryEnum internal/schema.Category = "enum"
+adapter.CategoryFloat internal/schema.Category = "float"
+adapter.CategoryInteger internal/schema.Category = "integer"
+adapter.CategoryInterval internal/schema.Category = "interval"
+adapter.CategoryJSON internal/schema.Category = "json"
+adapter.CategoryOther internal/schema.Category = "other"
+adapter.CategoryText internal/schema.Category = "text"
+adapter.CategoryTime internal/schema.Category = "time"
+adapter.CategoryTimestamp internal/schema.Category = "timestamp"
+adapter.CategoryTimestampTZ internal/schema.Category = "timestamptz"
+adapter.CategoryUUID internal/schema.Category = "uuid"
+adapter.CodeNotValidated untyped string = "not_validated"
+adapter.CodeSchemaMismatch untyped string = "schema_mismatch"
+adapter.CodeTenantScope untyped string = "tenant_scope_unavailable"
+adapter.CodeUnsafeJoin untyped string = "unsafe_join"
+adapter.CodeUnsupported untyped string = "unsupported_by_adapter"
+adapter.Column = internal/schema.Column
+adapter.Desc internal/ir.SortDirection = "desc"
+adapter.Direction = internal/ir.Direction
+adapter.Error = internal/adapter.Error
+adapter.FieldRef = internal/ir.FieldRef
+adapter.Forward internal/ir.Direction = "forward"
+adapter.FullSupport func(c pkg/adapter.Category) pkg/adapter.TypeSupport
+adapter.Func = internal/ir.Func
+adapter.FuncAvg internal/ir.Func = "avg"
+adapter.FuncCount internal/ir.Func = "count"
+adapter.FuncCountDistinct internal/ir.Func = "count_distinct"
+adapter.FuncMax internal/ir.Func = "max"
+adapter.FuncMin internal/ir.Func = "min"
+adapter.FuncSum internal/ir.Func = "sum"
+adapter.GroupItem = internal/ir.GroupItem
+adapter.Hop = internal/adapter.Hop
+adapter.IRVersion untyped string = "qb.ir/v1"
+adapter.InterfaceVersion untyped string = "qb.adapter/v1"
+adapter.Manifest = internal/adapter.Manifest
+adapter.NullsFirst internal/ir.NullsOrder = "first"
+adapter.NullsLast internal/ir.NullsOrder = "last"
+adapter.NullsOrder = internal/ir.NullsOrder
+adapter.Op = internal/ir.Op
+adapter.OpAnd internal/ir.Op = "and"
+adapter.OpContains internal/ir.Op = "contains"
+adapter.OpEndsWith internal/ir.Op = "ends_with"
+adapter.OpEq internal/ir.Op = "eq"
+adapter.OpExists internal/ir.Op = "exists"
+adapter.OpGt internal/ir.Op = "gt"
+adapter.OpGte internal/ir.Op = "gte"
+adapter.OpIn internal/ir.Op = "in"
+adapter.OpIsNotNull internal/ir.Op = "is_not_null"
+adapter.OpIsNull internal/ir.Op = "is_null"
+adapter.OpLt internal/ir.Op = "lt"
+adapter.OpLte internal/ir.Op = "lte"
+adapter.OpNe internal/ir.Op = "ne"
+adapter.OpNot internal/ir.Op = "not"
+adapter.OpNotIn internal/ir.Op = "not_in"
+adapter.OpOr internal/ir.Op = "or"
+adapter.OpStartsWith internal/ir.Op = "starts_with"
+adapter.OrderItem = internal/ir.OrderItem
+adapter.Output = internal/adapter.Output
+adapter.Param = internal/adapter.Param
+adapter.Predicate = internal/ir.Predicate
+adapter.Preflight func(ctx context.Context, m pkg/adapter.Manifest, req pkg/adapter.Request) error
+adapter.Query = internal/ir.Query
+adapter.Relative = internal/ir.Relative
+adapter.Request = internal/adapter.Request
+adapter.ResolveTime func(r *pkg/adapter.Relative, q *pkg/adapter.Query, now time.Time) (time.Time, error)
+adapter.Resolved = internal/ir.Resolved
+adapter.Resource = internal/schema.Resource
+adapter.Reverse internal/ir.Direction = "reverse"
+adapter.Schema = internal/adapter.Schema
+adapter.SelectItem = internal/ir.SelectItem
+adapter.SortDirection = internal/ir.SortDirection
+adapter.Step = internal/ir.Step
+adapter.TenantScope = internal/adapter.TenantScope
+adapter.Type = internal/ir.Type
+adapter.TypeSupport = internal/adapter.TypeSupport
+adapter.Unit = internal/ir.Unit
+adapter.UnitDay internal/ir.Unit = "day"
+adapter.UnitHour internal/ir.Unit = "hour"
+adapter.UnitMinute internal/ir.Unit = "minute"
+adapter.UnitMonth internal/ir.Unit = "month"
+adapter.UnitQuarter internal/ir.Unit = "quarter"
+adapter.UnitWeek internal/ir.Unit = "week"
+adapter.UnitYear internal/ir.Unit = "year"
+adapter.UnsafeJoin func(h pkg/adapter.Hop, path string) *pkg/adapter.Error
+adapter.Value = internal/ir.Value
+conformance.Fixture = internal/adapter/conformance.Fixture
+conformance.Load func(t testing.TB, name string) *pkg/adapter/conformance.Fixture
+conformance.Now time.Time
+conformance.Run func(t *testing.T, a pkg/adapter.Adapter)
+internal/adapter.Adapter.Compile func(ctx context.Context, req internal/adapter.Request) (*internal/adapter.Output, error)
+internal/adapter.Adapter.Manifest func() internal/adapter.Manifest
+internal/adapter.Capabilities.Aggregates bool `json:"aggregates"`
+internal/adapter.Capabilities.Arrays bool `json:"arrays"`
+internal/adapter.Capabilities.CaseInsensitive bool `json:"case_insensitive"`
+internal/adapter.Capabilities.CaseSensitive bool `json:"case_sensitive"`
+internal/adapter.Capabilities.ExistsHops int `json:"exists_hops"`
+internal/adapter.Capabilities.FieldHops int `json:"field_hops"`
+internal/adapter.Capabilities.Having bool `json:"having"`
+internal/adapter.Capabilities.Logic []internal/ir.Op `json:"logic"`
+internal/adapter.Capabilities.NullsFirst bool `json:"nulls_first"`
+internal/adapter.Capabilities.Offset bool `json:"offset"`
+internal/adapter.Capabilities.OrderBy bool `json:"order_by"`
+internal/adapter.Capabilities.RowFilters bool `json:"row_filters"`
+internal/adapter.Capabilities.Rows bool `json:"rows"`
+internal/adapter.Capabilities.TenantScope bool `json:"tenant_scope"`
+internal/adapter.Capabilities.Types []internal/adapter.TypeSupport `json:"types"`
+internal/adapter.Error.Code string ``
+internal/adapter.Error.Error func() string
+internal/adapter.Error.Message string ``
+internal/adapter.Error.Path string ``
+internal/adapter.Hop.ForeignKey bool ``
+internal/adapter.Hop.Here []string ``
+internal/adapter.Hop.Relationship string ``
+internal/adapter.Hop.Target string ``
+internal/adapter.Hop.There []string ``
+internal/adapter.Hop.Unique bool ``
+internal/adapter.Manifest.Capabilities internal/adapter.Capabilities `json:"capabilities"`
+internal/adapter.Manifest.Dialect string `json:"dialect"`
+internal/adapter.Manifest.IRVersion string `json:"ir_version"`
+internal/adapter.Manifest.Interface string `json:"interface"`
+internal/adapter.Manifest.Kind string `json:"kind"`
+internal/adapter.Manifest.Placeholder string `json:"placeholder"`
+internal/adapter.Manifest.Validate func() error
+internal/adapter.Manifest.Version string `json:"version"`
+internal/adapter.Output.Params []internal/adapter.Param ``
+internal/adapter.Output.Text string ``
+internal/adapter.Param.Position int `json:"position"`
+internal/adapter.Param.Type string `json:"type"`
+internal/adapter.Param.Value any `json:"value"`
+internal/adapter.Request.Now time.Time ``
+internal/adapter.Request.Query *internal/ir.Query ``
+internal/adapter.Request.RowFilters map[string]*internal/ir.Predicate ``
+internal/adapter.Request.Schema *internal/adapter.Schema ``
+internal/adapter.Request.Tenant *internal/adapter.TenantScope ``
+internal/adapter.Schema.CheckTenant func(tenant *internal/adapter.TenantScope, resource string, path string) error
+internal/adapter.Schema.CheckTextTenant func(tenant *internal/adapter.TenantScope, resource string, path string) error
+internal/adapter.Schema.Follow func(resource string, st internal/ir.Step, path string) (internal/adapter.Hop, error)
+internal/adapter.Schema.HasColumn func(resource string, column string) bool
+internal/adapter.Schema.Resource func(id string) *internal/schema.Resource
+internal/adapter.TenantScope.Column string ``
+internal/adapter.TenantScope.Value string ``
+internal/adapter.TypeSupport.Aggregates []internal/ir.Func `json:"aggregates"`
+internal/adapter.TypeSupport.Buckets []internal/ir.Unit `json:"buckets"`
+internal/adapter.TypeSupport.Category internal/schema.Category `json:"category"`
+internal/adapter.TypeSupport.Group bool `json:"group"`
+internal/adapter.TypeSupport.Operators []internal/ir.Op `json:"operators"`
+internal/adapter.TypeSupport.RelativeTime bool `json:"relative_time"`
+internal/adapter.TypeSupport.Sort bool `json:"sort"`
+internal/adapter/conformance.Case.Fixture string ``
+internal/adapter/conformance.Case.IR string ``
+internal/adapter/conformance.Case.MinRows int ``
+internal/adapter/conformance.Case.Name string ``
+internal/adapter/conformance.Case.Ordered bool ``
+internal/adapter/conformance.Case.RowFilters map[string]string ``
+internal/adapter/conformance.Case.SameAs string ``
+internal/adapter/conformance.Case.Tenant string ``
+internal/adapter/conformance.Fixture.Catalog *internal/ir.Catalog ``
+internal/adapter/conformance.Fixture.Filter func(t testing.TB, resource string, p string) *internal/ir.Predicate
+internal/adapter/conformance.Fixture.Parse func(t testing.TB, raw string) *internal/ir.Query
+internal/adapter/conformance.Fixture.Request func(t testing.TB, c internal/adapter/conformance.Case) internal/adapter.Request
+internal/adapter/conformance.Fixture.Schema *internal/adapter.Schema ``
+internal/adapter/conformance.Fixture.Snapshot internal/schema.Snapshot ``
+internal/ir.Aggregate.As string `json:"as"`
+internal/ir.Aggregate.Field *internal/ir.FieldRef `json:"field,omitempty"`
+internal/ir.Aggregate.Fn internal/ir.Func `json:"fn"`
+internal/ir.Direction is string
+internal/ir.FieldRef.Column string `json:"column"`
+internal/ir.FieldRef.Resolved func() *internal/ir.Resolved
+internal/ir.FieldRef.Via []internal/ir.Step `json:"via,omitempty"`
+internal/ir.Func is string
+internal/ir.GroupItem.As string `json:"as,omitempty"`
+internal/ir.GroupItem.Bucket internal/ir.Unit `json:"bucket,omitempty"`
+internal/ir.GroupItem.Field internal/ir.FieldRef `json:"field"`
+internal/ir.NullsOrder is string
+internal/ir.Op is string
+internal/ir.OrderItem.Direction internal/ir.SortDirection `json:"direction"`
+internal/ir.OrderItem.Field *internal/ir.FieldRef `json:"field,omitempty"`
+internal/ir.OrderItem.Nulls internal/ir.NullsOrder `json:"nulls"`
+internal/ir.OrderItem.Ref string `json:"ref,omitempty"`
+internal/ir.Predicate.Arg *internal/ir.Predicate `json:"arg,omitempty"`
+internal/ir.Predicate.Args []*internal/ir.Predicate `json:"args,omitempty"`
+internal/ir.Predicate.CaseSensitive bool `json:"case_sensitive,omitempty"`
+internal/ir.Predicate.Field *internal/ir.FieldRef `json:"field,omitempty"`
+internal/ir.Predicate.Op internal/ir.Op `json:"op"`
+internal/ir.Predicate.OperandType func() *internal/ir.Type
+internal/ir.Predicate.Path []internal/ir.Step `json:"path,omitempty"`
+internal/ir.Predicate.Ref string `json:"ref,omitempty"`
+internal/ir.Predicate.Value *internal/ir.Value `json:"value,omitempty"`
+internal/ir.Predicate.Values []internal/ir.Value `json:"values,omitempty"`
+internal/ir.Predicate.Where *internal/ir.Predicate `json:"where,omitempty"`
+internal/ir.Query.Aggregates []internal/ir.Aggregate `json:"aggregates,omitempty"`
+internal/ir.Query.GroupBy []internal/ir.GroupItem `json:"group_by,omitempty"`
+internal/ir.Query.Having *internal/ir.Predicate `json:"having,omitempty"`
+internal/ir.Query.IsAggregate func() bool
+internal/ir.Query.Limit int `json:"limit"`
+internal/ir.Query.Offset int `json:"offset,omitempty"`
+internal/ir.Query.OrderBy []internal/ir.OrderItem `json:"order_by,omitempty"`
+internal/ir.Query.Resource string `json:"resource"`
+internal/ir.Query.Select []internal/ir.SelectItem `json:"select,omitempty"`
+internal/ir.Query.Timezone string `json:"timezone"`
+internal/ir.Query.Version string `json:"version"`
+internal/ir.Query.Where *internal/ir.Predicate `json:"where,omitempty"`
+internal/ir.Relative.Amount int `json:"amount"`
+internal/ir.Relative.Resolve func(now time.Time, loc *time.Location) time.Time
+internal/ir.Relative.Unit internal/ir.Unit `json:"unit"`
+internal/ir.Resolved.Capabilities internal/schema.Capabilities `json:"capabilities"`
+internal/ir.Resolved.Column string `json:"column"`
+internal/ir.Resolved.Resource string `json:"resource"`
+internal/ir.Resolved.Type internal/ir.Type `json:"type"`
+internal/ir.SelectItem.As string `json:"as,omitempty"`
+internal/ir.SelectItem.Field internal/ir.FieldRef `json:"field"`
+internal/ir.SortDirection is string
+internal/ir.Step.Direction internal/ir.Direction `json:"direction"`
+internal/ir.Step.Relationship string `json:"relationship"`
+internal/ir.Type.Array bool `json:"array,omitempty"`
+internal/ir.Type.Category internal/schema.Category `json:"category"`
+internal/ir.Type.Enum string `json:"enum,omitempty"`
+internal/ir.Type.Nullable bool `json:"nullable"`
+internal/ir.Unit is string
+internal/ir.Value.Bool func() bool
+internal/ir.Value.Kind func() string
+internal/ir.Value.MarshalJSON func() ([]byte, error)
+internal/ir.Value.Relative func() *internal/ir.Relative
+internal/ir.Value.Text func() string
+internal/schema.Aggregation is string
+internal/schema.Capabilities.Aggregations []internal/schema.Aggregation `json:"aggregations"`
+internal/schema.Capabilities.Filter bool `json:"filter"`
+internal/schema.Capabilities.Sort bool `json:"sort"`
+internal/schema.Cardinality is string
+internal/schema.Category is string
+internal/schema.Check.Columns []string `json:"columns"`
+internal/schema.Check.Expression string `json:"expression"`
+internal/schema.Check.Name string `json:"name"`
+internal/schema.Column.Array bool `json:"array"`
+internal/schema.Column.Capabilities internal/schema.Capabilities `json:"capabilities"`
+internal/schema.Column.Category internal/schema.Category `json:"category"`
+internal/schema.Column.Description string `json:"description"`
+internal/schema.Column.Enum string `json:"enum,omitempty"`
+internal/schema.Column.Generated bool `json:"generated"`
+internal/schema.Column.HasDefault bool `json:"has_default"`
+internal/schema.Column.Name string `json:"name"`
+internal/schema.Column.Nullable bool `json:"nullable"`
+internal/schema.Column.Position int `json:"position"`
+internal/schema.Column.Type string `json:"type"`
+internal/schema.Endpoint.Columns []string `json:"columns"`
+internal/schema.Endpoint.Resource string `json:"resource"`
+internal/schema.Enum.ID string `json:"id"`
+internal/schema.Enum.Name string `json:"name"`
+internal/schema.Enum.Schema string `json:"schema"`
+internal/schema.Enum.Values []string `json:"values"`
+internal/schema.Index.Columns []string `json:"columns"`
+internal/schema.Index.HasExpressions bool `json:"has_expressions"`
+internal/schema.Index.Method string `json:"method"`
+internal/schema.Index.Name string `json:"name"`
+internal/schema.Index.Partial bool `json:"partial"`
+internal/schema.Index.Unique bool `json:"unique"`
+internal/schema.Key.Columns []string `json:"columns"`
+internal/schema.Key.Name string `json:"name"`
+internal/schema.Relationship.Cardinality internal/schema.Cardinality `json:"cardinality"`
+internal/schema.Relationship.Description string `json:"description"`
+internal/schema.Relationship.From internal/schema.Endpoint `json:"from"`
+internal/schema.Relationship.ID string `json:"id"`
+internal/schema.Relationship.Name string `json:"name"`
+internal/schema.Relationship.Optional bool `json:"optional"`
+internal/schema.Relationship.Source string `json:"source"`
+internal/schema.Relationship.To internal/schema.Endpoint `json:"to"`
+internal/schema.Resource.Checks []internal/schema.Check `json:"checks"`
+internal/schema.Resource.Columns []internal/schema.Column `json:"columns"`
+internal/schema.Resource.Description string `json:"description"`
+internal/schema.Resource.HasUniqueKey func(cols []string) bool
+internal/schema.Resource.ID string `json:"id"`
+internal/schema.Resource.Indexes []internal/schema.Index `json:"indexes"`
+internal/schema.Resource.Kind internal/schema.ResourceKind `json:"kind"`
+internal/schema.Resource.Name string `json:"name"`
+internal/schema.Resource.PrimaryKey *internal/schema.Key `json:"primary_key"`
+internal/schema.Resource.Schema string `json:"schema"`
+internal/schema.Resource.UniqueKeys []internal/schema.Key `json:"unique_keys"`
+internal/schema.ResourceKind is string
+internal/schema.Snapshot.Enums []internal/schema.Enum `json:"enums"`
+internal/schema.Snapshot.Format string `json:"format"`
+internal/schema.Snapshot.Index func() map[string]*internal/schema.Resource
+internal/schema.Snapshot.Relationships []internal/schema.Relationship `json:"relationships"`
+internal/schema.Snapshot.Resources []internal/schema.Resource `json:"resources"`
+internal/schema.Snapshot.Source *internal/schema.Source `json:"source,omitempty"`
+internal/schema.Snapshot.Warnings []string `json:"warnings"`
+internal/schema.Source.Schemas []string `json:"schemas,omitempty"`
+internal/schema.Source.ServerVersion string `json:"server_version,omitempty"`
