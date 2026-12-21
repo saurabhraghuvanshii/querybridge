@@ -384,7 +384,7 @@ v1="$MODEL_GW/v1"
 hdr=(-H "Authorization: Bearer $API_KEY" -H "QB-Tenant: alpha_outfitters" -H "Content-Type: application/json")
 code="$(status_of "${hdr[@]}" -H "QB-Subject: admin" -X POST "$GATEWAY/v1/datasources" -d '{"name":"exec-off","kind":"postgresql","mode":"execution","credential_ref":"env:QB_DSN_ALPHA_OUTFITTERS__SHOP"}')"
 [ "$code" = "403" ] && grep -q '"execution_disabled"' "$IT_DIR/body.json" || fail "execution datasource on a generation-only gateway: $code $(cat "$IT_DIR/body.json")"
-start_model_gw QB_EXECUTION=enabled QB_EXECUTION_MAX_ROWS=3 QB_DSN_ALPHA_OUTFITTERS__SHOP="$SHOP_DSN" QB_DSN_ALPHA_OUTFITTERS__ROOT="${SHOP_DSN/qb_readonly:$RO_PW/postgres:$PG_PW}"
+start_model_gw QB_RETRIEVAL=auto QB_EXECUTION=enabled QB_EXECUTION_MAX_ROWS=3 QB_DSN_ALPHA_OUTFITTERS__SHOP="$SHOP_DSN" QB_DSN_ALPHA_OUTFITTERS__ROOT="${SHOP_DSN/qb_readonly:$RO_PW/postgres:$PG_PW}"
 [ "$(curl -fsS "${hdr[@]}" -H "QB-Subject: ann" "$v1/whoami" | json_field execution_enabled)" = "true" ] || fail "whoami does not report execution"
 exec_ds() { # name credential
   local id
