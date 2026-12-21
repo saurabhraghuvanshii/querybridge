@@ -27,6 +27,20 @@ const (
 	EnvCredentialsDir    = "QB_CREDENTIALS_DIR"
 	EnvIntrospectTimeout = "QB_INTROSPECTION_TIMEOUT"
 	EnvRequirePolicy     = "QB_REQUIRE_POLICY"
+	EnvMetadataTimeout   = "QB_METADATA_TIMEOUT"
+	EnvMetadataMaxConns  = "QB_METADATA_MAX_CONNS"
+
+	// EnvTelemetry switches OpenTelemetry on. The rest is configured with the
+	// standard OTEL_* variables, which package telemetry reads.
+	EnvTelemetry = "QB_TELEMETRY"
+
+	// Limits per process. 0 switches a rate limit or the breaker off.
+	EnvRateLimit                   = "QB_RATE_LIMIT"
+	EnvGenerationRateLimit         = "QB_GENERATION_RATE_LIMIT"
+	EnvGenerationConcurrency       = "QB_GENERATION_CONCURRENCY"
+	EnvGenerationTenantConcurrency = "QB_GENERATION_TENANT_CONCURRENCY"
+	EnvBreakerFailures             = "QB_BREAKER_FAILURES"
+	EnvBreakerCooldown             = "QB_BREAKER_COOLDOWN"
 
 	// Execution. The others are only read when it is enabled.
 	EnvExecution                  = "QB_EXECUTION"
@@ -108,7 +122,16 @@ const (
 	DefaultReadinessTimeout     = 2 * time.Second
 	DefaultReadHeaderTimeout    = 5 * time.Second
 	DefaultIntrospectionTimeout = 30 * time.Second
+	DefaultMetadataTimeout      = 5 * time.Second
+	DefaultMetadataMaxConns     = 4
 	maxTimeout                  = 5 * time.Minute
+
+	DefaultRateLimit                   = 600
+	DefaultGenerationRateLimit         = 60
+	DefaultGenerationConcurrency       = 32
+	DefaultGenerationTenantConcurrency = 8
+	DefaultBreakerFailures             = 5
+	DefaultBreakerCooldown             = 30 * time.Second
 
 	DefaultLLMModel          = "claude-opus-5-5"
 	DefaultLLMEffort         = "medium"
@@ -184,6 +207,13 @@ type Config struct {
 	Execution ExecutionConfig
 	// Agent configures analyses; all zero when disabled.
 	Agent AgentConfig
+	// MetadataTimeout bounds each use of the metadata store, and
+	// MetadataMaxConns its connections.
+	MetadataTimeout  time.Duration
+	MetadataMaxConns int
+	// Telemetry exports traces and metrics over OTLP.
+	Telemetry bool
+	Limits    LimitsConfig
 }
 
 // AgentConfig switches analyses on and bounds each of them.
@@ -194,6 +224,21 @@ type AgentConfig struct {
 	SendRows                                               bool
 	MaxSteps, MaxToolCalls, MaxQueries, MaxRows, MaxTokens int
 	Timeout                                                time.Duration
+}
+
+// LimitsConfig bounds what one tenant and all tenants can use of this
+// process, and when it stops calling a failing provider.
+type LimitsConfig struct {
+	// RateLimit and GenerationRateLimit are requests and generations per
+	// tenant and minute; 0 is no limit.
+	RateLimit, GenerationRateLimit int
+	// GenerationConcurrency bounds generations at once, in total and per
+	// tenant.
+	GenerationConcurrency, GenerationTenantConcurrency int
+	// BreakerFailures consecutive failures stop calls to a provider for
+	// BreakerCooldown; 0 is never.
+	BreakerFailures int
+	BreakerCooldown time.Duration
 }
 
 // ExecutionConfig switches query execution on and bounds it.
@@ -347,7 +392,27 @@ func Load(lookup Lookup) (Config, error) {
 		{EnvReadinessTimeout, DefaultReadinessTimeout, &cfg.ReadinessTimeout},
 		{EnvReadHeaderTimeout, DefaultReadHeaderTimeout, &cfg.ReadHeaderTimeout},
 		{EnvIntrospectTimeout, DefaultIntrospectionTimeout, &cfg.IntrospectionTimeout},
+		{EnvMetadataTimeout, DefaultMetadataTimeout, &cfg.MetadataTimeout},
+		{EnvBreakerCooldown, DefaultBreakerCooldown, &cfg.Limits.BreakerCooldown},
 	})...)
+	errs = append(errs, loadInts(get, []intSetting{
+		{EnvMetadataMaxConns, DefaultMetadataMaxConns, 1, 1000, &cfg.MetadataMaxConns},
+		{EnvRateLimit, DefaultRateLimit, 0, 1_000_000, &cfg.Limits.RateLimit},
+		{EnvGenerationRateLimit, DefaultGenerationRateLimit, 0, 1_000_000, &cfg.Limits.GenerationRateLimit},
+		{EnvGenerationConcurrency, DefaultGenerationConcurrency, 1, 10_000, &cfg.Limits.GenerationConcurrency},
+		{EnvGenerationTenantConcurrency, DefaultGenerationTenantConcurrency, 1, 10_000, &cfg.Limits.GenerationTenantConcurrency},
+		{EnvBreakerFailures, DefaultBreakerFailures, 0, 1000, &cfg.Limits.BreakerFailures},
+	})...)
+	if cfg.Limits.GenerationTenantConcurrency > cfg.Limits.GenerationConcurrency {
+		errs = append(errs, &FieldError{EnvGenerationTenantConcurrency, "must not exceed " + EnvGenerationConcurrency})
+	}
+	switch strings.ToLower(get(EnvTelemetry, "disabled")) {
+	case "disabled":
+	case "otlp":
+		cfg.Telemetry = true
+	default:
+		errs = append(errs, &FieldError{EnvTelemetry, "must be disabled or otlp"})
+	}
 
 	if len(errs) > 0 {
 		return Config{}, errors.Join(errs...)

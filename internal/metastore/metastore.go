@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 )
 
 // CheckName is the readiness check identifier for the metadata store.
@@ -21,10 +23,7 @@ const CheckName = "metadata_store"
 // ErrNotConfigured is returned by the readiness probe when no DSN was given.
 var ErrNotConfigured = errors.New("metadata store not configured")
 
-// Pool limits are deliberately small for the phase 01 control plane; they
-// are revisited with measurements in the reliability phase.
 const (
-	maxConns          = 4
 	maxConnIdleTime   = 5 * time.Minute
 	healthCheckPeriod = 30 * time.Second
 	connectTimeout    = 5 * time.Second
@@ -35,10 +34,18 @@ type Store struct {
 	pool *pgxpool.Pool
 }
 
-// Open parses dsn and creates a lazily-connecting pool. It does not block on
-// the database being reachable, so the gateway can start and report
-// not-ready instead of crash-looping. Errors never include the DSN.
+// DefaultMaxConns is the size of the pool that Open makes.
+const DefaultMaxConns = 4
+
+// Open is OpenSize with DefaultMaxConns.
 func Open(ctx context.Context, dsn string) (*Store, error) {
+	return OpenSize(ctx, dsn, DefaultMaxConns)
+}
+
+// OpenSize parses dsn and creates a lazily-connecting pool. It does not block on
+// the database being reachable, so the gateway can start and report
+// not-ready instead of crash-looping. maxConns bounds its connections. Errors never include the DSN.
+func OpenSize(ctx context.Context, dsn string, maxConns int) (*Store, error) {
 	if dsn == "" {
 		return nil, ErrNotConfigured
 	}
@@ -46,7 +53,7 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 	if err != nil {
 		return nil, errors.New("metastore: invalid connection string")
 	}
-	cfg.MaxConns = maxConns
+	cfg.MaxConns = int32(maxConns)
 	cfg.MaxConnIdleTime = maxConnIdleTime
 	cfg.HealthCheckPeriod = healthCheckPeriod
 	cfg.ConnConfig.ConnectTimeout = connectTimeout
@@ -84,6 +91,13 @@ func (s *Store) Check(ctx context.Context) error {
 
 // Pool exposes the connection pool to repositories in other modules.
 func (s *Store) Pool() *pgxpool.Pool { return s.pool }
+
+// PoolStats describes the pool for metrics.
+func (s *Store) PoolStats() telemetry.PoolStats {
+	st := s.pool.Stat()
+	return telemetry.PoolStats{InUse: int64(st.AcquiredConns()), Idle: int64(st.IdleConns()), Max: int64(st.MaxConns()),
+		Waits: st.EmptyAcquireCount(), WaitSeconds: st.EmptyAcquireWaitTime().Seconds()}
+}
 
 // Close releases pool resources. It is safe on a nil Store.
 func (s *Store) Close() {

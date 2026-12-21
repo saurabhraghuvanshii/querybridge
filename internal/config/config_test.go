@@ -27,6 +27,11 @@ func TestLoadDefaults(t *testing.T) {
 
 		IntrospectionTimeout: DefaultIntrospectionTimeout,
 		Embed:                EmbedConfig{Provider: "none", QueryTimeout: DefaultEmbedQueryTimeout, RefreshTimeout: DefaultEmbedRefreshTimeout},
+		MetadataTimeout:      DefaultMetadataTimeout,
+		MetadataMaxConns:     DefaultMetadataMaxConns,
+		Limits: LimitsConfig{RateLimit: DefaultRateLimit, GenerationRateLimit: DefaultGenerationRateLimit,
+			GenerationConcurrency: DefaultGenerationConcurrency, GenerationTenantConcurrency: DefaultGenerationTenantConcurrency,
+			BreakerFailures: DefaultBreakerFailures, BreakerCooldown: DefaultBreakerCooldown},
 	}
 	if cfg != want {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -46,6 +51,10 @@ func TestLoadOverrides(t *testing.T) {
 		EnvCredentialsDir:    "/run/secrets/qb",
 		EnvIntrospectTimeout: "45s",
 		EnvRequirePolicy:     "true",
+
+		EnvMetadataTimeout: "2s", EnvMetadataMaxConns: "20", EnvTelemetry: "OTLP",
+		EnvRateLimit: "0", EnvGenerationRateLimit: "0", EnvGenerationConcurrency: "3", EnvGenerationTenantConcurrency: "2",
+		EnvBreakerFailures: "0", EnvBreakerCooldown: "1m",
 	}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -56,6 +65,10 @@ func TestLoadOverrides(t *testing.T) {
 		cfg.APIKeysFile != "/etc/qb/keys.json" || cfg.Engine != EngineFake ||
 		cfg.CredentialsDir != "/run/secrets/qb" || cfg.IntrospectionTimeout != 45*time.Second || !cfg.RequirePolicy {
 		t.Fatalf("overrides not applied: %+v", cfg)
+	}
+	if want := (LimitsConfig{GenerationConcurrency: 3, GenerationTenantConcurrency: 2, BreakerCooldown: time.Minute}); cfg.Limits != want ||
+		!cfg.Telemetry || cfg.MetadataTimeout != 2*time.Second || cfg.MetadataMaxConns != 20 {
+		t.Fatalf("limits not applied: %+v", cfg)
 	}
 }
 
@@ -77,6 +90,12 @@ func TestLoadInvalid(t *testing.T) {
 		{"zero timeout", map[string]string{EnvReadinessTimeout: "0s"}, EnvReadinessTimeout},
 		{"huge timeout", map[string]string{EnvReadHeaderTimeout: "1h"}, EnvReadHeaderTimeout},
 		{"unparseable timeout", map[string]string{EnvShutdownTimeout: "soon"}, EnvShutdownTimeout},
+		{"no metadata connections", map[string]string{EnvMetadataMaxConns: "0"}, EnvMetadataMaxConns},
+		{"negative rate limit", map[string]string{EnvRateLimit: "-1"}, EnvRateLimit},
+		{"no generations", map[string]string{EnvGenerationConcurrency: "0"}, EnvGenerationConcurrency},
+		{"one tenant above all", map[string]string{EnvGenerationConcurrency: "2", EnvGenerationTenantConcurrency: "3"}, EnvGenerationTenantConcurrency},
+		{"zero cooldown", map[string]string{EnvBreakerCooldown: "0s"}, EnvBreakerCooldown},
+		{"unknown telemetry", map[string]string{EnvTelemetry: "yes"}, EnvTelemetry},
 		{"unknown engine", map[string]string{EnvEngine: "gpt"}, EnvEngine},
 		{"relative credentials dir", map[string]string{EnvCredentialsDir: "creds"}, EnvCredentialsDir},
 		{"unclear policy setting", map[string]string{EnvRequirePolicy: "ture"}, EnvRequirePolicy},
