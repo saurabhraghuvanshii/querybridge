@@ -1,0 +1,459 @@
+{
+  "format": "qb.schema/v1",
+  "source": {
+    "server_version": "18",
+    "schemas": [
+      "lab"
+    ]
+  },
+  "enums": [
+    {
+      "id": "lab.grade",
+      "schema": "lab",
+      "name": "grade",
+      "values": [
+        "low",
+        "mid",
+        "high"
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "id": "lab.samples",
+      "schema": "lab",
+      "name": "samples",
+      "kind": "table",
+      "description": "",
+      "columns": [
+        {
+          "name": "id",
+          "position": 1,
+          "type": "bigint",
+          "category": "integer",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "tenant_id",
+          "position": 2,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "parent_id",
+          "position": 3,
+          "type": "bigint",
+          "category": "integer",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "label",
+          "position": 4,
+          "type": "text",
+          "category": "text",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "qty",
+          "position": 5,
+          "type": "bigint",
+          "category": "integer",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "price",
+          "position": 6,
+          "type": "numeric(20,4)",
+          "category": "decimal",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "ratio",
+          "position": 7,
+          "type": "double precision",
+          "category": "float",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "flag",
+          "position": 8,
+          "type": "boolean",
+          "category": "boolean",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count"
+            ]
+          }
+        },
+        {
+          "name": "day",
+          "position": 9,
+          "type": "date",
+          "category": "date",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "seen_at",
+          "position": 10,
+          "type": "timestamp with time zone",
+          "category": "timestamptz",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "grade",
+          "position": 11,
+          "type": "lab.grade",
+          "category": "enum",
+          "array": false,
+          "enum": "lab.grade",
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "local_at",
+          "position": 12,
+          "type": "timestamp without time zone",
+          "category": "timestamp",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "tod",
+          "position": 13,
+          "type": "time without time zone",
+          "category": "time",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "span",
+          "position": 14,
+          "type": "interval",
+          "category": "interval",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count",
+              "sum",
+              "avg",
+              "min",
+              "max"
+            ]
+          }
+        },
+        {
+          "name": "uid",
+          "position": 15,
+          "type": "uuid",
+          "category": "uuid",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": true,
+            "sort": true,
+            "aggregations": [
+              "count"
+            ]
+          }
+        },
+        {
+          "name": "doc",
+          "position": 16,
+          "type": "jsonb",
+          "category": "json",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": false,
+            "sort": false,
+            "aggregations": [
+              "count"
+            ]
+          }
+        },
+        {
+          "name": "raw",
+          "position": 17,
+          "type": "bytea",
+          "category": "binary",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": false,
+            "sort": false,
+            "aggregations": [
+              "count"
+            ]
+          }
+        },
+        {
+          "name": "tags",
+          "position": 18,
+          "type": "text[]",
+          "category": "text",
+          "array": true,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "",
+          "capabilities": {
+            "filter": false,
+            "sort": false,
+            "aggregations": [
+              "count"
+            ]
+          }
+        }
+      ],
+      "primary_key": {
+        "name": "samples_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "unique_keys": [
+        {
+          "name": "samples_tenant_id_id_key",
+          "columns": [
+            "tenant_id",
+            "id"
+          ]
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "samples_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        },
+        {
+          "name": "samples_tenant_id_id_key",
+          "columns": [
+            "tenant_id",
+            "id"
+          ],
+          "unique": true,
+          "partial": false,
+          "has_expressions": false,
+          "method": "btree"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "lab.samples.samples_tenant_id_parent_id_fkey",
+      "name": "samples_tenant_id_parent_id_fkey",
+      "from": {
+        "resource": "lab.samples",
+        "columns": [
+          "tenant_id",
+          "parent_id"
+        ]
+      },
+      "to": {
+        "resource": "lab.samples",
+        "columns": [
+          "tenant_id",
+          "id"
+        ]
+      },
+      "cardinality": "many_to_one",
+      "optional": true,
+      "source": "foreign_key",
+      "description": ""
+    }
+  ],
+  "warnings": []
+}
