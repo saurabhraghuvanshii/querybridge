@@ -22,13 +22,15 @@ type PGStore struct{ pool *pgxpool.Pool }
 // NewPGStore returns a Postgres-backed Store.
 func NewPGStore(pool *pgxpool.Pool) *PGStore { return &PGStore{pool: pool} }
 
-// Search implements Store.
+// Search implements Store. The question's vector is a subquery so that
+// PostgreSQL reads its text once: without it, every row does, which took
+// far longer than comparing the vectors.
 func (s *PGStore) Search(ctx context.Context, sc Scope, embedder string, q []float32, allowed []string, k int) ([]Hit, int, error) {
 	rows, err := s.pool.Query(ctx, `WITH eligible AS MATERIALIZED (
 	    SELECT content_sha256, embedding FROM qb_meta.search_embeddings
 	    WHERE tenant_id = $1 AND datasource_id = $2 AND embedder = $3 AND content_sha256 = ANY($4::text[])
 	  )
-	  SELECT content_sha256, 1 - (embedding OPERATOR(public.<=>) $5::text::public.vector) AS similarity, count(*) OVER ()
+	  SELECT content_sha256, 1 - (embedding OPERATOR(public.<=>) (SELECT $5::text::public.vector)) AS similarity, count(*) OVER ()
 	  FROM eligible ORDER BY similarity DESC, content_sha256 LIMIT $6`,
 		sc.Tenant, sc.DatasourceID, embedder, allowed, vectorLiteral(q), k)
 	if err != nil {
