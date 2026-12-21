@@ -170,7 +170,7 @@ out="$(gen "shipped orders this month")"
 [ "$(echo "$out" | tail -1)" = "200" ] || fail "generate: $out"
 body="$(echo "$out" | head -1)"
 [ "$(echo "$body" | json_field engine)" = "model" ] && [ "$(echo "$body" | json_field simulated)" = "true" ] \
-  && [ "$(echo "$body" | json_field generation.prompt_version)" = "intent/v2" ] \
+  && [ "$(echo "$body" | json_field generation.prompt_version)" = "intent/v3" ] \
   && [ "$(echo "$body" | json_field query.parameters.0.value)" = "alpha_outfitters" ] || fail "generate body: $body"
 echo "ok: 200, $(echo "$body" | json_field generation.calls) call(s); compiled: $(echo "$body" | json_field query.text | tr '\n' ' ')"
 out="$(gen "discount codes on orders")"
@@ -235,6 +235,22 @@ out="$(curl -s -w '\n%{http_code}' "${hdr[@]}" -X POST "$v1ds/search-index/refre
 grep -q "called off" "$IT_DIR/model-gateway.log" && fail "question text found in gateway logs"
 stop_model_gw
 echo "ok: embedding outage -> lexical answer with retrieval_degraded; refresh -> 502 embedding_failed, published index kept"
+
+log "graph (phase 08): connecting tables and join routes"
+start_model_gw QB_RETRIEVAL_MAX_RESOURCES=3
+out="$(gen "refund totals by customers tier")"; body="$(echo "$out" | head -1)"
+# The scripted reply is keyed on the join route, so 200 proves the model was given it.
+[ "$(echo "$out" | tail -1)" = "200" ] && echo "$body" | json_field generation.retrieval.resources | grep -q "shop.orders" \
+  && echo "$body" | json_field query.text | grep -q 'sum(t0."amount")' || fail "graph: $out"
+echo "$body" | grep -q ambiguous_join && fail "single foreign key reported as ambiguous: $body"
+echo "ok: refunds joined to customers through orders; model saw $(echo "$body" | json_field generation.retrieval.resources)"
+echo "compiled: $(echo "$body" | json_field query.text | tr '\n' ' ')"
+curl -fsS "${hdr[@]}" -X PUT "$v1ds/schema/overrides" -d '{"revision":0,"overrides":{"resources":{"shop.orders":{"hidden":true}}}}' >/dev/null
+out="$(gen "refund totals by customers tier")"
+[ "$(echo "$out" | tail -1)" = "502" ] || fail "route through a hidden table was offered: $out"
+curl -fsS "${hdr[@]}" -X PUT "$v1ds/schema/overrides" -d '{"revision":1,"overrides":{}}' >/dev/null
+stop_model_gw
+echo "ok: with orders hidden there is no route, and nothing is returned"
 
 log "typed IR (phase 04): offline validation against a freshly introspected snapshot"
 IR_TMP="$(mktemp -d)"
