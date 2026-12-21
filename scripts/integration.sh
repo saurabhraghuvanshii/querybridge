@@ -170,7 +170,7 @@ out="$(gen "shipped orders this month")"
 [ "$(echo "$out" | tail -1)" = "200" ] || fail "generate: $out"
 body="$(echo "$out" | head -1)"
 [ "$(echo "$body" | json_field engine)" = "model" ] && [ "$(echo "$body" | json_field simulated)" = "true" ] \
-  && [ "$(echo "$body" | json_field generation.prompt_version)" = "intent/v1" ] \
+  && [ "$(echo "$body" | json_field generation.prompt_version)" = "intent/v2" ] \
   && [ "$(echo "$body" | json_field query.parameters.0.value)" = "alpha_outfitters" ] || fail "generate body: $body"
 echo "ok: 200, $(echo "$body" | json_field generation.calls) call(s); compiled: $(echo "$body" | json_field query.text | tr '\n' ' ')"
 out="$(gen "discount codes on orders")"
@@ -192,6 +192,49 @@ grep -q '"outcome":"repairs_exhausted"' "$IT_DIR/model-gateway.log" || grep -q '
 grep -q "shipped orders this month\|discount codes on orders" "$IT_DIR/model-gateway.log" && fail "question text found in gateway logs"
 echo "ok: outcomes logged; question text not logged"
 kill "$MODEL_GW_PID"; wait "$MODEL_GW_PID" 2>/dev/null || true; MODEL_GW_PID=""
+
+log "retrieval (phase 07): vocabulary, pgvector search index and schema selection (offline embedder)"
+v1ds="$MODEL_GW/v1/datasources/$DS_ID"
+start_model_gw() { # extra environment as arguments
+  env QB_HTTP_ADDR="127.0.0.1:${MODEL_PORT}" QB_API_KEYS_FILE="$QB_API_KEYS_FILE_HOST" \
+    QB_METADATA_DATABASE_URL="postgres://qb_meta:${META_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/querybridge_meta?sslmode=disable" \
+    QB_ENGINE=model QB_LLM_PROVIDER=fake QB_LLM_FAKE_SCRIPT="$ROOT_DIR/test/integration/testdata/fake_model_script.json" \
+    QB_LLM_TIMEOUT=10s QB_LLM_ATTEMPT_TIMEOUT=5s QB_RETRIEVAL=always QB_RETRIEVAL_MAX_RESOURCES=2 "$@" \
+    "$IT_DIR/querybridge" serve > "$IT_DIR/model-gateway.log" 2>&1 &
+  MODEL_GW_PID=$!
+  for _ in $(seq 1 50); do curl -fsS "$MODEL_GW/readyz" >/dev/null 2>&1 && return; sleep 0.2; done
+  fail "model gateway not ready: $(cat "$IT_DIR/model-gateway.log")"
+}
+stop_model_gw() { kill "$MODEL_GW_PID"; wait "$MODEL_GW_PID" 2>/dev/null || true; MODEL_GW_PID=""; }
+code="$(curl -s -o /dev/null -w '%{http_code}' "${hdr[@]}" "$GATEWAY/v1/datasources/$DS_ID/search-index")"
+[ "$code" = "503" ] || fail "search index without embedding provider returned $code, want 503"
+start_model_gw QB_EMBED_PROVIDER=local
+voc="$(curl -fsS "${hdr[@]}" -X PUT "$v1ds/vocabulary" -d '{"revision":0,"terms":[{"resource":"shop.orders","column":"status","value":"cancelled","aliases":["called off"]},{"resource":"shop.orders","column":"status","value":"teleported"}]}')"
+[ "$(echo "$voc" | json_field revision)" = "1" ] && [ "$(echo "$voc" | json_field issues.0.path)" = "terms[1]" ] || fail "vocabulary: $voc"
+idx="$(curl -fsS "${hdr[@]}" -X POST "$v1ds/search-index/refresh")"
+[ "$(echo "$idx" | json_field status)" = "ready" ] || fail "refresh: $idx"
+[ "$(curl -fsS "${hdr[@]}" -X POST "$v1ds/search-index/refresh" | json_field computed)" = "0" ] || fail "second refresh recomputed embeddings"
+echo "ok: $(echo "$idx" | json_field chunks) chunks embedded with $(echo "$idx" | json_field embedder); second refresh computed 0; term for a missing enum label reported"
+out="$(gen "purchases that were called off")"; body="$(echo "$out" | head -1)"
+[ "$(echo "$out" | tail -1)" = "200" ] && [ "$(echo "$body" | json_field generation.retrieval.schema_scope)" = "selected" ] \
+  && [ "$(echo "$body" | json_field generation.retrieval.method)" = "hybrid" ] \
+  && [ "$(echo "$body" | json_field generation.retrieval.vocabulary.0.match)" = "alias" ] \
+  && echo "$body" | grep -q '"value":"cancelled"' || fail "retrieval: $out"
+echo "ok: 'called off' -> $(echo "$body" | json_field generation.retrieval.vocabulary.0.id) (cancelled); model saw $(echo "$body" | json_field generation.retrieval.resources)"
+code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $API_KEY" -H "QB-Tenant: beta_books" -H "QB-Subject: it" "$v1ds/search-index")"
+[ "$code" = "404" ] || fail "beta reading alpha's search index returned $code, want 404"
+stop_model_gw
+start_model_gw QB_EMBED_PROVIDER=openai QB_EMBED_MODEL=none QB_EMBED_DIMENSIONS=8 QB_EMBED_BASE_URL=http://127.0.0.1:1/v1
+out="$(gen "purchases that were called off")"
+[ "$(echo "$out" | tail -1)" = "200" ] && echo "$out" | grep -q retrieval_degraded && echo "$out" | grep -q '"method":"lexical"' \
+  || fail "embedding outage: $out"
+out="$(curl -s -w '\n%{http_code}' "${hdr[@]}" -X POST "$v1ds/search-index/refresh")"
+[ "$(echo "$out" | tail -1)" = "502" ] && echo "$out" | grep -q embedding_failed || fail "refresh during outage: $out"
+[ "$(fixture_psql "$PROJECT" querybridge_meta -At -c "SELECT count(DISTINCT embedder) FROM qb_meta.search_indexes WHERE datasource_id = '$DS_ID' AND embedder LIKE 'local:%'")" = "1" ] \
+  || fail "failed refresh replaced the published index"
+grep -q "called off" "$IT_DIR/model-gateway.log" && fail "question text found in gateway logs"
+stop_model_gw
+echo "ok: embedding outage -> lexical answer with retrieval_degraded; refresh -> 502 embedding_failed, published index kept"
 
 log "typed IR (phase 04): offline validation against a freshly introspected snapshot"
 IR_TMP="$(mktemp -d)"

@@ -5,6 +5,10 @@
       "reply": "{\"kind\":\"query\",\"ir\":\"{\\\"version\\\":\\\"qb.ir/v1\\\",\\\"resource\\\":\\\"shop.orders\\\",\\\"select\\\":[{\\\"field\\\":{\\\"column\\\":\\\"id\\\"}},{\\\"field\\\":{\\\"column\\\":\\\"status\\\"}},{\\\"field\\\":{\\\"column\\\":\\\"total_amount\\\"}}],\\\"where\\\":{\\\"op\\\":\\\"eq\\\",\\\"field\\\":{\\\"column\\\":\\\"status\\\"},\\\"value\\\":\\\"shipped\\\"},\\\"order_by\\\":[{\\\"field\\\":{\\\"column\\\":\\\"id\\\"}}],\\\"limit\\\":20}\",\"question\":\"\",\"options\":[],\"reason\":\"\"}"
     },
     {
+      "match": "\"value\":\"cancelled\"",
+      "reply": "{\"kind\":\"query\",\"ir\":\"{\\\"version\\\":\\\"qb.ir/v1\\\",\\\"resource\\\":\\\"shop.orders\\\",\\\"select\\\":[{\\\"field\\\":{\\\"column\\\":\\\"id\\\"}},{\\\"field\\\":{\\\"column\\\":\\\"status\\\"}},{\\\"field\\\":{\\\"column\\\":\\\"total_amount\\\"}}],\\\"where\\\":{\\\"op\\\":\\\"eq\\\",\\\"field\\\":{\\\"column\\\":\\\"status\\\"},\\\"value\\\":\\\"cancelled\\\"},\\\"order_by\\\":[{\\\"field\\\":{\\\"column\\\":\\\"id\\\"}}],\\\"limit\\\":20}\",\"question\":\"\",\"options\":[],\"reason\":\"\"}"
+    },
+    {
       "match": "shipped orders",
       "reply": "{\"kind\":\"query\",\"ir\":\"{\\\"version\\\":\\\"qb.ir/v1\\\",\\\"resource\\\":\\\"shop.orders\\\",\\\"select\\\":[{\\\"field\\\":{\\\"column\\\":\\\"id\\\"}},{\\\"field\\\":{\\\"column\\\":\\\"status\\\"}},{\\\"field\\\":{\\\"column\\\":\\\"total_amount\\\"}}],\\\"where\\\":{\\\"op\\\":\\\"eq\\\",\\\"field\\\":{\\\"column\\\":\\\"status\\\"},\\\"value\\\":\\\"shipped\\\"},\\\"order_by\\\":[{\\\"field\\\":{\\\"column\\\":\\\"id\\\"}}],\\\"limit\\\":20}\",\"question\":\"\",\"options\":[],\"reason\":\"\"}"
     },
