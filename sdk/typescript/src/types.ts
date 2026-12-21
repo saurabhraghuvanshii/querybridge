@@ -19,7 +19,9 @@ export type Scope =
   | "query:generate"
   | "query:execute"
   | "schema:read"
-  | "schema:write";
+  | "schema:write"
+  | "policy:read"
+  | "policy:write";
 
 export interface WhoAmI {
   application_id: string;
@@ -55,6 +57,8 @@ export interface Adapter {
 
 export interface AdapterCapabilities {
   tenant_scope: boolean;
+  /** Row conditions of access policies can be applied. */
+  row_filters: boolean;
   rows: boolean;
   aggregates: boolean;
   having: boolean;
@@ -248,7 +252,7 @@ export interface CompiledQuery {
 }
 
 export interface Warning {
-  /** e.g. simulated_engine, not_tenant_scoped, or an IR warning code. */
+  /** e.g. simulated_engine, not_tenant_scoped, no_policy, rows_restricted, or an IR warning code. */
   code: string;
   message: string;
   /** JSON pointer into the IR, for IR warnings. */
@@ -261,6 +265,12 @@ export interface SchemaRef {
   snapshot_sha256: string;
   overrides_revision: number;
   effective_sha256: string;
+}
+
+/** The access policy an answer was made under. */
+export interface PolicyRef {
+  revision: number;
+  sha256: string;
 }
 
 export interface Clarification {
@@ -284,6 +294,10 @@ export interface GenerateResponse {
   clarification?: Clarification;
   warnings: Warning[];
   schema?: SchemaRef;
+  /** Absent when the datasource has no access policy. */
+  policy?: PolicyRef;
+  /** Present with `query`. */
+  plan_id?: string;
   /** Provenance of a model-generated response (model engine only). */
   generation?: Generation;
 }
@@ -346,11 +360,20 @@ export interface ValidateResponse {
   /** Present only when valid. */
   query?: CompiledQuery;
   schema: SchemaRef;
+  /** Absent when the datasource has no access policy. */
+  policy?: PolicyRef;
+  /** Present only when valid. */
+  plan_id?: string;
 }
 
 export interface ExecuteRequest {
   datasource_id: string;
   ir: IR | Record<string, unknown>;
+  /**
+   * From generate or validate: rejects with ApiError `plan_changed` when the
+   * query, schema, policy or caller is no longer the reviewed one.
+   */
+  plan_id?: string;
 }
 
 export type ApiErrorCode =
@@ -367,6 +390,10 @@ export type ApiErrorCode =
   | "unsupported_media_type"
   | "unsupported_api_version"
   | "execution_disabled"
+  | "policy_required"
+  | "tenant_scope_required"
+  | "invalid_query"
+  | "plan_changed"
   | "engine_unavailable"
   | "service_unavailable"
   | "internal_error"
@@ -599,6 +626,8 @@ export interface EffectiveSchema {
   resources: EffectiveResource[];
   relationships: EffectiveRelationship[];
   issues: Problem[];
+  /** When set, the schema is cut down to what the caller may query. */
+  policy?: PolicyRef;
 }
 
 // ---- Vocabulary and search index (phase 07) -----------------------------
@@ -646,4 +675,83 @@ export interface SearchIndexStatus {
 export interface SearchIndexRefresh extends SearchIndexStatus {
   /** Embeddings computed by this refresh; the rest were reused. */
   computed: number;
+}
+
+// ---- Access policy (phase 10) -------------------------------------------
+
+/**
+ * Condition on a resource's own columns: an IR predicate in which a value
+ * can also be the caller. No relationships and no relative times.
+ */
+export type PolicyRows =
+  | { op: "and" | "or"; args: PolicyRows[] }
+  | { op: "not"; arg: PolicyRows }
+  | {
+      op: "eq" | "ne" | "lt" | "lte" | "gt" | "gte";
+      field: { column: string };
+      value: IRScalar | PolicyPrincipal;
+    }
+  | { op: "in" | "not_in"; field: { column: string }; values: (IRScalar | PolicyPrincipal)[] }
+  | {
+      op: "contains" | "starts_with" | "ends_with";
+      field: { column: string };
+      value: string | PolicyPrincipal;
+      case_sensitive?: boolean;
+    }
+  | { op: "is_null" | "is_not_null"; field: { column: string } };
+
+export interface PolicyPrincipal {
+  principal: "subject" | "tenant";
+}
+
+export interface PolicyGrant {
+  /** Column names, or `["*"]` for every column, also ones added later. */
+  columns: string[];
+  /** Exceptions to `["*"]`. */
+  except?: string[];
+  /** Only these rows; all of the tenant's rows when absent. */
+  rows?: PolicyRows;
+}
+
+export interface PolicyRule {
+  id: string;
+  description?: string;
+  /** Roles from `Principal.roles`, or `["*"]` for every caller. */
+  roles: string[];
+  /** Only for these applications (API keys' application IDs). */
+  applications?: string[];
+  /** Resource ID, or `"*"` for every resource, to what may be read of it. */
+  resources: Record<string, PolicyGrant>;
+}
+
+export interface PolicyLimits {
+  max_rows?: number;
+  max_offset?: number;
+  max_resources?: number;
+  max_conditions?: number;
+  /** Resource ID to columns, one of which a query must restrict. */
+  require_filter?: Record<string, string[]>;
+}
+
+/** Rules only grant; what no rule grants is refused. */
+export interface PolicyDocument {
+  format: "qb.policy/v1";
+  description?: string;
+  /** Accept a datasource without a tenant_column. */
+  allow_unscoped?: boolean;
+  limits?: PolicyLimits;
+  rules: PolicyRule[];
+}
+
+export interface PolicyResponse {
+  datasource_id: string;
+  /** 0 when the datasource has no policy. */
+  revision: number;
+  sha256?: string;
+  policy: PolicyDocument | null;
+  updated_by_application: string | null;
+  updated_by_subject: string | null;
+  updated_at: string | null;
+  /** What in the policy does not fit the current schema. */
+  issues: Problem[];
 }

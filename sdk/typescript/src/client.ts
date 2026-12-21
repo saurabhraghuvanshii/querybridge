@@ -21,6 +21,8 @@ import type {
   GenerateRequest,
   GenerateResponse,
   OverridesResponse,
+  PolicyDocument,
+  PolicyResponse,
   Principal,
   SchemaDiff,
   SchemaOverrides,
@@ -275,8 +277,10 @@ export class QueryBridgeClient {
   }
 
   /**
-   * Requests execution of validated IR. While the gateway runs in
-   * generation-only mode this always rejects with ApiError `execution_disabled`.
+   * Requests execution of validated IR. The gateway checks it against the
+   * current schema and access policy again; pass `plan_id` to also make sure
+   * that it is what was reviewed. While the gateway runs in generation-only
+   * mode, an authorized request rejects with ApiError `execution_disabled`.
    */
   async execute(req: ExecuteRequest, options: RequestOptions = {}): Promise<unknown> {
     return this.#api("POST", "/v1/queries/execute", req, 200, options);
@@ -429,6 +433,26 @@ export class QueryBridgeClient {
   ): Promise<VocabularyResponse> {
     const body = await this.#api("PUT", `${dsPath(id)}/vocabulary`, req, 200, options);
     return expectShape<VocabularyResponse>(body, ["revision", "terms", "issues"], "vocabulary");
+  }
+
+  /** Gets the access policy (revision 0 and `policy: null` when none exists). */
+  async getPolicy(id: string, options: RequestOptions = {}): Promise<PolicyResponse> {
+    const body = await this.#api("GET", `${dsPath(id)}/policy`, undefined, 200, options);
+    return expectShape<PolicyResponse>(body, ["revision", "policy", "issues"], "policy");
+  }
+
+  /**
+   * Replaces the access policy, effective with the next request. `revision`
+   * must be the current revision; a concurrent change rejects with ApiError
+   * `conflict`. Check `issues`: rules that do not fit the schema grant nothing.
+   */
+  async putPolicy(
+    id: string,
+    req: { revision: number; policy: PolicyDocument },
+    options: RequestOptions = {},
+  ): Promise<PolicyResponse> {
+    const body = await this.#api("PUT", `${dsPath(id)}/policy`, req, 200, options);
+    return expectShape<PolicyResponse>(body, ["revision", "policy", "issues"], "policy");
   }
 
   /** Compares the search index with the current schema and vocabulary. */

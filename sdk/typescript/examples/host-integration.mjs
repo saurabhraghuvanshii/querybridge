@@ -8,8 +8,8 @@
 //     node examples/host-integration.mjs
 //
 // The key must allow tenant alpha_outfitters with scopes datasources:read,
-// datasources:write, query:generate, schema:read and schema:write
-// (query:execute optional), and must NOT allow gamma_gadgets.
+// datasources:write, query:generate, schema:read, schema:write,
+// policy:read and policy:write (query:execute optional), and must NOT allow gamma_gadgets.
 import { readFile } from "node:fs/promises";
 import { IR_VERSION, isApiError, QueryBridgeClient } from "../dist/src/index.js";
 
@@ -47,8 +47,9 @@ check("whoami reflects server-derived principal", me.tenant === "alpha_outfitter
   `app=${me.application_id} engine=${me.engine} execution_enabled=${me.execution_enabled}`);
 check("gateway runs the fake engine", me.engine === "fake");
 
-if (!me.scopes.includes("schema:write") || !me.scopes.includes("schema:read")) {
-  console.error("the key needs schema:read and schema:write (queries plan against a registered schema)");
+const missing = ["schema:read", "schema:write", "policy:read", "policy:write"].filter((s) => !me.scopes.includes(s));
+if (missing.length > 0) {
+  console.error(`the key needs ${missing.join(", ")} (re-run scripts/dev-keys.sh)`);
   process.exit(1);
 }
 
@@ -114,11 +115,31 @@ const hostile = await alice.validate({ datasource_id: ds.id, ir: { version: IR_V
 check("hostile literal is only a bind parameter", hostile.valid === true && !hostile.query?.text.includes("OR 1=1") &&
   hostile.query?.parameters.some((p) => p.value === "%x' OR 1=1; --%") === true, hostile.query?.text ?? "");
 
+// Access policy: analysts read orders, but not the amount. Without a policy
+// every column of the tenant can be queried, and each answer says so.
+check("answers without a policy carry a warning", val.warnings.some((w) => w.code === "no_policy"));
+const pol = await alice.putPolicy(ds.id, { revision: 0, policy: { format: "qb.policy/v1", limits: { max_rows: 100 }, rules: [
+  { id: "analysts", roles: ["analyst"], resources: { "shop.orders": { columns: ["*"], except: ["total_amount"] } } },
+] } });
+check("access policy stored and fits the schema", pol.revision === 1 && pol.issues.length === 0, JSON.stringify(pol.issues));
+const orders = (column) => ({ version: IR_VERSION, resource: "shop.orders", select: [{ field: { column } }], limit: 5 });
+const amount = await alice.validate({ datasource_id: ds.id, ir: orders("total_amount") });
+check("column outside the policy is unknown to the caller", amount.valid === false && amount.query === undefined,
+  amount.issues.map((i) => i.code).join(","));
+const guest = gateway.forPrincipal({ tenant: "alpha_outfitters", subject: "guest" });
+check("a caller without the role gets nothing",
+  (await guest.validate({ datasource_id: ds.id, ir: orders("id") })).valid === false);
+const reviewed = await alice.validate({ datasource_id: ds.id, ir: edited });
+check("allowed plan has a plan_id", reviewed.valid && reviewed.policy?.revision === 1 && !!reviewed.plan_id, reviewed.plan_id);
+
 // Scope is checked before mode: without query:execute the key gets
 // insufficient_scope; with it, the gateway reports execution_disabled.
 if (me.scopes.includes("query:execute")) {
   await expectApiError("execute is disabled in generation-only mode",
-    alice.execute({ datasource_id: ds.id, ir: edited }), "execution_disabled");
+    alice.execute({ datasource_id: ds.id, ir: edited, plan_id: reviewed.plan_id }), "execution_disabled");
+  await expectApiError("someone else's plan_id is refused",
+    gateway.forPrincipal({ tenant: "alpha_outfitters", subject: "bob", roles: ["analyst"] })
+      .execute({ datasource_id: ds.id, ir: edited, plan_id: reviewed.plan_id }), "plan_changed");
 } else {
   await expectApiError("execute requires the query:execute scope",
     alice.execute({ datasource_id: ds.id, ir: edited }), "insufficient_scope");
