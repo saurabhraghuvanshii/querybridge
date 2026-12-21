@@ -1,12 +1,19 @@
 import { defineConfig } from "@playwright/test";
 
-// scripts/playground-e2e.sh sets these up. Without QB_PG_GATEWAY_URL only the
-// tests against the stub run, which need nothing but `npm run build`.
+// scripts/playground-e2e.sh sets these up. Without the gateways' URLs only
+// the tests against the stub run, which need nothing but `npm run build`.
 const port = Number(process.env.QB_PG_E2E_PORT ?? 3914);
 const stubUrl = `http://127.0.0.1:${port}`;
 const appOnStub = `http://127.0.0.1:${port + 1}`;
-const appOnGateway = `http://127.0.0.1:${port + 2}`;
 const gatewayUrl = process.env.QB_PG_GATEWAY_URL;
+const runGatewayUrl = process.env.QB_PG_RUN_GATEWAY_URL;
+// "gateway" only generates, "execution" also runs queries.
+const real = [
+  { name: "gateway", gateway: gatewayUrl },
+  { name: "execution", gateway: runGatewayUrl },
+].flatMap(({ name, gateway }, i) =>
+  gateway ? [{ name, gateway, url: `http://127.0.0.1:${port + 2 + i}` }] : [],
+);
 const stubKey = `qbk_0123456789abcdef.${"S".repeat(43)}`;
 
 export default defineConfig({
@@ -25,16 +32,12 @@ export default defineConfig({
       use: { baseURL: appOnStub },
       metadata: { secret: stubKey, stubUrl },
     },
-    ...(gatewayUrl
-      ? [
-          {
-            name: "gateway",
-            testMatch: "gateway.spec.ts",
-            use: { baseURL: appOnGateway },
-            metadata: { secret: process.env.QB_PG_API_KEY },
-          },
-        ]
-      : []),
+    ...real.map(({ name, url }) => ({
+      name,
+      testMatch: `${name}.spec.ts`,
+      use: { baseURL: url },
+      metadata: { secret: process.env.QB_PG_API_KEY },
+    })),
   ],
   webServer: [
     { command: `node e2e/stub-gateway.mjs ${port}`, url: `${stubUrl}/stub` },
@@ -43,14 +46,10 @@ export default defineConfig({
       url: appOnStub,
       env: { QB_GATEWAY_URL: stubUrl, QB_API_KEY: stubKey },
     },
-    ...(gatewayUrl
-      ? [
-          {
-            command: `npm start -- -p ${port + 2}`,
-            url: appOnGateway,
-            env: { QB_GATEWAY_URL: gatewayUrl, QB_API_KEY: process.env.QB_PG_API_KEY ?? "" },
-          },
-        ]
-      : []),
+    ...real.map(({ gateway, url }) => ({
+      command: `npm start -- -p ${new URL(url).port}`,
+      url,
+      env: { QB_GATEWAY_URL: gateway, QB_API_KEY: process.env.QB_PG_API_KEY ?? "" },
+    })),
   ],
 });

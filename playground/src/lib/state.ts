@@ -7,6 +7,7 @@ import type {
   IR,
   PolicyRef,
   SchemaRef,
+  Stage,
   ValidateResponse,
   ValidationIssue,
   Warning,
@@ -30,6 +31,7 @@ export interface Origin {
   engine: string;
   simulated: boolean;
   generation?: Generation;
+  stages?: Stage[];
 }
 
 export type Check =
@@ -163,6 +165,7 @@ function toAnswer(res: GenerateResponse, info: ResourceInfo): Answer {
     // Anything but an explicit `false` is shown as simulated.
     simulated: res.simulated !== false,
     ...(res.generation && { generation: res.generation }),
+    ...(res.stages && { stages: res.stages }),
   };
   if (res.status === "clarification_needed" && res.clarification) {
     return { kind: "clarification", clarification: res.clarification, origin };

@@ -48,7 +48,11 @@ export const session = route([], async (qb, _args, signal): Promise<Session> => 
   let cursor: string | null = null;
   do {
     const page = await qb.listDatasources({ limit: 100, ...(cursor && { cursor }) }, { signal });
-    for (const { id, name, kind } of page.items) datasources.push({ id, name, kind });
+    for (const { id, name, kind, mode } of page.items) {
+      // The page starts with the first one, so it should be one that can run.
+      const first = me.execution_enabled && mode === "execution";
+      datasources[first ? "unshift" : "push"]({ id, name, kind });
+    }
     cursor = page.next_cursor;
   } while (cursor !== null && datasources.length < 500);
   return { engine: me.engine, execution: execution(me), datasources };

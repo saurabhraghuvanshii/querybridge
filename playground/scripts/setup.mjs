@@ -9,7 +9,6 @@ import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 import { QueryBridgeClient } from "@querybridge/sdk";
 
-const NAME = "playground_shop";
 const file = (path) => new URL(path, import.meta.url);
 
 // Column names in alphabetical order, as the gateway returns them.
@@ -54,12 +53,19 @@ const snapshot = JSON.parse(
 
 for (const tenant of ["alpha_outfitters", "beta_books"]) {
   const qb = gateway.forPrincipal({ tenant, subject: "playground-setup" });
+  // The mode of a datasource cannot be changed, so there is one for each.
+  const run = (await qb.whoami()).execution_enabled;
+  const name = run ? "playground_shop_run" : "playground_shop";
   const { items } = await qb.listDatasources({ limit: 100 });
   const ds =
-    items.find((d) => d.name === NAME) ??
+    items.find((d) => d.name === name) ??
     (await qb.createDatasource({
-      name: NAME,
+      name,
       kind: "postgresql",
+      ...(run && {
+        mode: "execution",
+        credential_ref: `env:QB_DSN_${tenant.toUpperCase()}__SHOP`,
+      }),
       tenant_column: "tenant_id",
       description: "Synthetic shop for the playground",
     }));
@@ -71,5 +77,5 @@ for (const tenant of ["alpha_outfitters", "beta_books"]) {
   if (policy.issues.length > 0) {
     throw new Error(`the policy does not fit: ${JSON.stringify(policy.issues)}`);
   }
-  console.log(`${tenant}: ${NAME} is ${ds.id}, policy revision ${policy.revision}`);
+  console.log(`${tenant}: ${name} is ${ds.id}, policy revision ${policy.revision}`);
 }

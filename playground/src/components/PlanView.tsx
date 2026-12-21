@@ -177,7 +177,7 @@ function Warnings({ plan }: { plan: Plan }) {
 }
 
 function Provenance({ origin, plan }: { origin: Origin; plan: Plan | undefined }) {
-  const { generation, engine, simulated } = origin;
+  const { generation, engine, simulated, stages } = origin;
   const retrieval = generation?.retrieval;
   const facts: [string, string | undefined][] = [
     ["Engine", `${engine}${simulated ? " (simulated)" : ""}`],
@@ -199,6 +199,7 @@ function Provenance({ origin, plan }: { origin: Origin; plan: Plan | undefined }
     ["Overrides revision", plan?.schema && String(plan.schema.overrides_revision)],
     ["Policy revision", plan && (plan.policy ? String(plan.policy.revision) : "no policy")],
     ["Plan ID", plan?.id],
+    ["Stages", stages?.map((s) => `${s.name} ${s.duration_ms} ms`).join(", ")],
   ];
   return (
     <details>
