@@ -26,7 +26,7 @@ go mod tidy -diff || fail "go.mod/go.sum not tidy; run 'go mod tidy'"
 go mod verify
 
 log "go: gofmt"
-unformatted="$(gofmt -l cmd internal test)"
+unformatted="$(gofmt -l cmd examples internal test)"
 [ -z "$unformatted" ] || fail "gofmt needed for: $unformatted"
 
 log "go: vet (incl. integration build tag)"

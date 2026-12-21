@@ -2,7 +2,7 @@
 # Integration tests against a DISPOSABLE Compose environment.
 #
 # Creates an isolated compose project (fresh volume), builds the gateway
-# image, waits for the seeded fixture database and the gateway to be healthy,
+# image, waits for the seeded fixture databases and the gateway to be healthy,
 # then runs: seed assertions, seed idempotency + guard checks, migration
 # checks, Go integration tests, HTTP health and /v1 checks, the SDK smoke test
 # and the example host integration against the fake gateway, the model engine
@@ -24,7 +24,8 @@ export QB_GATEWAY_PORT="${QB_IT_GATEWAY_PORT:-18080}"
 META_PW="${QB_DEV_META_PASSWORD:-qb_dev_only_meta}"
 RO_PW="${QB_DEV_READONLY_PASSWORD:-qb_dev_only_readonly}"
 PG_PW="${QB_DEV_POSTGRES_PASSWORD:-qb_dev_only_postgres}"
-COMPOSE=(docker compose -p "$PROJECT" -f compose.yaml)
+MONGO_PW="${QB_DEV_MONGO_ROOT_PASSWORD:-qb_dev_only_mongo}"
+COMPOSE=(docker compose -p "$PROJECT" -f compose.yaml --profile mongo)
 
 # Throwaway API key for this run only (never the developer's .local key).
 IT_DIR="$ROOT_DIR/.local/it-$PROJECT"
@@ -91,6 +92,8 @@ log "go integration tests"
 QB_TEST_METADATA_DATABASE_URL="postgres://qb_meta:${META_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/querybridge_meta?sslmode=disable" \
 QB_TEST_READONLY_DATABASE_URL="postgres://qb_readonly:${RO_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/shop_fixture?sslmode=disable" \
 QB_TEST_ADMIN_DATABASE_URL="postgres://postgres:${PG_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/shop_fixture?sslmode=disable" \
+QB_TEST_MONGO_EXEC="${COMPOSE[*]} exec -T fixture-mongo" \
+QB_TEST_MONGO_ROOT_PASSWORD="$MONGO_PW" QB_TEST_MONGO_READONLY_PASSWORD="$RO_PW" \
   go test -tags integration -race -count=1 -v ./test/integration/... ${QB_IT_GO_TEST_ARGS:-}
 
 GATEWAY="http://127.0.0.1:${QB_GATEWAY_PORT}"
@@ -270,6 +273,40 @@ grep -q '"raw_expression_rejected"' "$IR_TMP/bad.json" && grep -q '"unsupported_
   || fail "raw expression not reported: $(cat "$IR_TMP/bad.json")"
 echo "ok: raw expression rejected (unsupported_operator, raw_expression_rejected), exit status non-zero"
 rm -rf "$IR_TMP"
+
+log "adapters (phase 09): the same IR for PostgreSQL, MongoDB and EFL"
+kinds="$(curl -fsS "${hdr[@]}" "$GATEWAY/v1/adapters" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).items.map(a=>a.kind).join(",")))')"
+[ "$kinds" = "efl,mongodb,postgresql" ] || fail "adapters: $kinds"
+rows_ir='{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"select":[{"field":{"column":"id"}},{"field":{"column":"status"}}],"where":{"op":"eq","field":{"column":"status"},"value":"paid"},"order_by":[{"field":{"column":"id"}}]}'
+sum_ir='{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"aggregates":[{"fn":"sum","field":{"column":"total_amount"},"as":"total"}]}'
+for kind in postgresql mongodb efl; do
+  id="$DS_ID"
+  if [ "$kind" != postgresql ]; then
+    id="$(curl -fsS "${hdr[@]}" -X POST "$GATEWAY/v1/datasources" -d '{"name":"shop-'"$kind"'-it","kind":"'"$kind"'","tenant_column":"tenant_id"}' | json_field id)"
+    curl -fsS "${hdr[@]}" -X POST "$GATEWAY/v1/datasources/$id/schema/snapshots" --data-binary @test/integration/testdata/shop_schema.golden.json >/dev/null
+    code="$(curl -s -o /dev/null -w '%{http_code}' "${hdr[@]}" -X POST "$GATEWAY/v1/datasources/$id/schema/discover" -d '{"schemas":["shop"]}')"
+    [ "$code" = "409" ] || fail "$kind: discover returned $code, want 409"
+  fi
+  res="$(curl -fsS "${hdr[@]}" -X POST "$GATEWAY/v1/queries/validate" -d '{"datasource_id":"'"$id"'","ir":'"$rows_ir"'}')"
+  [ "$(echo "$res" | json_field valid)" = "true" ] && [ "$(echo "$res" | json_field query.parameters.0.value)" = "alpha_outfitters" ] \
+    && [ "$(echo "$res" | json_field query.parameters.1.value)" = "paid" ] || fail "$kind: $res"
+  text="$(echo "$res" | json_field query.text)"
+  case "$text" in *paid*|*alpha_outfitters*) fail "$kind: value in query text: $text" ;; esac
+  echo "$(echo "$res" | json_field query.dialect): $text"
+  res="$(curl -fsS "${hdr[@]}" -X POST "$GATEWAY/v1/queries/validate" -d '{"datasource_id":"'"$id"'","ir":'"$sum_ir"'}')"
+  if [ "$kind" = efl ]; then
+    [ "$(echo "$res" | json_field valid)" = "false" ] && [ "$(echo "$res" | json_field issues.0.code)" = "unsupported_by_adapter" ] \
+      && [ "$(echo "$res" | json_field query)" = "undefined" -o "$(echo "$res" | json_field query)" = "null" ] || fail "efl accepted an aggregate: $res"
+    echo "efl aggregate refused: $(echo "$res" | json_field issues.0.message)"
+  else
+    [ "$(echo "$res" | json_field valid)" = "true" ] || fail "$kind aggregate: $res"
+  fi
+done
+code="$(curl -s -o /dev/null -w '%{http_code}' "${hdr[@]}" -X POST "$GATEWAY/v1/datasources" -d '{"name":"nope","kind":"oracle"}')"
+[ "$code" = "400" ] || fail "unknown kind returned $code, want 400"
+cli="$(echo "$rows_ir" | go run ./cmd/querybridge ir compile -adapter efl -schema test/integration/testdata/shop_schema.golden.json -tenant-column tenant_id -tenant alpha_outfitters -)"
+[ "$(echo "$cli" | json_field query.text)" = "$text" ] || fail "CLI and gateway compile differently: $cli"
+echo "ok: one IR, three languages; aggregate refused by efl; unknown kind -> 400; CLI output equals the gateway's"
 
 log "registered datasources persist across a gateway restart"
 list() {

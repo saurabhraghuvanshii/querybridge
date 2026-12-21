@@ -29,6 +29,27 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Only for adapter integration tests (docker compose --profile mongo). The
+  # gateway never connects to it. No published port; data lives in memory.
+  fixture-mongo:
+    profiles: [mongo]
+    image: mongo:7.0.43@sha256:1f995ad6fdb93244a1addab1b58f934a0bc2f5643c38e02f5e9d7f0c7d227a7b
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${QB_DEV_MONGO_ROOT_PASSWORD:-qb_dev_only_mongo}
+      QB_READONLY_PASSWORD: ${QB_DEV_READONLY_PASSWORD:-qb_dev_only_readonly}
+    volumes:
+      - ./fixtures/mongo/init:/docker-entrypoint-initdb.d:ro
+    tmpfs: [/data/db, /data/configdb]
+    healthcheck:
+      # Authenticated over TCP: succeeds only after init created the users.
+      test: ["CMD-SHELL", "mongosh --quiet --norc --host 127.0.0.1 -u qb_readonly -p \"$$QB_READONLY_PASSWORD\" --authenticationDatabase admin --eval 'db.adminCommand({ping: 1}).ok' | grep -q 1"]
+      interval: 3s
+      timeout: 10s
+      retries: 40
+    security_opt:
+      - no-new-privileges:true
+
   # One-shot: applies metadata migrations before the gateway starts.
   migrate:
     build:
