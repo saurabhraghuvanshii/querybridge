@@ -261,7 +261,7 @@ func (b *bench) vectors() (any, []string, error) {
 	}
 	for _, ix := range indexes {
 		start := time.Now()
-		if _, err := b.admin.Exec(b.ctx, `SET maintenance_work_mem = '1GB'; SET max_parallel_maintenance_workers = 4;
+		if _, err := b.admin.Exec(b.ctx, `SET maintenance_work_mem = '1GB'; SET max_parallel_maintenance_workers = 0;
 		  CREATE INDEX ann ON qb_bench.vectors `+ix.ddl); err != nil {
 			return nil, nil, err
 		}
@@ -297,6 +297,7 @@ func (b *bench) vectors() (any, []string, error) {
 		"one client, one query at a time; latency is measured at the client and includes sending the parameters",
 		"every method gets the same list of allowed chunks, which the gateway needs for permissions and freshness",
 		"approximate methods were forced to use their index (sorting switched off); plan names the scan that was used",
+		"indexes were built by one process: the container has too little shared memory for parallel builds",
 		"recall compares with the exact result for the same question",
 	}, nil
 }
