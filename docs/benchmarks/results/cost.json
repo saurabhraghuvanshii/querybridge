@@ -1,0 +1,761 @@
+{
+ "environment": {
+  "date": "2026-12-21T19:20:51Z",
+  "commit": "81f3721",
+  "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
+  "cpus": 12,
+  "memory_total": "16052228 kB",
+  "kernel": "Linux 7.3.8-200.fc44.x86_64",
+  "go": "go1.26.12",
+  "postgres": "18.2 (Debian 18.2-1.pgdg12+1)",
+  "pgvector": "0.8.1",
+  "postgres_settings": "effective_cache_size=4GB jit=on maintenance_work_mem=64MB max_parallel_workers_per_gather=2 shared_buffers=128MB work_mem=4MB",
+  "loadavg_start": "6.41 4.85 4.21",
+  "loadavg_end": "3.38 4.88 4.50"
+ },
+ "notes": [
+  "one client, one call at a time, database on the same machine",
+  "generate loads schema and policy twice: before the model and after it, to notice changes",
+  "the embedding server is a stub on loopback that answers at once with 768 numbers: this is the gateway's own overhead. What a real embedding model takes was not measured"
+ ],
+ "results": [
+  {
+   "run": 1,
+   "step": "read policy",
+   "resources": 6,
+   "columns": 37,
+   "document_bytes": 16012,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.25,
+    "p50_ms": 0.25,
+    "p95_ms": 0.48,
+    "p99_ms": 0.66,
+    "max_ms": 1.07
+   },
+   "loadavg": "6.41 4.85 4.21"
+  },
+  {
+   "run": 1,
+   "step": "read snapshot",
+   "resources": 6,
+   "columns": 37,
+   "document_bytes": 16012,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.93,
+    "p50_ms": 0.91,
+    "p95_ms": 1.16,
+    "p99_ms": 1.8,
+    "max_ms": 3.44
+   },
+   "loadavg": "6.41 4.85 4.21"
+  },
+  {
+   "run": 1,
+   "step": "load schema and policy (all of it)",
+   "resources": 6,
+   "columns": 37,
+   "document_bytes": 16012,
+   "latency": {
+    "n": 100,
+    "mean_ms": 2.59,
+    "p50_ms": 2.34,
+    "p95_ms": 3.58,
+    "p99_ms": 8.92,
+    "max_ms": 10.13
+   },
+   "loadavg": "6.41 4.85 4.21"
+  },
+  {
+   "run": 2,
+   "step": "read policy",
+   "resources": 6,
+   "columns": 37,
+   "document_bytes": 16012,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.27,
+    "p50_ms": 0.2,
+    "p95_ms": 0.37,
+    "p99_ms": 1.94,
+    "max_ms": 3.07
+   },
+   "loadavg": "6.41 4.85 4.21"
+  },
+  {
+   "run": 2,
+   "step": "read snapshot",
+   "resources": 6,
+   "columns": 37,
+   "document_bytes": 16012,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.82,
+    "p50_ms": 0.77,
+    "p95_ms": 0.95,
+    "p99_ms": 1.25,
+    "max_ms": 3.7
+   },
+   "loadavg": "6.30 4.85 4.21"
+  },
+  {
+   "run": 2,
+   "step": "load schema and policy (all of it)",
+   "resources": 6,
+   "columns": 37,
+   "document_bytes": 16012,
+   "latency": {
+    "n": 100,
+    "mean_ms": 1.85,
+    "p50_ms": 1.8,
+    "p95_ms": 2.37,
+    "p99_ms": 2.52,
+    "max_ms": 2.54
+   },
+   "loadavg": "6.30 4.85 4.21"
+  },
+  {
+   "run": 3,
+   "step": "read policy",
+   "resources": 6,
+   "columns": 37,
+   "document_bytes": 16012,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.19,
+    "p50_ms": 0.17,
+    "p95_ms": 0.27,
+    "p99_ms": 0.37,
+    "max_ms": 0.65
+   },
+   "loadavg": "6.30 4.85 4.21"
+  },
+  {
+   "run": 3,
+   "step": "read snapshot",
+   "resources": 6,
+   "columns": 37,
+   "document_bytes": 16012,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.66,
+    "p50_ms": 0.61,
+    "p95_ms": 0.88,
+    "p99_ms": 1.06,
+    "max_ms": 1.8
+   },
+   "loadavg": "6.30 4.85 4.21"
+  },
+  {
+   "run": 3,
+   "step": "load schema and policy (all of it)",
+   "resources": 6,
+   "columns": 37,
+   "document_bytes": 16012,
+   "latency": {
+    "n": 100,
+    "mean_ms": 1.45,
+    "p50_ms": 1.4,
+    "p95_ms": 2.11,
+    "p99_ms": 2.79,
+    "max_ms": 3
+   },
+   "loadavg": "6.30 4.85 4.21"
+  },
+  {
+   "run": 1,
+   "step": "read policy",
+   "resources": 200,
+   "columns": 2400,
+   "document_bytes": 752096,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.12,
+    "p50_ms": 0.09,
+    "p95_ms": 0.25,
+    "p99_ms": 0.29,
+    "max_ms": 0.33
+   },
+   "loadavg": "6.30 4.85 4.21"
+  },
+  {
+   "run": 1,
+   "step": "read snapshot",
+   "resources": 200,
+   "columns": 2400,
+   "document_bytes": 752096,
+   "latency": {
+    "n": 100,
+    "mean_ms": 17.43,
+    "p50_ms": 16.96,
+    "p95_ms": 23.83,
+    "p99_ms": 27.18,
+    "max_ms": 37.23
+   },
+   "loadavg": "6.30 4.85 4.21"
+  },
+  {
+   "run": 1,
+   "step": "load schema and policy (all of it)",
+   "resources": 200,
+   "columns": 2400,
+   "document_bytes": 752096,
+   "latency": {
+    "n": 100,
+    "mean_ms": 41.74,
+    "p50_ms": 41.69,
+    "p95_ms": 55.69,
+    "p99_ms": 65.7,
+    "max_ms": 68.63
+   },
+   "loadavg": "6.27 4.87 4.22"
+  },
+  {
+   "run": 2,
+   "step": "read policy",
+   "resources": 200,
+   "columns": 2400,
+   "document_bytes": 752096,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.22,
+    "p50_ms": 0.17,
+    "p95_ms": 0.33,
+    "p99_ms": 1.32,
+    "max_ms": 2.79
+   },
+   "loadavg": "6.27 4.87 4.22"
+  },
+  {
+   "run": 2,
+   "step": "read snapshot",
+   "resources": 200,
+   "columns": 2400,
+   "document_bytes": 752096,
+   "latency": {
+    "n": 100,
+    "mean_ms": 17.63,
+    "p50_ms": 17.11,
+    "p95_ms": 23.85,
+    "p99_ms": 27.29,
+    "max_ms": 32.23
+   },
+   "loadavg": "6.27 4.87 4.22"
+  },
+  {
+   "run": 2,
+   "step": "load schema and policy (all of it)",
+   "resources": 200,
+   "columns": 2400,
+   "document_bytes": 752096,
+   "latency": {
+    "n": 100,
+    "mean_ms": 38.17,
+    "p50_ms": 36.22,
+    "p95_ms": 53.19,
+    "p99_ms": 61.14,
+    "max_ms": 66.92
+   },
+   "loadavg": "6.09 4.86 4.22"
+  },
+  {
+   "run": 3,
+   "step": "read policy",
+   "resources": 200,
+   "columns": 2400,
+   "document_bytes": 752096,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.16,
+    "p50_ms": 0.15,
+    "p95_ms": 0.25,
+    "p99_ms": 0.34,
+    "max_ms": 0.39
+   },
+   "loadavg": "6.09 4.86 4.22"
+  },
+  {
+   "run": 3,
+   "step": "read snapshot",
+   "resources": 200,
+   "columns": 2400,
+   "document_bytes": 752096,
+   "latency": {
+    "n": 100,
+    "mean_ms": 16.17,
+    "p50_ms": 15.77,
+    "p95_ms": 19.85,
+    "p99_ms": 20.68,
+    "max_ms": 21.64
+   },
+   "loadavg": "6.09 4.86 4.22"
+  },
+  {
+   "run": 3,
+   "step": "load schema and policy (all of it)",
+   "resources": 200,
+   "columns": 2400,
+   "document_bytes": 752096,
+   "latency": {
+    "n": 100,
+    "mean_ms": 34.4,
+    "p50_ms": 33.86,
+    "p95_ms": 40.42,
+    "p99_ms": 46.85,
+    "max_ms": 52.39
+   },
+   "loadavg": "5.84 4.82 4.21"
+  },
+  {
+   "run": 1,
+   "step": "read policy",
+   "resources": 1000,
+   "columns": 12000,
+   "document_bytes": 3761696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.17,
+    "p50_ms": 0.15,
+    "p95_ms": 0.24,
+    "p99_ms": 0.3,
+    "max_ms": 0.31
+   },
+   "loadavg": "5.84 4.82 4.21"
+  },
+  {
+   "run": 1,
+   "step": "read snapshot",
+   "resources": 1000,
+   "columns": 12000,
+   "document_bytes": 3761696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 73.42,
+    "p50_ms": 70.52,
+    "p95_ms": 89.86,
+    "p99_ms": 106.24,
+    "max_ms": 122.3
+   },
+   "loadavg": "5.54 4.78 4.20"
+  },
+  {
+   "run": 1,
+   "step": "load schema and policy (all of it)",
+   "resources": 1000,
+   "columns": 12000,
+   "document_bytes": 3761696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 181.91,
+    "p50_ms": 161.42,
+    "p95_ms": 298.34,
+    "p99_ms": 329.59,
+    "max_ms": 471.17
+   },
+   "loadavg": "4.77 4.65 4.17"
+  },
+  {
+   "run": 2,
+   "step": "read policy",
+   "resources": 1000,
+   "columns": 12000,
+   "document_bytes": 3761696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.15,
+    "p50_ms": 0.14,
+    "p95_ms": 0.31,
+    "p99_ms": 0.34,
+    "max_ms": 0.54
+   },
+   "loadavg": "4.77 4.65 4.17"
+  },
+  {
+   "run": 2,
+   "step": "read snapshot",
+   "resources": 1000,
+   "columns": 12000,
+   "document_bytes": 3761696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 76.83,
+    "p50_ms": 74.48,
+    "p95_ms": 89.74,
+    "p99_ms": 126.99,
+    "max_ms": 154.81
+   },
+   "loadavg": "4.65 4.62 4.17"
+  },
+  {
+   "run": 2,
+   "step": "load schema and policy (all of it)",
+   "resources": 1000,
+   "columns": 12000,
+   "document_bytes": 3761696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 253.87,
+    "p50_ms": 239.08,
+    "p95_ms": 399.45,
+    "p99_ms": 466.05,
+    "max_ms": 549.68
+   },
+   "loadavg": "5.61 4.80 4.23"
+  },
+  {
+   "run": 3,
+   "step": "read policy",
+   "resources": 1000,
+   "columns": 12000,
+   "document_bytes": 3761696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.65,
+    "p50_ms": 0.44,
+    "p95_ms": 0.85,
+    "p99_ms": 3.86,
+    "max_ms": 5.73
+   },
+   "loadavg": "5.61 4.80 4.23"
+  },
+  {
+   "run": 3,
+   "step": "read snapshot",
+   "resources": 1000,
+   "columns": 12000,
+   "document_bytes": 3761696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 177.87,
+    "p50_ms": 175.39,
+    "p95_ms": 296.95,
+    "p99_ms": 308.27,
+    "max_ms": 333.25
+   },
+   "loadavg": "9.85 5.78 4.56"
+  },
+  {
+   "run": 3,
+   "step": "load schema and policy (all of it)",
+   "resources": 1000,
+   "columns": 12000,
+   "document_bytes": 3761696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 255.45,
+    "p50_ms": 216.6,
+    "p95_ms": 482.03,
+    "p99_ms": 672.7,
+    "max_ms": 1038.2
+   },
+   "loadavg": "11.35 6.50 4.84"
+  },
+  {
+   "run": 1,
+   "step": "read policy",
+   "resources": 2000,
+   "columns": 24000,
+   "document_bytes": 7524696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.08,
+    "p50_ms": 0.07,
+    "p95_ms": 0.09,
+    "p99_ms": 0.12,
+    "max_ms": 0.17
+   },
+   "loadavg": "11.35 6.50 4.84"
+  },
+  {
+   "run": 1,
+   "step": "read snapshot",
+   "resources": 2000,
+   "columns": 24000,
+   "document_bytes": 7524696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 183.32,
+    "p50_ms": 175.8,
+    "p95_ms": 232.4,
+    "p99_ms": 264.95,
+    "max_ms": 277.91
+   },
+   "loadavg": "8.69 6.21 4.78"
+  },
+  {
+   "run": 1,
+   "step": "load schema and policy (all of it)",
+   "resources": 2000,
+   "columns": 24000,
+   "document_bytes": 7524696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 400.29,
+    "p50_ms": 382.31,
+    "p95_ms": 529.49,
+    "p99_ms": 586.83,
+    "max_ms": 628.42
+   },
+   "loadavg": "6.17 5.88 4.73"
+  },
+  {
+   "run": 2,
+   "step": "read policy",
+   "resources": 2000,
+   "columns": 24000,
+   "document_bytes": 7524696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.16,
+    "p50_ms": 0.14,
+    "p95_ms": 0.23,
+    "p99_ms": 0.37,
+    "max_ms": 0.58
+   },
+   "loadavg": "6.17 5.88 4.73"
+  },
+  {
+   "run": 2,
+   "step": "read snapshot",
+   "resources": 2000,
+   "columns": 24000,
+   "document_bytes": 7524696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 198.44,
+    "p50_ms": 183.2,
+    "p95_ms": 285.14,
+    "p99_ms": 331.32,
+    "max_ms": 350.89
+   },
+   "loadavg": "4.98 5.63 4.67"
+  },
+  {
+   "run": 2,
+   "step": "load schema and policy (all of it)",
+   "resources": 2000,
+   "columns": 24000,
+   "document_bytes": 7524696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 400.46,
+    "p50_ms": 376.45,
+    "p95_ms": 511.88,
+    "p99_ms": 544.54,
+    "max_ms": 629.42
+   },
+   "loadavg": "3.78 5.23 4.57"
+  },
+  {
+   "run": 3,
+   "step": "read policy",
+   "resources": 2000,
+   "columns": 24000,
+   "document_bytes": 7524696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.35,
+    "p50_ms": 0.27,
+    "p95_ms": 0.9,
+    "p99_ms": 1.18,
+    "max_ms": 1.67
+   },
+   "loadavg": "3.78 5.23 4.57"
+  },
+  {
+   "run": 3,
+   "step": "read snapshot",
+   "resources": 2000,
+   "columns": 24000,
+   "document_bytes": 7524696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 198.76,
+    "p50_ms": 187.11,
+    "p95_ms": 273.04,
+    "p99_ms": 329.01,
+    "max_ms": 456.88
+   },
+   "loadavg": "4.68 5.35 4.63"
+  },
+  {
+   "run": 3,
+   "step": "load schema and policy (all of it)",
+   "resources": 2000,
+   "columns": 24000,
+   "document_bytes": 7524696,
+   "latency": {
+    "n": 100,
+    "mean_ms": 442.08,
+    "p50_ms": 427.84,
+    "p95_ms": 563.36,
+    "p99_ms": 684.6,
+    "max_ms": 744.79
+   },
+   "loadavg": "3.58 4.94 4.52"
+  },
+  {
+   "run": 1,
+   "step": "embed question (built-in)",
+   "latency": {
+    "n": 500,
+    "mean_ms": 0,
+    "p50_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0.01,
+    "max_ms": 0.01
+   },
+   "loadavg": "3.58 4.94 4.52"
+  },
+  {
+   "run": 1,
+   "step": "embed question (stub server)",
+   "latency": {
+    "n": 500,
+    "mean_ms": 0.38,
+    "p50_ms": 0.29,
+    "p95_ms": 0.84,
+    "p99_ms": 1.07,
+    "max_ms": 9.84
+   },
+   "loadavg": "3.58 4.94 4.52"
+  },
+  {
+   "run": 1,
+   "step": "retrieval by words",
+   "resources": 6,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.43,
+    "p50_ms": 0.42,
+    "p95_ms": 0.6,
+    "p99_ms": 0.65,
+    "max_ms": 1.26
+   },
+   "loadavg": "3.58 4.94 4.52"
+  },
+  {
+   "run": 1,
+   "step": "retrieval by words",
+   "resources": 200,
+   "latency": {
+    "n": 100,
+    "mean_ms": 13.41,
+    "p50_ms": 8.3,
+    "p95_ms": 36.15,
+    "p99_ms": 46.08,
+    "max_ms": 46.48
+   },
+   "loadavg": "3.58 4.94 4.52"
+  },
+  {
+   "run": 2,
+   "step": "embed question (built-in)",
+   "latency": {
+    "n": 500,
+    "mean_ms": 0.01,
+    "p50_ms": 0.01,
+    "p95_ms": 0.01,
+    "p99_ms": 0.01,
+    "max_ms": 0.02
+   },
+   "loadavg": "3.58 4.94 4.52"
+  },
+  {
+   "run": 2,
+   "step": "embed question (stub server)",
+   "latency": {
+    "n": 500,
+    "mean_ms": 1.32,
+    "p50_ms": 1.49,
+    "p95_ms": 2.85,
+    "p99_ms": 3.29,
+    "max_ms": 5.24
+   },
+   "loadavg": "3.58 4.94 4.52"
+  },
+  {
+   "run": 2,
+   "step": "retrieval by words",
+   "resources": 6,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.09,
+    "p50_ms": 0.08,
+    "p95_ms": 0.13,
+    "p99_ms": 0.2,
+    "max_ms": 0.5
+   },
+   "loadavg": "3.58 4.94 4.52"
+  },
+  {
+   "run": 2,
+   "step": "retrieval by words",
+   "resources": 200,
+   "latency": {
+    "n": 100,
+    "mean_ms": 14.71,
+    "p50_ms": 10.01,
+    "p95_ms": 35.83,
+    "p99_ms": 47.7,
+    "max_ms": 73.96
+   },
+   "loadavg": "3.38 4.88 4.50"
+  },
+  {
+   "run": 3,
+   "step": "embed question (built-in)",
+   "latency": {
+    "n": 500,
+    "mean_ms": 0.02,
+    "p50_ms": 0.02,
+    "p95_ms": 0.03,
+    "p99_ms": 0.04,
+    "max_ms": 0.05
+   },
+   "loadavg": "3.38 4.88 4.50"
+  },
+  {
+   "run": 3,
+   "step": "embed question (stub server)",
+   "latency": {
+    "n": 500,
+    "mean_ms": 1.34,
+    "p50_ms": 1.72,
+    "p95_ms": 2.68,
+    "p99_ms": 2.99,
+    "max_ms": 6.89
+   },
+   "loadavg": "3.38 4.88 4.50"
+  },
+  {
+   "run": 3,
+   "step": "retrieval by words",
+   "resources": 6,
+   "latency": {
+    "n": 100,
+    "mean_ms": 0.16,
+    "p50_ms": 0.15,
+    "p95_ms": 0.26,
+    "p99_ms": 0.36,
+    "max_ms": 0.37
+   },
+   "loadavg": "3.38 4.88 4.50"
+  },
+  {
+   "run": 3,
+   "step": "retrieval by words",
+   "resources": 200,
+   "latency": {
+    "n": 100,
+    "mean_ms": 13.82,
+    "p50_ms": 10.13,
+    "p95_ms": 36.14,
+    "p99_ms": 44.84,
+    "max_ms": 49.08
+   },
+   "loadavg": "3.38 4.88 4.50"
+  }
+ ]
+}

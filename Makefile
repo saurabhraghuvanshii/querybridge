@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 SHELL := /usr/bin/env bash
 
-.PHONY: help check check-fast integration fmt test build run migrate dev-keys up down reset-db seed sdk-check playground playground-setup playground-e2e
+.PHONY: help check check-fast integration bench fmt test build run migrate dev-keys up down reset-db seed sdk-check playground playground-setup playground-e2e
 
 help: ## List targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -15,6 +15,9 @@ check-fast: ## Same as check without network vulnerability scans
 
 integration: ## Disposable Compose env: seed, DB, gateway and SDK integration tests
 	scripts/integration.sh
+
+bench: ## Benchmarks and failure tests on a disposable database (about 50 minutes)
+	scripts/bench.sh
 
 fmt: ## Format Go and SDK sources
 	gofmt -w cmd examples internal pkg test

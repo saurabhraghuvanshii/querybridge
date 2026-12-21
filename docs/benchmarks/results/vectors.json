@@ -1,0 +1,1769 @@
+{
+ "environment": {
+  "date": "2026-12-21T20:15:03Z",
+  "commit": "c4c9125",
+  "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
+  "cpus": 12,
+  "memory_total": "16052228 kB",
+  "kernel": "Linux 7.3.8-200.fc44.x86_64",
+  "go": "go1.26.12",
+  "postgres": "18.2 (Debian 18.2-1.pgdg12+1)",
+  "pgvector": "0.8.1",
+  "postgres_settings": "effective_cache_size=4GB jit=on maintenance_work_mem=64MB max_parallel_workers_per_gather=2 shared_buffers=128MB work_mem=4MB",
+  "loadavg_start": "1.34 2.58 2.51",
+  "loadavg_end": "1.70 1.78 1.95"
+ },
+ "notes": [
+  "vectors are synthetic: 2000 random directions, 20 chunks near each, and every question is near one that its datasource has. Recall on real embeddings can differ",
+  "one client, one query at a time; latency is measured at the client and includes sending the parameters",
+  "every method gets the same list of allowed chunks, which the gateway needs for permissions and freshness",
+  "approximate methods were forced to use their index (sorting switched off); plan names the scan that was used",
+  "indexes were built by one process: the container has too little shared memory for parallel builds",
+  "recall compares with the exact result for the same question"
+ ],
+ "results": {
+  "dimensions": 768,
+  "table_bytes": 433815552,
+  "indexes": [
+   {
+    "index": "hnsw m=16 ef_construction=64",
+    "build_seconds": 49,
+    "bytes": 409608192
+   },
+   {
+    "index": "ivfflat lists=100",
+    "build_seconds": 4.5,
+    "bytes": 410222592
+   },
+   {
+    "index": "hnsw for the largest datasource only",
+    "build_seconds": 29.4,
+    "bytes": 204808192
+   }
+  ],
+  "searches": [
+   {
+    "run": 1,
+    "method": "exact (what the gateway does)",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan of the allowed chunks",
+    "latency": {
+     "n": 200,
+     "mean_ms": 3.89,
+     "p50_ms": 1.89,
+     "p95_ms": 15.06,
+     "p99_ms": 17.75,
+     "max_ms": 20.34
+    },
+    "loadavg": "1.35 2.28 2.41"
+   },
+   {
+    "run": 1,
+    "method": "exact as of phase 07",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 27.14,
+     "p50_ms": 24.38,
+     "p95_ms": 46.26,
+     "p99_ms": 100.62,
+     "max_ms": 120.11
+    },
+    "loadavg": "1.33 2.26 2.40"
+   },
+   {
+    "run": 1,
+    "method": "exact without the allowed list",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 4.57,
+     "p50_ms": 1.66,
+     "p95_ms": 12.95,
+     "p99_ms": 14.99,
+     "max_ms": 18.21
+    },
+    "loadavg": "1.33 2.26 2.40"
+   },
+   {
+    "run": 1,
+    "method": "exact (what the gateway does)",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan of the allowed chunks",
+    "latency": {
+     "n": 200,
+     "mean_ms": 13.44,
+     "p50_ms": 7.97,
+     "p95_ms": 38.54,
+     "p99_ms": 51.48,
+     "max_ms": 62.63
+    },
+    "loadavg": "1.30 2.23 2.39"
+   },
+   {
+    "run": 1,
+    "method": "exact as of phase 07",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 100.75,
+     "p50_ms": 98.11,
+     "p95_ms": 116.2,
+     "p99_ms": 148.77,
+     "max_ms": 180.82
+    },
+    "loadavg": "1.37 2.19 2.37"
+   },
+   {
+    "run": 1,
+    "method": "exact without the allowed list",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 7.81,
+     "p50_ms": 5.16,
+     "p95_ms": 23.07,
+     "p99_ms": 32.64,
+     "max_ms": 33.79
+    },
+    "loadavg": "1.37 2.19 2.37"
+   },
+   {
+    "run": 1,
+    "method": "exact (what the gateway does)",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan of the allowed chunks",
+    "latency": {
+     "n": 200,
+     "mean_ms": 50.58,
+     "p50_ms": 39.13,
+     "p95_ms": 90.79,
+     "p99_ms": 114.24,
+     "max_ms": 218.11
+    },
+    "loadavg": "1.31 2.15 2.35"
+   },
+   {
+    "run": 1,
+    "method": "exact as of phase 07",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 507.14,
+     "p50_ms": 503.45,
+     "p95_ms": 544.42,
+     "p99_ms": 584.75,
+     "max_ms": 712.06
+    },
+    "loadavg": "1.08 1.83 2.22"
+   },
+   {
+    "run": 1,
+    "method": "exact without the allowed list",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 28.51,
+     "p50_ms": 24.73,
+     "p95_ms": 47.18,
+     "p99_ms": 78.29,
+     "max_ms": 113.59
+    },
+    "loadavg": "1.15 1.82 2.21"
+   },
+   {
+    "run": 1,
+    "method": "exact (what the gateway does)",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan of the allowed chunks",
+    "latency": {
+     "n": 200,
+     "mean_ms": 339.9,
+     "p50_ms": 332.42,
+     "p95_ms": 411.79,
+     "p99_ms": 447.87,
+     "max_ms": 481.09
+    },
+    "loadavg": "1.74 1.84 2.19"
+   },
+   {
+    "run": 1,
+    "method": "exact without the allowed list",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 186.81,
+     "p50_ms": 181.4,
+     "p95_ms": 216,
+     "p99_ms": 258.8,
+     "max_ms": 367.84
+    },
+    "loadavg": "1.65 1.80 2.16"
+   },
+   {
+    "run": 2,
+    "method": "exact (what the gateway does)",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan of the allowed chunks",
+    "latency": {
+     "n": 200,
+     "mean_ms": 5.25,
+     "p50_ms": 3.09,
+     "p95_ms": 14.7,
+     "p99_ms": 15.2,
+     "max_ms": 17.41
+    },
+    "loadavg": "1.65 1.80 2.16"
+   },
+   {
+    "run": 2,
+    "method": "exact as of phase 07",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 29.87,
+     "p50_ms": 26.13,
+     "p95_ms": 48.11,
+     "p99_ms": 79.85,
+     "max_ms": 128.77
+    },
+    "loadavg": "1.60 1.79 2.15"
+   },
+   {
+    "run": 2,
+    "method": "exact without the allowed list",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 1.42,
+     "p50_ms": 1.36,
+     "p95_ms": 1.73,
+     "p99_ms": 1.95,
+     "max_ms": 2.2
+    },
+    "loadavg": "1.60 1.79 2.15"
+   },
+   {
+    "run": 2,
+    "method": "exact (what the gateway does)",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan of the allowed chunks",
+    "latency": {
+     "n": 200,
+     "mean_ms": 15.24,
+     "p50_ms": 9.13,
+     "p95_ms": 42.32,
+     "p99_ms": 52.32,
+     "max_ms": 57.32
+    },
+    "loadavg": "1.55 1.77 2.15"
+   },
+   {
+    "run": 2,
+    "method": "exact as of phase 07",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 110.14,
+     "p50_ms": 102.77,
+     "p95_ms": 141.79,
+     "p99_ms": 194.55,
+     "max_ms": 277.18
+    },
+    "loadavg": "1.77 1.81 2.15"
+   },
+   {
+    "run": 2,
+    "method": "exact without the allowed list",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 6.29,
+     "p50_ms": 5.03,
+     "p95_ms": 14.21,
+     "p99_ms": 32.68,
+     "max_ms": 34.48
+    },
+    "loadavg": "1.77 1.81 2.15"
+   },
+   {
+    "run": 2,
+    "method": "exact (what the gateway does)",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan of the allowed chunks",
+    "latency": {
+     "n": 200,
+     "mean_ms": 54.32,
+     "p50_ms": 45.9,
+     "p95_ms": 93.44,
+     "p99_ms": 128.48,
+     "max_ms": 147.92
+    },
+    "loadavg": "1.84 1.82 2.15"
+   },
+   {
+    "run": 2,
+    "method": "exact without the allowed list",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 32.63,
+     "p50_ms": 27.29,
+     "p95_ms": 55.38,
+     "p99_ms": 112.53,
+     "max_ms": 118.54
+    },
+    "loadavg": "1.77 1.80 2.14"
+   },
+   {
+    "run": 2,
+    "method": "exact (what the gateway does)",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan of the allowed chunks",
+    "latency": {
+     "n": 200,
+     "mean_ms": 348.62,
+     "p50_ms": 341.97,
+     "p95_ms": 400.42,
+     "p99_ms": 428.3,
+     "max_ms": 528
+    },
+    "loadavg": "1.37 1.66 2.06"
+   },
+   {
+    "run": 2,
+    "method": "exact without the allowed list",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 199.02,
+     "p50_ms": 192.98,
+     "p95_ms": 231.36,
+     "p99_ms": 279.08,
+     "max_ms": 298.6
+    },
+    "loadavg": "2.00 1.82 2.10"
+   },
+   {
+    "run": 3,
+    "method": "exact (what the gateway does)",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan of the allowed chunks",
+    "latency": {
+     "n": 200,
+     "mean_ms": 7.07,
+     "p50_ms": 5.54,
+     "p95_ms": 14.75,
+     "p99_ms": 18.13,
+     "max_ms": 21.71
+    },
+    "loadavg": "2.00 1.82 2.10"
+   },
+   {
+    "run": 3,
+    "method": "exact as of phase 07",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 30.2,
+     "p50_ms": 26.8,
+     "p95_ms": 46.21,
+     "p99_ms": 78.32,
+     "max_ms": 138.11
+    },
+    "loadavg": "1.92 1.81 2.09"
+   },
+   {
+    "run": 3,
+    "method": "exact without the allowed list",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 4.18,
+     "p50_ms": 2.3,
+     "p95_ms": 12.42,
+     "p99_ms": 13.56,
+     "max_ms": 14.31
+    },
+    "loadavg": "1.92 1.81 2.09"
+   },
+   {
+    "run": 3,
+    "method": "exact (what the gateway does)",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan of the allowed chunks",
+    "latency": {
+     "n": 200,
+     "mean_ms": 16.28,
+     "p50_ms": 8.5,
+     "p95_ms": 47.3,
+     "p99_ms": 55.83,
+     "max_ms": 67.83
+    },
+    "loadavg": "1.93 1.81 2.09"
+   },
+   {
+    "run": 3,
+    "method": "exact as of phase 07",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 114.06,
+     "p50_ms": 108.65,
+     "p95_ms": 143.1,
+     "p99_ms": 176.08,
+     "max_ms": 186.28
+    },
+    "loadavg": "1.98 1.83 2.09"
+   },
+   {
+    "run": 3,
+    "method": "exact without the allowed list",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 8.61,
+     "p50_ms": 5.92,
+     "p95_ms": 26.56,
+     "p99_ms": 37.03,
+     "max_ms": 41.76
+    },
+    "loadavg": "1.98 1.83 2.09"
+   },
+   {
+    "run": 3,
+    "method": "exact (what the gateway does)",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan of the allowed chunks",
+    "latency": {
+     "n": 200,
+     "mean_ms": 56.13,
+     "p50_ms": 46.07,
+     "p95_ms": 107.21,
+     "p99_ms": 132.03,
+     "max_ms": 160.57
+    },
+    "loadavg": "1.97 1.84 2.09"
+   },
+   {
+    "run": 3,
+    "method": "exact without the allowed list",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 33.61,
+     "p50_ms": 28.21,
+     "p95_ms": 58.15,
+     "p99_ms": 81.86,
+     "max_ms": 155.28
+    },
+    "loadavg": "1.82 1.81 2.08"
+   },
+   {
+    "run": 3,
+    "method": "exact (what the gateway does)",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan of the allowed chunks",
+    "latency": {
+     "n": 200,
+     "mean_ms": 356.79,
+     "p50_ms": 348.38,
+     "p95_ms": 408.06,
+     "p99_ms": 447.96,
+     "max_ms": 520.36
+    },
+    "loadavg": "1.62 1.73 2.03"
+   },
+   {
+    "run": 3,
+    "method": "exact without the allowed list",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 1
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "exact scan",
+    "latency": {
+     "n": 200,
+     "mean_ms": 197,
+     "p50_ms": 194.73,
+     "p95_ms": 219.41,
+     "p99_ms": 260.4,
+     "max_ms": 343.26
+    },
+    "loadavg": "1.43 1.67 1.99"
+   },
+   {
+    "run": 1,
+    "method": "hnsw ef=100",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.974,
+     "40": 0.32
+    },
+    "queries_with_too_few_results": 200,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 5.88,
+     "p50_ms": 2.98,
+     "p95_ms": 19.76,
+     "p99_ms": 28.03,
+     "max_ms": 45.56
+    },
+    "loadavg": "2.06 1.80 2.02"
+   },
+   {
+    "run": 1,
+    "method": "hnsw ef=100",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.988,
+     "40": 0.312
+    },
+    "queries_with_too_few_results": 200,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 4.12,
+     "p50_ms": 3.22,
+     "p95_ms": 8.91,
+     "p99_ms": 19.29,
+     "max_ms": 23.19
+    },
+    "loadavg": "2.06 1.80 2.02"
+   },
+   {
+    "run": 1,
+    "method": "hnsw ef=100",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.997,
+     "40": 0.363
+    },
+    "queries_with_too_few_results": 200,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 19.34,
+     "p50_ms": 13.79,
+     "p95_ms": 42.8,
+     "p99_ms": 45.49,
+     "max_ms": 47.3
+    },
+    "loadavg": "2.29 1.85 2.04"
+   },
+   {
+    "run": 1,
+    "method": "hnsw ef=100",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.989,
+     "40": 0.725
+    },
+    "queries_with_too_few_results": 80,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 69.77,
+     "p50_ms": 65.21,
+     "p95_ms": 127.04,
+     "p99_ms": 150.44,
+     "max_ms": 180.65
+    },
+    "loadavg": "2.15 1.85 2.03"
+   },
+   {
+    "run": 1,
+    "method": "hnsw ef=100 iterative",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 0.868
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 50.73,
+     "p50_ms": 46.13,
+     "p95_ms": 85.36,
+     "p99_ms": 113.26,
+     "max_ms": 133.32
+    },
+    "loadavg": "2.14 1.85 2.03"
+   },
+   {
+    "run": 1,
+    "method": "hnsw ef=100 iterative",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 0.846
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 40.05,
+     "p50_ms": 36.99,
+     "p95_ms": 77.42,
+     "p99_ms": 110.22,
+     "max_ms": 167.07
+    },
+    "loadavg": "2.11 1.86 2.03"
+   },
+   {
+    "run": 1,
+    "method": "hnsw ef=100 iterative",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 0.782
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 26.42,
+     "p50_ms": 16.97,
+     "p95_ms": 74.83,
+     "p99_ms": 92.78,
+     "max_ms": 102.51
+    },
+    "loadavg": "2.10 1.86 2.03"
+   },
+   {
+    "run": 1,
+    "method": "hnsw ef=100 iterative",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.989,
+     "40": 0.829
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 54.47,
+     "p50_ms": 38.6,
+     "p95_ms": 113.57,
+     "p99_ms": 149.09,
+     "max_ms": 212.79
+    },
+    "loadavg": "2.18 1.88 2.03"
+   },
+   {
+    "run": 2,
+    "method": "hnsw ef=100",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.974,
+     "40": 0.32
+    },
+    "queries_with_too_few_results": 200,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 7.6,
+     "p50_ms": 7.28,
+     "p95_ms": 15.16,
+     "p99_ms": 23.51,
+     "max_ms": 28.04
+    },
+    "loadavg": "2.18 1.88 2.03"
+   },
+   {
+    "run": 2,
+    "method": "hnsw ef=100",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.988,
+     "40": 0.312
+    },
+    "queries_with_too_few_results": 200,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 9.17,
+     "p50_ms": 7.22,
+     "p95_ms": 21.1,
+     "p99_ms": 25.14,
+     "max_ms": 28.32
+    },
+    "loadavg": "2.32 1.92 2.04"
+   },
+   {
+    "run": 2,
+    "method": "hnsw ef=100",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.997,
+     "40": 0.363
+    },
+    "queries_with_too_few_results": 200,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 22.4,
+     "p50_ms": 21.62,
+     "p95_ms": 46.78,
+     "p99_ms": 51.54,
+     "max_ms": 56.52
+    },
+    "loadavg": "2.22 1.90 2.04"
+   },
+   {
+    "run": 2,
+    "method": "hnsw ef=100",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.989,
+     "40": 0.725
+    },
+    "queries_with_too_few_results": 80,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 56.29,
+     "p50_ms": 48.06,
+     "p95_ms": 102.24,
+     "p99_ms": 147.54,
+     "max_ms": 167.32
+    },
+    "loadavg": "2.51 1.97 2.06"
+   },
+   {
+    "run": 2,
+    "method": "hnsw ef=100 iterative",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 0.868
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 53.5,
+     "p50_ms": 45.74,
+     "p95_ms": 83.24,
+     "p99_ms": 117.94,
+     "max_ms": 199.46
+    },
+    "loadavg": "2.28 1.94 2.05"
+   },
+   {
+    "run": 2,
+    "method": "hnsw ef=100 iterative",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 0.846
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 36.36,
+     "p50_ms": 34.4,
+     "p95_ms": 64.91,
+     "p99_ms": 101.98,
+     "max_ms": 130.41
+    },
+    "loadavg": "2.17 1.92 2.04"
+   },
+   {
+    "run": 2,
+    "method": "hnsw ef=100 iterative",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 0.782
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 28.03,
+     "p50_ms": 17.74,
+     "p95_ms": 73.28,
+     "p99_ms": 88.95,
+     "max_ms": 99.65
+    },
+    "loadavg": "2.08 1.91 2.04"
+   },
+   {
+    "run": 2,
+    "method": "hnsw ef=100 iterative",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.989,
+     "40": 0.829
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 53.39,
+     "p50_ms": 43.96,
+     "p95_ms": 102.99,
+     "p99_ms": 127.79,
+     "max_ms": 171.92
+    },
+    "loadavg": "2.06 1.91 2.04"
+   },
+   {
+    "run": 3,
+    "method": "hnsw ef=100",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.974,
+     "40": 0.32
+    },
+    "queries_with_too_few_results": 200,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 8.49,
+     "p50_ms": 8.54,
+     "p95_ms": 16.11,
+     "p99_ms": 23.96,
+     "max_ms": 25.7
+    },
+    "loadavg": "2.06 1.91 2.04"
+   },
+   {
+    "run": 3,
+    "method": "hnsw ef=100",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.988,
+     "40": 0.312
+    },
+    "queries_with_too_few_results": 200,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 13.77,
+     "p50_ms": 15.16,
+     "p95_ms": 21.13,
+     "p99_ms": 25.42,
+     "max_ms": 27.54
+    },
+    "loadavg": "2.05 1.91 2.04"
+   },
+   {
+    "run": 3,
+    "method": "hnsw ef=100",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.997,
+     "40": 0.363
+    },
+    "queries_with_too_few_results": 200,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 21.33,
+     "p50_ms": 18.17,
+     "p95_ms": 42.05,
+     "p99_ms": 44.46,
+     "max_ms": 53.4
+    },
+    "loadavg": "2.05 1.91 2.04"
+   },
+   {
+    "run": 3,
+    "method": "hnsw ef=100",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.989,
+     "40": 0.725
+    },
+    "queries_with_too_few_results": 80,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 55.74,
+     "p50_ms": 48.15,
+     "p95_ms": 111.24,
+     "p99_ms": 129.52,
+     "max_ms": 155.42
+    },
+    "loadavg": "2.19 1.95 2.05"
+   },
+   {
+    "run": 3,
+    "method": "hnsw ef=100 iterative",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 0.868
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 47.05,
+     "p50_ms": 45.38,
+     "p95_ms": 60.9,
+     "p99_ms": 70.5,
+     "max_ms": 75.89
+    },
+    "loadavg": "2.00 1.92 2.03"
+   },
+   {
+    "run": 3,
+    "method": "hnsw ef=100 iterative",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 0.846
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 36.48,
+     "p50_ms": 33,
+     "p95_ms": 65.4,
+     "p99_ms": 97.67,
+     "max_ms": 107.62
+    },
+    "loadavg": "1.92 1.90 2.03"
+   },
+   {
+    "run": 3,
+    "method": "hnsw ef=100 iterative",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 0.782
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 22.16,
+     "p50_ms": 16.27,
+     "p95_ms": 52.94,
+     "p99_ms": 63.04,
+     "max_ms": 71.36
+    },
+    "loadavg": "2.49 2.02 2.07"
+   },
+   {
+    "run": 3,
+    "method": "hnsw ef=100 iterative",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.989,
+     "40": 0.829
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 61.45,
+     "p50_ms": 54.99,
+     "p95_ms": 117.41,
+     "p99_ms": 159.65,
+     "max_ms": 196.78
+    },
+    "loadavg": "2.34 2.00 2.06"
+   },
+   {
+    "run": 1,
+    "method": "ivfflat probes=10",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.909,
+     "40": 0.565
+    },
+    "queries_with_too_few_results": 34,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 20.01,
+     "p50_ms": 13.38,
+     "p95_ms": 55.22,
+     "p99_ms": 72.96,
+     "max_ms": 78.32
+    },
+    "loadavg": "2.36 2.02 2.06"
+   },
+   {
+    "run": 1,
+    "method": "ivfflat probes=10",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.978,
+     "40": 0.649
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 15.66,
+     "p50_ms": 12.33,
+     "p95_ms": 32.67,
+     "p99_ms": 48.16,
+     "max_ms": 69.44
+    },
+    "loadavg": "2.25 2.00 2.06"
+   },
+   {
+    "run": 1,
+    "method": "ivfflat probes=10",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.99,
+     "40": 0.686
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 30.39,
+     "p50_ms": 18.03,
+     "p95_ms": 80.31,
+     "p99_ms": 98.4,
+     "max_ms": 118.49
+    },
+    "loadavg": "2.23 2.00 2.06"
+   },
+   {
+    "run": 1,
+    "method": "ivfflat probes=10",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.692,
+     "40": 0.618
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 59.66,
+     "p50_ms": 51.05,
+     "p95_ms": 115.54,
+     "p99_ms": 149.2,
+     "max_ms": 163.96
+    },
+    "loadavg": "2.20 2.00 2.06"
+   },
+   {
+    "run": 1,
+    "method": "ivfflat probes=10 iterative",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.909,
+     "40": 0.58
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 20.53,
+     "p50_ms": 13.23,
+     "p95_ms": 65.51,
+     "p99_ms": 81.62,
+     "max_ms": 90.09
+    },
+    "loadavg": "2.10 1.98 2.05"
+   },
+   {
+    "run": 1,
+    "method": "ivfflat probes=10 iterative",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.978,
+     "40": 0.649
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 18.27,
+     "p50_ms": 12.51,
+     "p95_ms": 44.54,
+     "p99_ms": 66.29,
+     "max_ms": 79.35
+    },
+    "loadavg": "2.01 1.97 2.05"
+   },
+   {
+    "run": 1,
+    "method": "ivfflat probes=10 iterative",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.99,
+     "40": 0.686
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 30.29,
+     "p50_ms": 20.12,
+     "p95_ms": 79.35,
+     "p99_ms": 95.64,
+     "max_ms": 102.18
+    },
+    "loadavg": "1.93 1.95 2.04"
+   },
+   {
+    "run": 1,
+    "method": "ivfflat probes=10 iterative",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.692,
+     "40": 0.618
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 58.64,
+     "p50_ms": 52.65,
+     "p95_ms": 108.78,
+     "p99_ms": 150.21,
+     "max_ms": 172
+    },
+    "loadavg": "1.95 1.95 2.04"
+   },
+   {
+    "run": 2,
+    "method": "ivfflat probes=10",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.909,
+     "40": 0.565
+    },
+    "queries_with_too_few_results": 34,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 14.78,
+     "p50_ms": 12.5,
+     "p95_ms": 28.38,
+     "p99_ms": 57.14,
+     "max_ms": 79.13
+    },
+    "loadavg": "1.87 1.94 2.03"
+   },
+   {
+    "run": 2,
+    "method": "ivfflat probes=10",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.978,
+     "40": 0.649
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 16.58,
+     "p50_ms": 12.47,
+     "p95_ms": 41.77,
+     "p99_ms": 59.43,
+     "max_ms": 70.19
+    },
+    "loadavg": "1.80 1.92 2.03"
+   },
+   {
+    "run": 2,
+    "method": "ivfflat probes=10",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.99,
+     "40": 0.686
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 24.41,
+     "p50_ms": 16.59,
+     "p95_ms": 60.64,
+     "p99_ms": 77.11,
+     "max_ms": 106.48
+    },
+    "loadavg": "1.90 1.94 2.03"
+   },
+   {
+    "run": 2,
+    "method": "ivfflat probes=10",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.692,
+     "40": 0.618
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 62.58,
+     "p50_ms": 54.64,
+     "p95_ms": 121.74,
+     "p99_ms": 145.54,
+     "max_ms": 181.86
+    },
+    "loadavg": "1.84 1.93 2.03"
+   },
+   {
+    "run": 2,
+    "method": "ivfflat probes=10 iterative",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.909,
+     "40": 0.58
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 17.79,
+     "p50_ms": 12.9,
+     "p95_ms": 38.55,
+     "p99_ms": 59.18,
+     "max_ms": 66.93
+    },
+    "loadavg": "1.77 1.91 2.02"
+   },
+   {
+    "run": 2,
+    "method": "ivfflat probes=10 iterative",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.978,
+     "40": 0.649
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 14.93,
+     "p50_ms": 11.94,
+     "p95_ms": 28.5,
+     "p99_ms": 48.94,
+     "max_ms": 75.41
+    },
+    "loadavg": "1.77 1.91 2.02"
+   },
+   {
+    "run": 2,
+    "method": "ivfflat probes=10 iterative",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.99,
+     "40": 0.686
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 30.07,
+     "p50_ms": 19.55,
+     "p95_ms": 73.62,
+     "p99_ms": 85.2,
+     "max_ms": 93.13
+    },
+    "loadavg": "1.65 1.88 2.01"
+   },
+   {
+    "run": 2,
+    "method": "ivfflat probes=10 iterative",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.692,
+     "40": 0.618
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 60.05,
+     "p50_ms": 51.84,
+     "p95_ms": 114.63,
+     "p99_ms": 135.01,
+     "max_ms": 178.42
+    },
+    "loadavg": "1.55 1.85 2.00"
+   },
+   {
+    "run": 3,
+    "method": "ivfflat probes=10",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.909,
+     "40": 0.565
+    },
+    "queries_with_too_few_results": 34,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 20.04,
+     "p50_ms": 13.13,
+     "p95_ms": 53.11,
+     "p99_ms": 75.48,
+     "max_ms": 91.09
+    },
+    "loadavg": "1.59 1.85 2.00"
+   },
+   {
+    "run": 3,
+    "method": "ivfflat probes=10",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.978,
+     "40": 0.649
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 18.39,
+     "p50_ms": 12.86,
+     "p95_ms": 45.17,
+     "p99_ms": 68.25,
+     "max_ms": 72.55
+    },
+    "loadavg": "1.54 1.84 1.99"
+   },
+   {
+    "run": 3,
+    "method": "ivfflat probes=10",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.99,
+     "40": 0.686
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 27.05,
+     "p50_ms": 16.55,
+     "p95_ms": 73.05,
+     "p99_ms": 84.96,
+     "max_ms": 90.24
+    },
+    "loadavg": "1.58 1.84 1.99"
+   },
+   {
+    "run": 3,
+    "method": "ivfflat probes=10",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.692,
+     "40": 0.618
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 58.11,
+     "p50_ms": 48.48,
+     "p95_ms": 117.88,
+     "p99_ms": 128.36,
+     "max_ms": 178.76
+    },
+    "loadavg": "1.57 1.83 1.99"
+   },
+   {
+    "run": 3,
+    "method": "ivfflat probes=10 iterative",
+    "chunks": 500,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.909,
+     "40": 0.58
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 18.96,
+     "p50_ms": 12.99,
+     "p95_ms": 45.82,
+     "p99_ms": 73.89,
+     "max_ms": 98.81
+    },
+    "loadavg": "1.52 1.82 1.98"
+   },
+   {
+    "run": 3,
+    "method": "ivfflat probes=10 iterative",
+    "chunks": 2000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.978,
+     "40": 0.649
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 21.94,
+     "p50_ms": 13.08,
+     "p95_ms": 66.6,
+     "p99_ms": 74.58,
+     "max_ms": 82.06
+    },
+    "loadavg": "1.48 1.80 1.98"
+   },
+   {
+    "run": 3,
+    "method": "ivfflat probes=10 iterative",
+    "chunks": 10000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.99,
+     "40": 0.686
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 24.78,
+     "p50_ms": 16.02,
+     "p95_ms": 69.72,
+     "p99_ms": 83.78,
+     "max_ms": 95.5
+    },
+    "loadavg": "1.44 1.79 1.97"
+   },
+   {
+    "run": 3,
+    "method": "ivfflat probes=10 iterative",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 0.692,
+     "40": 0.618
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 56.15,
+     "p50_ms": 43.48,
+     "p95_ms": 102.57,
+     "p99_ms": 149.98,
+     "max_ms": 189.64
+    },
+    "loadavg": "1.37 1.76 1.96"
+   },
+   {
+    "run": 1,
+    "method": "hnsw of its own ef=100",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 0.87
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 50.95,
+     "p50_ms": 39.08,
+     "p95_ms": 103.85,
+     "p99_ms": 131.7,
+     "max_ms": 154.2
+    },
+    "loadavg": "1.87 1.81 1.97"
+   },
+   {
+    "run": 2,
+    "method": "hnsw of its own ef=100",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 0.87
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 59.74,
+     "p50_ms": 51.86,
+     "p95_ms": 119.37,
+     "p99_ms": 143.76,
+     "max_ms": 154.5
+    },
+    "loadavg": "1.82 1.80 1.96"
+   },
+   {
+    "run": 3,
+    "method": "hnsw of its own ef=100",
+    "chunks": 50000,
+    "total_vectors": 100000,
+    "recall": {
+     "10": 1,
+     "40": 0.87
+    },
+    "queries_with_too_few_results": 0,
+    "plan": "Index Scan using ann on vectors",
+    "latency": {
+     "n": 200,
+     "mean_ms": 54.4,
+     "p50_ms": 49.4,
+     "p95_ms": 100.39,
+     "p99_ms": 114.49,
+     "max_ms": 144.25
+    },
+    "loadavg": "1.77 1.79 1.96"
+   }
+  ]
+ }
+}

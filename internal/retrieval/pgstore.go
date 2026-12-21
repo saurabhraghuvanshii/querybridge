@@ -16,7 +16,8 @@ import (
 // Search is an exact scan of one datasource's allowed vectors, not an
 // approximate index: approximate indexes filter after finding neighbours
 // and so lose recall exactly when filtering by datasource and permission
-// matters. A datasource has thousands of chunks, not millions.
+// matters. A datasource has thousands of chunks, not millions; docs/benchmarks
+// has the numbers.
 type PGStore struct{ pool *pgxpool.Pool }
 
 // NewPGStore returns a Postgres-backed Store.
