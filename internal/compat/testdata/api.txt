@@ -1,5 +1,6 @@
 Adapter.capabilities is AdapterCapabilities
 Adapter.dialect: string
+Adapter.execution: boolean
 Adapter.interface = qb.adapter/v1
 Adapter.interface: string
 Adapter.ir_version = qb.ir/v1
@@ -63,12 +64,7 @@ Clarification.options[]: string
 Clarification.question: string
 Clarification: object
 CompiledQuery.columns: array
-CompiledQuery.columns[].array: boolean
-CompiledQuery.columns[].category is TypeCategory
-CompiledQuery.columns[].enum: string
-CompiledQuery.columns[].name: string
-CompiledQuery.columns[].nullable: boolean
-CompiledQuery.columns[]: object
+CompiledQuery.columns[] is OutputColumn
 CompiledQuery.dialect: string
 CompiledQuery.parameters: array
 CompiledQuery.parameters[].position: integer
@@ -197,7 +193,10 @@ Error: object
 ErrorCode = conflict
 ErrorCode = embedding_failed
 ErrorCode = engine_unavailable
+ErrorCode = execution_busy
 ErrorCode = execution_disabled
+ErrorCode = execution_failed
+ErrorCode = execution_timeout
 ErrorCode = forbidden_field
 ErrorCode = generation_failed
 ErrorCode = generation_timeout
@@ -227,6 +226,25 @@ ExecuteRequest.datasource_id: string
 ExecuteRequest.ir is IRInput
 ExecuteRequest.plan_id is PlanId
 ExecuteRequest: object
+ExecuteResponse.columns: array
+ExecuteResponse.columns[] is OutputColumn
+ExecuteResponse.datasource_id is DatasourceId
+ExecuteResponse.duration_ms: integer
+ExecuteResponse.ir is IRv1Query
+ExecuteResponse.plan_id is PlanId
+ExecuteResponse.policy is PolicyRef
+ExecuteResponse.query is CompiledQuery
+ExecuteResponse.row_count: integer
+ExecuteResponse.rows: array
+ExecuteResponse.rows[]: array
+ExecuteResponse.rows[][] is Cell
+ExecuteResponse.schema is SchemaRef
+ExecuteResponse.status = ok
+ExecuteResponse.status: string
+ExecuteResponse.truncated: boolean
+ExecuteResponse.warnings: array
+ExecuteResponse.warnings[] is Warning
+ExecuteResponse: object
 GET /healthz
 GET /healthz 200 is Liveness
 GET /readyz
@@ -557,6 +575,12 @@ Liveness.status = ok
 Liveness.status: string
 Liveness.version: string
 Liveness: object
+OutputColumn.array: boolean
+OutputColumn.category is TypeCategory
+OutputColumn.enum: string
+OutputColumn.name: string
+OutputColumn.nullable: boolean
+OutputColumn: object
 OverridesResponse.datasource_id is DatasourceId
 OverridesResponse.issues: array
 OverridesResponse.issues[] is Problem
@@ -644,6 +668,7 @@ POST /v1/datasources/{id}/search-index/refresh header QB-Subject
 POST /v1/datasources/{id}/search-index/refresh header QB-Tenant
 POST /v1/datasources/{id}/search-index/refresh path id
 POST /v1/queries/execute
+POST /v1/queries/execute 200 is ExecuteResponse
 POST /v1/queries/execute 400 is Error
 POST /v1/queries/execute 401 is Error
 POST /v1/queries/execute 403 is Error
@@ -652,7 +677,9 @@ POST /v1/queries/execute 409 is Error
 POST /v1/queries/execute 413 is Error
 POST /v1/queries/execute 415 is Error
 POST /v1/queries/execute 422 is Error
+POST /v1/queries/execute 502 is Error
 POST /v1/queries/execute 503 is Error
+POST /v1/queries/execute 504 is Error
 POST /v1/queries/execute header QB-API-Version
 POST /v1/queries/execute header QB-Roles
 POST /v1/queries/execute header QB-Subject

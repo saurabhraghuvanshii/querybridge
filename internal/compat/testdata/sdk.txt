@@ -9,6 +9,7 @@ ApiErrorCode
 ApiErrorDetail
 Capabilities
 Cardinality
+Cell
 Clarification
 ColumnOverride
 CompiledQuery
@@ -26,6 +27,7 @@ EffectiveResource
 EffectiveSchema
 Endpoint
 ExecuteRequest
+ExecuteResponse
 FetchLike
 GenerateRequest
 GenerateResponse
