@@ -8,7 +8,7 @@ An adapter turns validated `qb.ir/v1` into one query language. The gateway ships
 | `mongodb` | `mongodb` | `$$p1` | snapshot upload | [mongodb.md](mongodb.md) |
 | `efl` | `efl/1` | `:1` | snapshot upload | [efl.md](efl.md) |
 
-`GET /v1/adapters` and `querybridge adapters` print what each one supports. To write your own, follow the [tutorial](tutorial.md). For GraphQL, Elasticsearch, REST, PromQL and Kubernetes see [extension-paths.md](extension-paths.md). The reasons for this design are in [ADR 0017](../adr/0017-adapter-platform.md).
+`GET /v1/adapters` and `querybridge adapters` print what each one supports. To write your own, follow the [tutorial](tutorial.md) in this repository, or the [authoring guide](authoring.md) for one in your own. For GraphQL, Elasticsearch, REST, PromQL and Kubernetes see [extension-paths.md](extension-paths.md). The reasons for this design are in [ADR 0017](../adr/0017-adapter-platform.md).
 
 **Adapters are trusted code.** They are Go packages compiled into the gateway by whoever builds it. There is no plugin loading and no upload. The checks below catch mistakes, not malice: a hostile adapter runs with all of the gateway's rights.
 
