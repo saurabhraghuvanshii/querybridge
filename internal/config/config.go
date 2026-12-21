@@ -28,6 +28,18 @@ const (
 	EnvIntrospectTimeout = "QB_INTROSPECTION_TIMEOUT"
 	EnvRequirePolicy     = "QB_REQUIRE_POLICY"
 
+	// Execution. The others are only read when it is enabled.
+	EnvExecution                  = "QB_EXECUTION"
+	EnvExecutionRequireRLS        = "QB_EXECUTION_REQUIRE_RLS"
+	EnvExecutionTimeout           = "QB_EXECUTION_TIMEOUT"
+	EnvExecutionStatementTimeout  = "QB_EXECUTION_STATEMENT_TIMEOUT"
+	EnvExecutionLockTimeout       = "QB_EXECUTION_LOCK_TIMEOUT"
+	EnvExecutionConcurrency       = "QB_EXECUTION_CONCURRENCY"
+	EnvExecutionTenantConcurrency = "QB_EXECUTION_TENANT_CONCURRENCY"
+	EnvExecutionMaxPools          = "QB_EXECUTION_MAX_POOLS"
+	EnvExecutionMaxRows           = "QB_EXECUTION_MAX_ROWS"
+	EnvExecutionMaxBytes          = "QB_EXECUTION_MAX_BYTES"
+
 	// Model engine (QB_ENGINE=model).
 	EnvLLMProvider       = "QB_LLM_PROVIDER"
 	EnvLLMModel          = "QB_LLM_MODEL"
@@ -103,6 +115,17 @@ const (
 	DefaultEmbedQueryTimeout        = 3 * time.Second
 	DefaultEmbedRefreshTimeout      = 2 * time.Minute
 	maxEmbedDimensions              = 4096
+
+	DefaultExecutionTimeout           = 20 * time.Second
+	DefaultExecutionStatementTimeout  = 15 * time.Second
+	DefaultExecutionLockTimeout       = 2 * time.Second
+	DefaultExecutionConcurrency       = 16
+	DefaultExecutionTenantConcurrency = 4
+	DefaultExecutionMaxPools          = 32
+	// DefaultExecutionMaxRows is the largest limit of qb.ir/v1, so by default
+	// only the byte cap truncates.
+	DefaultExecutionMaxRows  = 1000
+	DefaultExecutionMaxBytes = 2 << 20
 )
 
 // ErrInvalid is the sentinel wrapped by every configuration validation error.
@@ -130,8 +153,8 @@ type Config struct {
 	ReadHeaderTimeout time.Duration
 	APIKeysFile       string // empty: no keys, every /v1 request is rejected
 	Engine            string
-	// CredentialsDir holds file: introspection credentials (optional,
-	// absolute path). env: references work without it.
+	// CredentialsDir holds file: credentials (optional, absolute path). env:
+	// references work without it.
 	CredentialsDir       string
 	IntrospectionTimeout time.Duration
 	// RequirePolicy refuses queries on datasources without an access policy.
@@ -140,6 +163,25 @@ type Config struct {
 	LLM LLMConfig
 	// Embed configures the search index.
 	Embed EmbedConfig
+	// Execution configures running queries; all zero when disabled.
+	Execution ExecutionConfig
+}
+
+// ExecutionConfig switches query execution on and bounds it.
+type ExecutionConfig struct {
+	Enabled bool
+	// RequireRLS refuses database roles that row-level security does not
+	// restrict to one tenant.
+	RequireRLS bool
+	// Timeout bounds a whole execution, connecting included.
+	Timeout, StatementTimeout, LockTimeout time.Duration
+	// Concurrency and TenantConcurrency bound queries running at once, and
+	// TenantConcurrency also the connections of each pool.
+	Concurrency, TenantConcurrency int
+	// MaxPools bounds the credentials with open connections.
+	MaxPools int
+	// MaxRows and MaxBytes truncate results.
+	MaxRows, MaxBytes int
 }
 
 // EmbedConfig configures the embedding provider.
@@ -227,6 +269,19 @@ func Load(lookup Lookup) (Config, error) {
 	cfg.Embed, embedErrs = loadEmbed(get)
 	errs = append(errs, embedErrs...)
 
+	switch strings.ToLower(get(EnvExecution, "disabled")) {
+	case "disabled":
+	case "enabled":
+		var execErrs []error
+		cfg.Execution, execErrs = loadExecution(get)
+		errs = append(errs, execErrs...)
+		if cfg.MetadataDSN == "" {
+			errs = append(errs, &FieldError{EnvExecution, "needs " + EnvMetadataDSN + ": every execution is recorded there"})
+		}
+	default:
+		errs = append(errs, &FieldError{EnvExecution, "must be disabled or enabled"})
+	}
+
 	if _, port, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {
 		errs = append(errs, &FieldError{EnvHTTPAddr, "must be host:port"})
 	} else if p, err := strconv.Atoi(port); err != nil || p < 0 || p > 65535 {
@@ -305,19 +360,68 @@ func loadLLM(get func(key, def string) string) (LLMConfig, []error) {
 			errs = append(errs, &FieldError{EnvLLMBaseURL, err.Error()})
 		}
 	}
-	ints := []struct {
-		key           string
-		def, min, max int
-		dst           *int
-	}{
+	errs = append(errs, loadInts(get, []intSetting{
 		{EnvLLMMaxTokens, DefaultLLMMaxTokens, 256, 128000, &c.MaxTokens},
 		{EnvLLMMaxRepairs, DefaultLLMMaxRepairs, 0, 5, &c.MaxRepairs},
 		{EnvLLMMaxRetries, DefaultLLMMaxRetries, 0, 5, &c.MaxRetries},
 		{EnvLLMMaxPromptBytes, DefaultLLMMaxPromptBytes, 16 << 10, 4 << 20, &c.MaxPromptBytes},
 		{EnvRetrievalFullSchemaBytes, DefaultRetrievalFullSchemaBytes, 1, 4 << 20, &c.RetrievalFullSchemaBytes},
 		{EnvRetrievalMaxResources, DefaultRetrievalMaxResources, 1, 100, &c.RetrievalMaxResources},
+	})...)
+	errs = append(errs, loadDurations(get, []durationSetting{
+		{EnvLLMTimeout, DefaultLLMTimeout, &c.Timeout},
+		{EnvLLMAttemptTimeout, DefaultLLMAttemptTimeout, &c.AttemptTimeout},
+	})...)
+	if c.AttemptTimeout > c.Timeout {
+		errs = append(errs, &FieldError{EnvLLMAttemptTimeout, "must not exceed " + EnvLLMTimeout})
 	}
-	for _, n := range ints {
+	return c, errs
+}
+
+func loadExecution(get func(key, def string) string) (ExecutionConfig, []error) {
+	c := ExecutionConfig{Enabled: true}
+	var errs []error
+	var err error
+	if c.RequireRLS, err = parseBool(get(EnvExecutionRequireRLS, "false")); err != nil {
+		errs = append(errs, &FieldError{EnvExecutionRequireRLS, err.Error()})
+	}
+	errs = append(errs, loadDurations(get, []durationSetting{
+		{EnvExecutionTimeout, DefaultExecutionTimeout, &c.Timeout},
+		{EnvExecutionStatementTimeout, DefaultExecutionStatementTimeout, &c.StatementTimeout},
+		{EnvExecutionLockTimeout, DefaultExecutionLockTimeout, &c.LockTimeout},
+	})...)
+	errs = append(errs, loadInts(get, []intSetting{
+		{EnvExecutionConcurrency, DefaultExecutionConcurrency, 1, 1000, &c.Concurrency},
+		{EnvExecutionTenantConcurrency, DefaultExecutionTenantConcurrency, 1, 1000, &c.TenantConcurrency},
+		{EnvExecutionMaxPools, DefaultExecutionMaxPools, 1, 1000, &c.MaxPools},
+		{EnvExecutionMaxRows, DefaultExecutionMaxRows, 1, 1000, &c.MaxRows},
+		// The SDK accepts responses of up to 8 MiB.
+		{EnvExecutionMaxBytes, DefaultExecutionMaxBytes, 1 << 10, 6 << 20, &c.MaxBytes},
+	})...)
+	if len(errs) > 0 {
+		return c, errs
+	}
+	// PostgreSQL counts milliseconds, and 0 would mean no limit.
+	for key, d := range map[string]time.Duration{EnvExecutionStatementTimeout: c.StatementTimeout, EnvExecutionLockTimeout: c.LockTimeout} {
+		if d < time.Millisecond || d > c.Timeout {
+			errs = append(errs, &FieldError{key, "must be at least 1ms and not exceed " + EnvExecutionTimeout})
+		}
+	}
+	if c.TenantConcurrency > c.Concurrency {
+		errs = append(errs, &FieldError{EnvExecutionTenantConcurrency, "must not exceed " + EnvExecutionConcurrency})
+	}
+	return c, errs
+}
+
+type intSetting struct {
+	key           string
+	def, min, max int
+	dst           *int
+}
+
+func loadInts(get func(key, def string) string, settings []intSetting) []error {
+	var errs []error
+	for _, n := range settings {
 		raw := get(n.key, "")
 		if raw == "" {
 			*n.dst = n.def
@@ -330,14 +434,7 @@ func loadLLM(get func(key, def string) string) (LLMConfig, []error) {
 		}
 		*n.dst = v
 	}
-	errs = append(errs, loadDurations(get, []durationSetting{
-		{EnvLLMTimeout, DefaultLLMTimeout, &c.Timeout},
-		{EnvLLMAttemptTimeout, DefaultLLMAttemptTimeout, &c.AttemptTimeout},
-	})...)
-	if c.AttemptTimeout > c.Timeout {
-		errs = append(errs, &FieldError{EnvLLMAttemptTimeout, "must not exceed " + EnvLLMTimeout})
-	}
-	return c, errs
+	return errs
 }
 
 type durationSetting struct {

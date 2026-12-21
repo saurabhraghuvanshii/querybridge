@@ -272,3 +272,44 @@ func TestLoadEmbedErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadExecution(t *testing.T) {
+	cfg, err := Load(env(map[string]string{EnvExecutionTimeout: "nonsense", EnvExecutionMaxRows: "0"}))
+	if err != nil || cfg.Execution != (ExecutionConfig{}) {
+		t.Fatalf("disabled by default, other settings not read: %+v %v", cfg.Execution, err)
+	}
+	on := func(extra map[string]string) map[string]string {
+		m := map[string]string{EnvExecution: "Enabled", EnvMetadataDSN: "postgres://u:p@h/db"}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	if cfg, err = Load(env(on(nil))); err != nil || cfg.Execution != (ExecutionConfig{Enabled: true, Timeout: 20 * time.Second,
+		StatementTimeout: 15 * time.Second, LockTimeout: 2 * time.Second, Concurrency: 16, TenantConcurrency: 4, MaxPools: 32, MaxRows: 1000, MaxBytes: 2 << 20}) {
+		t.Fatalf("defaults: %+v %v", cfg.Execution, err)
+	}
+	if cfg, err = Load(env(on(map[string]string{EnvExecutionRequireRLS: "true", EnvExecutionMaxRows: "10"}))); err != nil || !cfg.Execution.RequireRLS || cfg.Execution.MaxRows != 10 {
+		t.Fatalf("%+v %v", cfg.Execution, err)
+	}
+	for name, tc := range map[string]struct {
+		extra map[string]string
+		key   string
+	}{
+		"unknown mode":           {map[string]string{EnvExecution: "true"}, EnvExecution},
+		"no metadata store":      {map[string]string{EnvMetadataDSN: ""}, EnvExecution},
+		"statement over total":   {map[string]string{EnvExecutionTimeout: "5s"}, EnvExecutionStatementTimeout},
+		"lock under 1ms":         {map[string]string{EnvExecutionLockTimeout: "1us"}, EnvExecutionLockTimeout},
+		"tenant over all":        {map[string]string{EnvExecutionConcurrency: "2"}, EnvExecutionTenantConcurrency},
+		"no pools":               {map[string]string{EnvExecutionMaxPools: "0"}, EnvExecutionMaxPools},
+		"rows over qb.ir/v1":     {map[string]string{EnvExecutionMaxRows: "1001"}, EnvExecutionMaxRows},
+		"bytes over the SDK cap": {map[string]string{EnvExecutionMaxBytes: "8388608"}, EnvExecutionMaxBytes},
+		"rls":                    {map[string]string{EnvExecutionRequireRLS: "maybe"}, EnvExecutionRequireRLS},
+	} {
+		_, err := Load(env(on(tc.extra)))
+		var fe *FieldError
+		if !errors.As(err, &fe) || fe.Key != tc.key {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
