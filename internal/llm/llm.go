@@ -100,6 +100,8 @@ const (
 	// KindMisconfigured: the request cannot succeed as configured (bad
 	// credentials, unknown model, rejected request).
 	KindMisconfigured Kind = "misconfigured"
+	// KindBudget: the Meter of the context has no tokens left.
+	KindBudget Kind = "budget"
 )
 
 // Error is a classified provider failure. Its message never contains the

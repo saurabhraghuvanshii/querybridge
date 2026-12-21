@@ -49,23 +49,9 @@ type wireEnvelope struct {
 // the fields each kind requires. The error text is sent back to the model
 // on repair, so it only describes the text the model wrote.
 func parseEnvelope(text string) (envelope, error) {
-	if len(text) > maxEnvelopeBytes {
-		return envelope{}, fmt.Errorf("answer is larger than %d bytes", maxEnvelopeBytes)
-	}
-	if !utf8.ValidString(text) {
-		return envelope{}, errors.New("answer is not valid UTF-8")
-	}
-	dec := json.NewDecoder(strings.NewReader(text))
-	dec.DisallowUnknownFields()
 	var w wireEnvelope
-	if err := dec.Decode(&w); err != nil {
-		return envelope{}, fmt.Errorf("answer is not a single JSON envelope object: %s", jsonProblem(err))
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return envelope{}, errors.New("answer has text after the JSON envelope object")
-	}
-	if dup := duplicateKey(text); dup != "" {
-		return envelope{}, fmt.Errorf("envelope key %q appears more than once", dup)
+	if err := DecodeEnvelope(text, &w); err != nil {
+		return envelope{}, err
 	}
 	if w.Kind == nil || w.IR == nil || w.Question == nil || w.Options == nil || w.Reason == nil {
 		return envelope{}, errors.New(`envelope must have the keys "kind", "ir", "question", "options" and "reason"`)
@@ -78,7 +64,7 @@ func parseEnvelope(text string) (envelope, error) {
 		}
 		e.Question, e.Options = "", nil
 	case KindClarification:
-		if e.Question == "" || utf8.RuneCountInString(e.Question) > maxClarifyChars || !printable(e.Question) {
+		if e.Question == "" || utf8.RuneCountInString(e.Question) > maxClarifyChars || !Printable(e.Question) {
 			return envelope{}, fmt.Errorf(`kind "clarification" needs a "question" of 1-%d printable characters`, maxClarifyChars)
 		}
 		if len(e.Options) > maxOptions {
@@ -87,7 +73,7 @@ func parseEnvelope(text string) (envelope, error) {
 		opts := make([]string, 0, len(e.Options))
 		for _, o := range e.Options {
 			o = strings.TrimSpace(o)
-			if o == "" || utf8.RuneCountInString(o) > maxOptionChars || !printable(o) {
+			if o == "" || utf8.RuneCountInString(o) > maxOptionChars || !Printable(o) {
 				return envelope{}, fmt.Errorf(`each option must be 1-%d printable characters`, maxOptionChars)
 			}
 			opts = append(opts, o)
@@ -106,7 +92,32 @@ func parseEnvelope(text string) (envelope, error) {
 	return e, nil
 }
 
-func printable(s string) bool {
+// DecodeEnvelope decodes a model's answer into dst: one JSON object without
+// unknown or repeated keys and nothing around it. dst has pointers, so that
+// the caller can tell missing keys.
+func DecodeEnvelope(text string, dst any) error {
+	if len(text) > maxEnvelopeBytes {
+		return fmt.Errorf("answer is larger than %d bytes", maxEnvelopeBytes)
+	}
+	if !utf8.ValidString(text) {
+		return errors.New("answer is not valid UTF-8")
+	}
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("answer is not a single JSON envelope object: %s", jsonProblem(err))
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("answer has text after the JSON envelope object")
+	}
+	if dup := duplicateKey(text); dup != "" {
+		return fmt.Errorf("envelope key %q appears more than once", dup)
+	}
+	return nil
+}
+
+// Printable reports whether s has no control or invisible characters.
+func Printable(s string) bool {
 	for _, r := range s {
 		if !unicode.IsPrint(r) && r != ' ' {
 			return false

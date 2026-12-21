@@ -172,6 +172,15 @@ type promptJoin struct {
 	Ambiguous bool                 `json:"ambiguous,omitempty"`
 }
 
+// RenderJoins renders cs as the prompt's "joins" list.
+func RenderJoins(cs []retrieval.Connection) (json.RawMessage, error) {
+	js := promptJoins(cs)
+	if js == nil {
+		js = []promptJoin{}
+	}
+	return json.Marshal(js)
+}
+
 func promptJoins(cs []retrieval.Connection) []promptJoin {
 	var out []promptJoin
 	for _, c := range cs {
