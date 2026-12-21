@@ -45,6 +45,17 @@ mkdir -p bin
 go build -trimpath -o bin/querybridge ./cmd/querybridge
 ./bin/querybridge -version
 
+# A module of its own, so "./..." above does not reach it.
+log "go: external adapter example (tidy, vet, staticcheck, race tests)"
+staticcheck_bin="$(go tool -n staticcheck)"
+(
+  cd examples/external-adapter
+  go mod tidy -diff || fail "examples/external-adapter/go.mod not tidy; run 'go mod tidy' there"
+  go vet ./...
+  "$staticcheck_bin" ./...
+  go test -race -count=1 ./...
+)
+
 log "sdk: install (lockfile, no lifecycle scripts)"
 (cd sdk/typescript && npm ci --ignore-scripts --no-fund --no-audit)
 
