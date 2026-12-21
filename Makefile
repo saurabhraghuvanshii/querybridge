@@ -17,7 +17,7 @@ integration: ## Disposable Compose env: seed, DB, gateway and SDK integration te
 	scripts/integration.sh
 
 fmt: ## Format Go and SDK sources
-	gofmt -w cmd internal test
+	gofmt -w cmd examples internal pkg test
 	cd sdk/typescript && npm run format
 
 test: ## Go unit tests with race detector
