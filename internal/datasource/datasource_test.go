@@ -12,6 +12,8 @@ import (
 
 func ptr(s string) *string { return &s }
 
+var testKinds = Kinds{KindPostgreSQL: {Discovery: true, TenantScope: true}, "mongodb": {TenantScope: true}, "plain": {}}
+
 func TestCreateRequestValidate(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -23,6 +25,10 @@ func TestCreateRequestValidate(t *testing.T) {
 		{"defaults to generation_only", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL}, false, "", ""},
 		{"bad name", CreateRequest{Name: "Shop DB", Kind: KindPostgreSQL}, false, apierror.CodeInvalidRequest, "name"},
 		{"bad kind", CreateRequest{Name: "shop_db", Kind: "mysql"}, false, apierror.CodeInvalidRequest, "kind"},
+		{"other available kind", CreateRequest{Name: "shop_db", Kind: "mongodb", TenantColumn: ptr("tenant_id")}, false, "", ""},
+		{"introspection of a kind without it", CreateRequest{Name: "shop_db", Kind: "mongodb",
+			IntrospectionCredentialRef: ptr("env:QB_DSN_ALPHA_OUTFITTERS__SHOP")}, false, apierror.CodeInvalidRequest, "introspection_credential_ref"},
+		{"tenant column on a kind without scoping", CreateRequest{Name: "shop_db", Kind: "plain", TenantColumn: ptr("tenant_id")}, false, apierror.CodeInvalidRequest, "tenant_column"},
 		{"bad mode", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Mode: "admin"}, false, apierror.CodeInvalidRequest, "mode"},
 		{"credential with generation_only", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, CredentialRef: ptr("env:X")}, false, apierror.CodeInvalidRequest, "credential_ref"},
 		{"execution missing credential", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Mode: ModeExecution}, true, apierror.CodeInvalidRequest, "credential_ref"},
@@ -43,7 +49,7 @@ func TestCreateRequestValidate(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := tc.req
-			err := req.Validate(tc.execOK, "alpha_outfitters")
+			err := req.Validate(tc.execOK, "alpha_outfitters", testKinds)
 			if tc.wantCode == "" {
 				if err != nil {
 					t.Fatalf("unexpected error %v", err)
@@ -179,5 +185,31 @@ func TestMemoryStoreUpdateIsTenantScoped(t *testing.T) {
 	got, _ = s.Update(ctx, "alpha_outfitters", ds.ID, Update{Description: ptr("d")})
 	if got.IntrospectionCredentialRef == nil || got.Description != "d" {
 		t.Fatalf("partial update clobbered fields: %+v", got)
+	}
+}
+
+func TestUpdateCheckKind(t *testing.T) {
+	ref, col := ptr("env:QB_DSN_ALPHA_OUTFITTERS__SHOP"), ptr("tenant_id")
+	for _, tc := range []struct {
+		kind   Kind
+		u      Update
+		fields string
+	}{
+		{KindPostgreSQL, Update{IntrospectionRef: ref, TenantColumn: col}, ""},
+		{"mongodb", Update{TenantColumn: col}, ""},
+		{"mongodb", Update{IntrospectionRef: ref}, "introspection_credential_ref"},
+		{"plain", Update{IntrospectionRef: ref, TenantColumn: col}, "introspection_credential_ref tenant_column"},
+		{"plain", Update{SetIntrospectionRef: true, SetTenantColumn: true}, ""}, // clearing
+		{"removed", Update{TenantColumn: col}, "kind"},
+	} {
+		var fields []string
+		if err := tc.u.CheckKind(tc.kind, testKinds); err != nil {
+			for _, d := range err.Details {
+				fields = append(fields, d.Field)
+			}
+		}
+		if got := strings.Join(fields, " "); got != tc.fields {
+			t.Errorf("%s %+v: got %q, want %q", tc.kind, tc.u, got, tc.fields)
+		}
 	}
 }

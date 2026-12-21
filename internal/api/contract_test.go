@@ -24,6 +24,7 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter/builtin"
 	"github.com/saurabhraghuvanshii/querybridge/internal/api"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
@@ -130,6 +131,9 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 	}
 	disc := &fakeDiscoverer{}
 	deps := api.Deps{Auth: auth.NewAuthenticator(kf, nil), Engine: opts.engine}
+	if deps.Adapters, err = builtin.New(disc); err != nil {
+		t.Fatal(err)
+	}
 	if !opts.noStore {
 		store := datasource.NewMemoryStore()
 		deps.Datasources = store
@@ -151,7 +155,6 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 			deps.Indexer = retrieval.NewIndexer(opts.embedder, opts.vectors, time.Minute, nil)
 			deps.Indexer.Sleep = func(context.Context, time.Duration) error { return nil }
 		}
-		deps.Discoverer = disc
 	}
 	ok := health.CheckFunc{CheckName: "metadata_store", Fn: func(context.Context) error { return nil }}
 	hh := health.NewHandler("querybridge-gateway", "test", time.Second, nil, ok)

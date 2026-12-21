@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: QueryBridge Gateway API
-  version: 1.0.0-draft.7
+  version: 1.0.0-draft.8
   description: |
     Versioned HTTP API of the QueryBridge gateway.
 
@@ -9,7 +9,8 @@ info:
     error envelope, datasource registration, endpoint shapes) is stable within
     draft releases except where noted. `/v1/queries/*` take the typed IR
     `qb.ir/v1` (`IRv1Query`), validate it against the datasource's latest
-    registered schema and compile it to parameterized PostgreSQL. Breaking
+    registered schema and compile it to a parameterized query in the
+    language of the datasource's kind (`GET /v1/adapters`). Breaking
     changes before v1 is declared stable are listed in docs/api/CHANGELOG.md.
 
     **Authentication.** The integrating application's *server* authenticates
@@ -84,6 +85,31 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/WhoAmI" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /v1/adapters:
+    get:
+      tags: [datasources]
+      summary: List the datasource kinds this gateway supports
+      operationId: listAdapters
+      description: |
+        Requires scope `datasources:read`. Each kind is served by an adapter
+        that declares which parts of `qb.ir/v1` it can compile. IR that needs
+        anything else is refused with the issue `unsupported_by_adapter`.
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      responses:
+        "200":
+          description: Every kind, sorted by name.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdapterList" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -952,13 +978,76 @@ components:
     DatasourceMode:
       type: string
       enum: [generation_only, execution]
+    DatasourceKind:
+      type: string
+      pattern: "^[a-z][a-z0-9_]{1,31}$"
+      description: |
+        One of the kinds listed by `GET /v1/adapters`. This gateway ships
+        with `postgresql`, `mongodb` and `efl`; custom builds can have more.
+    AdapterList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Adapter" } }
+    Adapter:
+      type: object
+      additionalProperties: false
+      required: [kind, version, interface, ir_version, dialect, placeholder, capabilities, schema_discovery]
+      properties:
+        kind: { $ref: "#/components/schemas/DatasourceKind" }
+        version: { type: string, description: Semantic version of the adapter. }
+        interface: { type: string, enum: [qb.adapter/v1] }
+        ir_version: { type: string, enum: [qb.ir/v1] }
+        dialect: { type: string, description: "`CompiledQuery.dialect` of its queries." }
+        placeholder:
+          type: string
+          description: "How query text refers to parameter n, e.g. `${n}` for $1, $2, ..."
+        capabilities: { $ref: "#/components/schemas/AdapterCapabilities" }
+        schema_discovery:
+          type: boolean
+          description: Whether `POST .../schema/discover` works. Otherwise upload a snapshot.
+    AdapterCapabilities:
+      type: object
+      additionalProperties: false
+      description: The parts of qb.ir/v1 the adapter compiles. Everything else is refused.
+      required: [tenant_scope, rows, aggregates, having, order_by, nulls_first, offset, arrays, case_insensitive, case_sensitive, logic, field_hops, exists_hops, types]
+      properties:
+        tenant_scope: { type: boolean, description: "`tenant_column` can be used." }
+        rows: { type: boolean, description: Row queries (`select`). }
+        aggregates: { type: boolean, description: "Aggregate queries (`group_by`, `aggregates`)." }
+        having: { type: boolean }
+        order_by: { type: boolean }
+        nulls_first: { type: boolean }
+        offset: { type: boolean }
+        arrays: { type: boolean, description: Array columns. }
+        case_insensitive: { type: boolean }
+        case_sensitive: { type: boolean }
+        logic: { type: array, items: { type: string, enum: [and, or, not, exists] } }
+        field_hops: { type: integer, minimum: 0, maximum: 3, description: Relationship steps in a field; 0 means none. }
+        exists_hops: { type: integer, minimum: 0, maximum: 3 }
+        types:
+          type: array
+          description: The column types that can be used at all.
+          items:
+            type: object
+            additionalProperties: false
+            required: [category, operators, aggregates, group, sort, buckets, relative_time]
+            properties:
+              category: { $ref: "#/components/schemas/TypeCategory" }
+              operators: { type: array, items: { type: string } }
+              aggregates: { type: array, items: { type: string } }
+              group: { type: boolean }
+              sort: { type: boolean }
+              buckets: { type: array, items: { type: string } }
+              relative_time: { type: boolean }
     DatasourceCreate:
       type: object
       additionalProperties: false
       required: [name, kind]
       properties:
         name: { type: string, pattern: "^[a-z][a-z0-9_-]{2,63}$" }
-        kind: { type: string, enum: [postgresql] }
+        kind: { $ref: "#/components/schemas/DatasourceKind" }
         mode: { $ref: "#/components/schemas/DatasourceMode" }
         credential_ref:
           type: string
@@ -1009,7 +1098,7 @@ components:
         id: { $ref: "#/components/schemas/DatasourceId" }
         tenant_id: { type: string }
         name: { type: string }
-        kind: { type: string, enum: [postgresql] }
+        kind: { $ref: "#/components/schemas/DatasourceKind" }
         mode: { $ref: "#/components/schemas/DatasourceMode" }
         credential_ref: { type: string, nullable: true }
         introspection_credential_ref: { type: string, nullable: true }
@@ -1288,14 +1377,22 @@ components:
       additionalProperties: false
       required: [dialect, text, parameters, columns]
       properties:
-        dialect: { type: string, enum: [postgresql] }
+        dialect: { type: string, description: "Query language: `postgresql`, `mongodb`, `efl/1` or a custom adapter's." }
         text:
           type: string
           description: |
-            A single SELECT with positional placeholders only ($1, $2, ...),
-            each cast to its type. Identifiers come from the schema registry
-            and are always quoted. When the datasource has a tenant_column,
-            $1 is the authenticated tenant.
+            The query. It never contains a value from the IR or the tenant,
+            only placeholders for `parameters`. Names come from the schema
+            registry. When the datasource has a tenant_column, parameter 1 is
+            the authenticated tenant.
+
+            - `postgresql`: a single SELECT with $1, $2, ..., each cast to
+              its type.
+            - `mongodb`: a JSON object `{database, collection, pipeline}`;
+              parameter n is the variable `$$pn` of the command's `let`.
+              Values must be bound inside `$literal`
+              (docs/adapters/mongodb.md); the SDK's `mongoCommand` does that.
+            - `efl/1`: an EFL statement with :1, :2, ...
         parameters:
           type: array
           items:
@@ -1304,7 +1401,7 @@ components:
             required: [position, type, value]
             properties:
               position: { type: integer, minimum: 1 }
-              type: { type: string, description: "PostgreSQL type of the placeholder cast, e.g. text, bigint, numeric, \"shop\".\"order_status\"." }
+              type: { type: string, description: "Type of the value in the target system, e.g. bigint or \"shop\".\"order_status\" for PostgreSQL, long or decimal for MongoDB." }
               value:
                 nullable: true
                 description: "String, integer, number or boolean. Decimals, dates, timestamps (UTC, RFC 3339) and enum labels are strings."
@@ -1345,7 +1442,7 @@ components:
       required: [path, code, message]
       properties:
         path: { type: string, description: JSON pointer into the IR. }
-        code: { type: string, description: "Issue code from docs/ir/README.md, or tenant_scope_unavailable / unsafe_join from the compiler." }
+        code: { type: string, description: "Issue code from docs/ir/README.md, or tenant_scope_unavailable / unsafe_join / unsupported_by_adapter from the compiler." }
         message: { type: string }
     IRInput:
       type: object

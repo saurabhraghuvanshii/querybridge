@@ -101,7 +101,7 @@ func TestIRValidateRejectsBadInvocations(t *testing.T) {
 		want string
 	}{
 		"no subcommand":       {[]string{}, "subcommand"},
-		"unknown subcommand":  {[]string{"compile"}, "subcommand"},
+		"unknown subcommand":  {[]string{"execute"}, "subcommand"},
 		"no schema":           {[]string{"validate", plan}, "requires -schema"},
 		"no document":         {[]string{"validate", "-schema", shopSnapshot}, "exactly one"},
 		"two documents":       {[]string{"validate", "-schema", shopSnapshot, plan, plan}, "exactly one"},

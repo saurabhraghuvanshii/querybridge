@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter/builtin"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
@@ -19,8 +20,8 @@ import (
 var (
 	principal  = auth.Principal{Tenant: "alpha_outfitters", Subject: "u1"}
 	tenantCol  = "tenant_id"
-	ds         = datasource.Datasource{ID: "ds_00000000000000000000000000000001", TenantID: "alpha_outfitters", TenantColumn: &tenantCol}
-	unscopedDS = datasource.Datasource{ID: "ds_00000000000000000000000000000002", TenantID: "alpha_outfitters"}
+	ds         = datasource.Datasource{ID: "ds_00000000000000000000000000000001", TenantID: "alpha_outfitters", Kind: datasource.KindPostgreSQL, TenantColumn: &tenantCol}
+	unscopedDS = datasource.Datasource{ID: "ds_00000000000000000000000000000002", TenantID: "alpha_outfitters", Kind: datasource.KindPostgreSQL}
 	fixedNow   = time.Date(2026, 3, 15, 10, 30, 0, 0, time.UTC)
 )
 
@@ -58,7 +59,11 @@ func planner(t *testing.T) *Planner {
 	if _, err := reg.PutOverrides(ctx, "alpha_outfitters", ds.ID, 0, o, schema.Actor{}); err != nil {
 		t.Fatal(err)
 	}
-	return &Planner{Registry: reg, Now: func() time.Time { return fixedNow }}
+	adapters, err := builtin.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Planner{Registry: reg, Adapters: adapters, Now: func() time.Time { return fixedNow }}
 }
 
 func load(t *testing.T, p *Planner, d datasource.Datasource) *SchemaContext {
@@ -143,7 +148,7 @@ func TestFakeGenerateProducesValidIR(t *testing.T) {
 			if strings.Contains(string(r.IR), "tenant_id") {
 				t.Fatalf("fake engine projected the tenant column: %s", r.IR)
 			}
-			plan, err := p.Plan(sc, principal, ds, r.IR)
+			plan, err := p.Plan(context.Background(), sc, principal, ds, r.IR)
 			if err != nil || !plan.Valid {
 				t.Fatalf("fake IR invalid: %v %+v", err, plan.Issues)
 			}
@@ -162,7 +167,7 @@ func TestFakeGenerateNeverInterpolatesQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := p.Plan(sc, principal, ds, r.IR)
+	plan, err := p.Plan(context.Background(), sc, principal, ds, r.IR)
 	if err != nil || !plan.Valid {
 		t.Fatal(err, plan.Issues)
 	}
@@ -189,7 +194,7 @@ func TestPlan(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			r, err := p.Plan(sc, principal, ds, json.RawMessage(tc.ir))
+			r, err := p.Plan(context.Background(), sc, principal, ds, json.RawMessage(tc.ir))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -213,11 +218,11 @@ func TestPlan(t *testing.T) {
 func TestPlanTenantScoping(t *testing.T) {
 	p := planner(t)
 	plan := `{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"select":[{"field":{"column":"id"}}]}`
-	scoped, err := p.Plan(load(t, p, ds), principal, ds, json.RawMessage(plan))
+	scoped, err := p.Plan(context.Background(), load(t, p, ds), principal, ds, json.RawMessage(plan))
 	if err != nil || !scoped.Valid || !strings.Contains(scoped.Query.Text, `t0."tenant_id" = $1::text`) || len(scoped.Warnings) != 0 {
 		t.Fatalf("scoped: %v %+v", err, scoped)
 	}
-	unscoped, err := p.Plan(load(t, p, unscopedDS), principal, unscopedDS, json.RawMessage(plan))
+	unscoped, err := p.Plan(context.Background(), load(t, p, unscopedDS), principal, unscopedDS, json.RawMessage(plan))
 	if err != nil || !unscoped.Valid || strings.Contains(unscoped.Query.Text, "tenant_id") ||
 		len(unscoped.Warnings) != 1 || unscoped.Warnings[0].Code != WarnNotTenantScoped {
 		t.Fatalf("unscoped: %v %+v", err, unscoped)
@@ -226,7 +231,7 @@ func TestPlanTenantScoping(t *testing.T) {
 	other := "org_id"
 	odd := ds
 	odd.TenantColumn = &other
-	r, err := p.Plan(load(t, p, ds), principal, odd, json.RawMessage(plan))
+	r, err := p.Plan(context.Background(), load(t, p, ds), principal, odd, json.RawMessage(plan))
 	if err != nil || r.Valid || r.Issues[0].Code != "tenant_scope_unavailable" || r.Query != nil {
 		t.Fatalf("missing tenant column: %v %+v", err, r)
 	}
@@ -234,7 +239,7 @@ func TestPlanTenantScoping(t *testing.T) {
 
 func TestPlanRelativeTimeUsesClock(t *testing.T) {
 	p := planner(t)
-	r, err := p.Plan(load(t, p, ds), principal, ds, json.RawMessage(`{"version":"qb.ir/v1","resource":"shop.orders","limit":5,
+	r, err := p.Plan(context.Background(), load(t, p, ds), principal, ds, json.RawMessage(`{"version":"qb.ir/v1","resource":"shop.orders","limit":5,
 		"select":[{"field":{"column":"id"}}],"where":{"op":"gte","field":{"column":"placed_at"},"value":{"relative":{"unit":"day","amount":-1}}}}`))
 	if err != nil || !r.Valid || r.Query.Parameters[1].Value != "2026-03-14T00:00:00Z" {
 		t.Fatalf("%v %+v", err, r.Query)
@@ -244,5 +249,56 @@ func TestPlanRelativeTimeUsesClock(t *testing.T) {
 func TestIRLimitMatchesAPI(t *testing.T) {
 	if ir.MaxLimit != MaxRowsLimit {
 		t.Fatalf("ir.MaxLimit %d != MaxRowsLimit %d", ir.MaxLimit, MaxRowsLimit)
+	}
+}
+
+// TestPlanUsesTheAdapterOfTheKind: the same IR and schema give the query
+// language of the datasource, and refusals come back as issues.
+func TestPlanUsesTheAdapterOfTheKind(t *testing.T) {
+	p := planner(t)
+	const rows = `{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"select":[{"field":{"column":"id"}}]}`
+	const count = `{"version":"qb.ir/v1","resource":"shop.orders","limit":1,"aggregates":[{"fn":"count","as":"n"}]}`
+	for _, tc := range []struct {
+		kind    datasource.Kind
+		ir      string
+		dialect string // "" = refused
+		text    string
+	}{
+		{"postgresql", rows, "postgresql", `t0."tenant_id" = $1::text`},
+		{"mongodb", rows, "mongodb", `{"$eq":["$tenant_id","$$p1"]}`},
+		{"efl", rows, "efl/1", "WHERE tenant_id = :1"},
+		{"mongodb", count, "mongodb", `"$facet"`},
+		{"efl", count, "", ""},
+	} {
+		d := ds
+		d.Kind = tc.kind
+		r, err := p.Plan(context.Background(), load(t, p, d), principal, d, json.RawMessage(tc.ir))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.kind, err)
+		}
+		if tc.dialect == "" {
+			if r.Valid || r.Query != nil || r.IR != nil || len(r.Issues) != 1 || r.Issues[0].Code != "unsupported_by_adapter" {
+				t.Errorf("%s: %+v", tc.kind, r)
+			}
+			continue
+		}
+		if !r.Valid || r.Query.Dialect != tc.dialect || !strings.Contains(r.Query.Text, tc.text) ||
+			r.Query.Parameters[0].Value != principal.Tenant || len(r.Query.Columns) != 1 {
+			t.Errorf("%s: %+v", tc.kind, r.Query)
+		}
+	}
+
+	// A datasource whose adapter was removed from the gateway.
+	d := ds
+	d.Kind = "gone"
+	_, err := p.Plan(context.Background(), load(t, p, d), principal, d, json.RawMessage(rows))
+	var ae *apierror.Error
+	if !errors.As(err, &ae) || ae.Status != 503 || ae.Code != apierror.CodeServiceUnavailable {
+		t.Errorf("unknown kind: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := p.Plan(ctx, load(t, p, ds), principal, ds, json.RawMessage(rows)); !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled: %v", err)
 	}
 }

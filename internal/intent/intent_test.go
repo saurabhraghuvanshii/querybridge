@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter/builtin"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
@@ -28,7 +29,7 @@ const promptTemplateSHA256 = "e7fb440288536cf1383d23b28aea3344d668cb57f955c9e85f
 var (
 	principal = auth.Principal{Tenant: "alpha_outfitters", Subject: "u1"}
 	tenantCol = "tenant_id"
-	ds        = datasource.Datasource{ID: "ds_00000000000000000000000000000001", TenantID: "alpha_outfitters", TenantColumn: &tenantCol}
+	ds        = datasource.Datasource{ID: "ds_00000000000000000000000000000001", TenantID: "alpha_outfitters", Kind: datasource.KindPostgreSQL, TenantColumn: &tenantCol}
 	fixedNow  = time.Date(2026, 3, 15, 10, 30, 0, 0, time.UTC)
 )
 
@@ -59,14 +60,18 @@ func fixture(t *testing.T, question string) query.GenerateInput {
 	if _, err := reg.PutOverrides(ctx, principal.Tenant, ds.ID, 0, o, schema.Actor{}); err != nil {
 		t.Fatal(err)
 	}
-	p := &query.Planner{Registry: reg, Now: func() time.Time { return fixedNow }}
+	adapters, err := builtin.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &query.Planner{Registry: reg, Adapters: adapters, Now: func() time.Time { return fixedNow }}
 	sc, err := p.Load(ctx, principal.Tenant, ds)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return query.GenerateInput{Principal: principal, Datasource: ds, Schema: &sc.Effective,
 		Request: query.GenerateRequest{DatasourceID: ds.ID, Question: question},
-		Check:   func(raw json.RawMessage) (query.Plan, error) { return p.Plan(sc, principal, ds, raw) }}
+		Check:   func(raw json.RawMessage) (query.Plan, error) { return p.Plan(ctx, sc, principal, ds, raw) }}
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -305,6 +310,38 @@ func TestRepairsExhaustedFailClosed(t *testing.T) {
 	if n := len(p.requests()[3].Messages); n != 7 {
 		t.Fatalf("last request has %d messages, want 7", n)
 	}
+}
+
+// TestQueryTheAdapterCannotRun: the model is told what the datasource cannot
+// do and to say so; if it insists, the caller learns that the question is
+// unsupported rather than that generation failed.
+func TestQueryTheAdapterCannotRun(t *testing.T) {
+	count := queryReply(`{"version":"qb.ir/v1","resource":"shop.orders","aggregates":[{"fn":"count","as":"n"}],"limit":1}`)
+	p := &seqProvider{steps: []step{{reply: count}}}
+	e, _ := newEngine(p, func(c *Config) { c.MaxRepairs = 1 })
+	saved := ds
+	defer func() { ds = saved }()
+	ds.Kind = "efl"
+	_, err := e.Generate(context.Background(), fixture(t, "how many orders"))
+	apiErr(t, err, 422, apierror.CodeQuestionUnsupported)
+	if len(p.requests()) != 2 {
+		t.Fatalf("calls = %d", len(p.requests()))
+	}
+	msgs := p.requests()[1].Messages
+	feedback := msgs[len(msgs)-1].Text
+	for _, want := range []string{"unsupported_by_adapter", "efl datasources do not support grouping and aggregates", `answer with kind "unsupported"`} {
+		if !strings.Contains(feedback, want) {
+			t.Errorf("feedback lacks %q:\n%s", want, feedback)
+		}
+	}
+	// Ordinary problems keep the ordinary feedback and error.
+	if strings.Contains(feedbackMessage([]ir.Issue{{Code: ir.CodeUnknownColumn}}).Text, "This datasource cannot") {
+		t.Error("adapter hint sent for an unrelated problem")
+	}
+	mixed := queryReply(`{"version":"qb.ir/v1","resource":"shop.orders","select":[{"field":{"column":"nope"}}],"limit":5}`)
+	e, _ = newEngine(&seqProvider{steps: []step{{reply: mixed}}}, func(c *Config) { c.MaxRepairs = 0 })
+	_, err = e.Generate(context.Background(), fixture(t, "x"))
+	apiErr(t, err, 502, apierror.CodeGenerationFailed)
 }
 
 func TestZeroRepairsMeansNone(t *testing.T) {

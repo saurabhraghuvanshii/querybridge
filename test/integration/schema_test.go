@@ -467,7 +467,7 @@ func TestGatewayDiscoveryOverPostgres(t *testing.T) {
 	}}, 2, 30*time.Second)
 	srv := httptest.NewServer(api.NewHandler(api.Deps{Auth: auth.NewAuthenticator(kf, nil),
 		Datasources: datasource.NewPGStore(s.Pool()), Schemas: schema.NewPGRegistry(s.Pool()),
-		Discoverer: disc, Engine: query.FakeEngine{}}))
+		Adapters: builtinAdapters(t, disc), Engine: query.FakeEngine{}}))
 	defer srv.Close()
 
 	call := func(method, path, tenant, body string) (int, map[string]any, string) {

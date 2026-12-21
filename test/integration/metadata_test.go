@@ -15,6 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter/builtin"
 	"github.com/saurabhraghuvanshii/querybridge/internal/api"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
@@ -213,7 +215,7 @@ func TestDatabaseConstraintsBackstopValidation(t *testing.T) {
 		},
 		"bad tenant":                   func(d *datasource.Datasource) { d.TenantID = "Alpha" },
 		"bad id":                       func(d *datasource.Datasource) { d.ID = "1; DROP TABLE x" },
-		"bad kind":                     func(d *datasource.Datasource) { d.Kind = "mysql" },
+		"bad kind":                     func(d *datasource.Datasource) { d.Kind = "My SQL" },
 		"raw DSN as introspection ref": func(d *datasource.Datasource) { d.IntrospectionCredentialRef = &secret },
 		"qualified tenant column":      func(d *datasource.Datasource) { c := "shop.tenant_id"; d.TenantColumn = &c },
 		"empty tenant column":          func(d *datasource.Datasource) { c := ""; d.TenantColumn = &c },
@@ -244,7 +246,7 @@ func TestAPIOverPostgres(t *testing.T) {
 	kf := auth.KeyFile{Version: 1, Keys: []auth.KeyRecord{{ID: k.KeyID, ApplicationID: "it_app",
 		SecretSHA256: k.SecretSHA256, Tenants: []string{"alpha_outfitters", "beta_books"}, Scopes: auth.AllScopes()}}}
 	v1 := api.NewHandler(api.Deps{Auth: auth.NewAuthenticator(kf, nil),
-		Datasources: datasource.NewPGStore(s.Pool()), Schemas: schema.NewPGRegistry(s.Pool()), Engine: query.FakeEngine{}})
+		Datasources: datasource.NewPGStore(s.Pool()), Schemas: schema.NewPGRegistry(s.Pool()), Adapters: builtinAdapters(t, nil), Engine: query.FakeEngine{}})
 	hh := health.NewHandler("querybridge-gateway", "it", 2*time.Second, nil, s)
 	srv := httptest.NewServer(httpserver.NewHandler(hh, v1, nil))
 	defer srv.Close()
@@ -315,4 +317,14 @@ func TestAPIOverPostgres(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("readyz: %d", resp.StatusCode)
 	}
+}
+
+// builtinAdapters returns the gateway's own registry.
+func builtinAdapters(t *testing.T, d adapter.SchemaDiscoverer) *adapter.Registry {
+	t.Helper()
+	reg, err := builtin.New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg
 }

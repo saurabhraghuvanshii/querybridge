@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
@@ -18,8 +20,48 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
-// Kind is the datasource technology. Only PostgreSQL is supported in v1.
+// Kind is the datasource technology. Each kind is served by an adapter
+// (internal/adapter); which kinds exist depends on the gateway build.
 type Kind string
+
+// KindInfo is what registration needs to know about a kind.
+type KindInfo struct {
+	// Discovery: the gateway can introspect the schema itself.
+	Discovery bool
+	// TenantScope: queries can be restricted by tenant_column.
+	TenantScope bool
+}
+
+// Kinds maps the available kinds to their properties.
+type Kinds map[Kind]KindInfo
+
+// names returns the kinds, sorted.
+func (k Kinds) names() string {
+	out := make([]string, 0, len(k))
+	for name := range k {
+		out = append(out, string(name))
+	}
+	slices.Sort(out)
+	return strings.Join(out, ", ")
+}
+
+// check returns the problems of using these settings with kind.
+func (k Kinds) check(kind Kind, introspectionRef, tenantColumn *string) []apierror.Detail {
+	info, ok := k[kind]
+	if !ok {
+		return []apierror.Detail{{Field: "kind", Reason: "must be one of: " + k.names()}}
+	}
+	var out []apierror.Detail
+	if introspectionRef != nil && !info.Discovery {
+		out = append(out, apierror.Detail{Field: "introspection_credential_ref",
+			Reason: "the gateway cannot introspect " + string(kind) + " datasources; upload a schema snapshot instead"})
+	}
+	if tenantColumn != nil && !info.TenantScope {
+		out = append(out, apierror.Detail{Field: "tenant_column",
+			Reason: string(kind) + " datasources cannot restrict queries to one tenant"})
+	}
+	return out
+}
 
 // Mode controls whether the gateway may execute queries for a datasource.
 type Mode string
@@ -101,8 +143,8 @@ func introspectionRefDetail(tenant string, ref *string) *apierror.Detail {
 
 // Validate normalises defaults and checks every field. executionEnabled
 // reflects gateway configuration; execution-mode datasources are refused
-// while execution is disabled (fail closed).
-func (c *CreateRequest) Validate(executionEnabled bool, tenant string) *apierror.Error {
+// while execution is disabled (fail closed). kinds are the available kinds.
+func (c *CreateRequest) Validate(executionEnabled bool, tenant string, kinds Kinds) *apierror.Error {
 	if c.Mode == "" {
 		c.Mode = ModeGenerationOnly
 	}
@@ -110,9 +152,7 @@ func (c *CreateRequest) Validate(executionEnabled bool, tenant string) *apierror
 	if !namePattern.MatchString(c.Name) {
 		details = append(details, apierror.Detail{Field: "name", Reason: "must match ^[a-z][a-z0-9_-]{2,63}$"})
 	}
-	if c.Kind != KindPostgreSQL {
-		details = append(details, apierror.Detail{Field: "kind", Reason: "must be postgresql"})
-	}
+	details = append(details, kinds.check(c.Kind, c.IntrospectionCredentialRef, c.TenantColumn)...)
 	switch c.Mode {
 	case ModeGenerationOnly:
 		if c.CredentialRef != nil {
@@ -213,6 +253,17 @@ func (u UpdateRequest) Validate(tenant string) (Update, *apierror.Error) {
 		return Update{}, apierror.InvalidRequest("invalid datasource update", details...)
 	}
 	return out, nil
+}
+
+// CheckKind checks u against the kind of the datasource it applies to.
+func (u Update) CheckKind(kind Kind, kinds Kinds) *apierror.Error {
+	if u.IntrospectionRef == nil && u.TenantColumn == nil {
+		return nil // clearing a setting is always allowed
+	}
+	if details := kinds.check(kind, u.IntrospectionRef, u.TenantColumn); len(details) > 0 {
+		return apierror.InvalidRequest("invalid datasource update", details...)
+	}
+	return nil
 }
 
 // ValidID reports whether id has the datasource ID format.

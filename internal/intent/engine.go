@@ -31,6 +31,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/graph"
@@ -254,6 +255,11 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 			r.issues = append(r.issues, is.Code+"@"+is.Path)
 		}
 		if r.repairs >= e.c.MaxRepairs {
+			if !slices.ContainsFunc(issues, func(is ir.Issue) bool { return is.Code != adapter.CodeUnsupported }) {
+				// The IR is right but this kind of datasource cannot run it.
+				e.log(in, r, started, "unsupported_by_adapter")
+				return query.GenerateResponse{}, errUnsupported()
+			}
 			e.log(in, r, started, "repairs_exhausted")
 			return query.GenerateResponse{}, apierror.New(http.StatusBadGateway, apierror.CodeGenerationFailed,
 				"the model did not produce a valid query; try rephrasing the question")

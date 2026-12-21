@@ -25,6 +25,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter/builtin"
 	"github.com/saurabhraghuvanshii/querybridge/internal/api"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/buildinfo"
@@ -69,6 +71,8 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 			return runIntrospect(ctx, args[1:], lookup, stdout, stderr)
 		case "ir":
 			return runIR(args[1:], os.Stdin, stdout, stderr)
+		case "adapters":
+			return runAdapters(args[1:], stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("querybridge", flag.ContinueOnError)
@@ -103,6 +107,7 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 		deps.GenerateWriteTimeout = cfg.LLM.Timeout + generateWriteSlack
 	}
 	retriever := retrieval.Retriever{QueryTimeout: cfg.Embed.QueryTimeout, Logger: logger}
+	var discoverer adapter.SchemaDiscoverer
 	var check health.Check = metastore.NotConfiguredCheck{}
 	if cfg.MetadataDSN != "" {
 		store, err := metastore.Open(ctx, cfg.MetadataDSN)
@@ -119,13 +124,16 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 			deps.Indexer = retrieval.NewIndexer(embedder, index, cfg.Embed.RefreshTimeout, logger)
 			retriever.Embedder, retriever.Store = embedder, index
 		}
-		deps.Discoverer = introspect.NewGatewayDiscoverer(
+		discoverer = introspect.NewGatewayDiscoverer(
 			credentials.Resolver{Dir: cfg.CredentialsDir}, maxConcurrentIntrospections, cfg.IntrospectionTimeout)
 	} else {
 		logger.Warn("metadata store not configured; /readyz will report not_ready and datasource APIs return 503",
 			"env", config.EnvMetadataDSN)
 	}
 
+	if deps.Adapters, err = builtin.New(discoverer); err != nil {
+		return err
+	}
 	engine, err := buildEngine(cfg, retriever, logger)
 	if err != nil {
 		return err
@@ -146,6 +154,7 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 		"metadata_store", config.RedactDSN(cfg.MetadataDSN),
 		"readiness_checks", hh.CheckNames(),
 		"engine", engine.Name(),
+		"adapters", deps.Adapters.Kinds(),
 		"api_keys", authenticator.KeyCount(),
 		"execution_enabled", false)
 

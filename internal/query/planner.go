@@ -8,21 +8,23 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
-	"github.com/saurabhraghuvanshii/querybridge/internal/pgsql"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
 // WarnNotTenantScoped is added when a datasource has no tenant_column.
 const WarnNotTenantScoped = "not_tenant_scoped"
 
-// Planner validates and compiles IR against a datasource's latest
-// registered schema. It holds no per-request state.
+// Planner validates IR against a datasource's latest registered schema and
+// compiles it with the adapter for the datasource's kind. It holds no
+// per-request state.
 type Planner struct {
 	Registry schema.Registry
+	Adapters *adapter.Registry
 	// Now is the clock for relative time values; time.Now when nil.
 	Now func() time.Time
 }
@@ -32,7 +34,7 @@ type SchemaContext struct {
 	Effective schema.Effective
 	Ref       SchemaRef
 	catalog   *ir.Catalog
-	compile   *pgsql.Schema
+	compile   *adapter.Schema
 }
 
 // Plan is the outcome of validating and compiling one IR document.
@@ -70,7 +72,7 @@ func (p *Planner) Load(ctx context.Context, tenant string, ds datasource.Datasou
 		OverridesRevision: ov.Revision, EffectiveSHA256: sc.Effective.EffectiveSHA256}
 	sc.catalog = ir.NewCatalog(&sc.Effective)
 	doc := rec.Document
-	if sc.compile, err = pgsql.NewSchema(&doc, &sc.Effective); err != nil {
+	if sc.compile, err = adapter.NewSchema(&doc, &sc.Effective); err != nil {
 		return nil, fmt.Errorf("query: %w", err)
 	}
 	return sc, nil
@@ -79,7 +81,7 @@ func (p *Planner) Load(ctx context.Context, tenant string, ds datasource.Datasou
 // Plan validates raw against sc and compiles it for principal. Validation
 // and compilation problems are returned in Plan.Issues; only unexpected
 // failures are errors.
-func (p *Planner) Plan(sc *SchemaContext, principal auth.Principal, ds datasource.Datasource, raw json.RawMessage) (Plan, error) {
+func (p *Planner) Plan(ctx context.Context, sc *SchemaContext, principal auth.Principal, ds datasource.Datasource, raw json.RawMessage) (Plan, error) {
 	q, res := ir.Check(raw, sc.catalog)
 	out := Plan{Issues: res.Issues, Warnings: []Warning{}}
 	for _, w := range res.Warnings {
@@ -88,28 +90,31 @@ func (p *Planner) Plan(sc *SchemaContext, principal auth.Principal, ds datasourc
 	if !res.Valid {
 		return out, nil
 	}
-	opts := pgsql.Options{Now: p.now()}
+	req := adapter.Request{Query: q, Schema: sc.compile, Now: p.now()}
 	if ds.TenantColumn != nil {
-		opts.Tenant = &pgsql.TenantScope{Column: *ds.TenantColumn, Value: principal.Tenant}
+		req.Tenant = &adapter.TenantScope{Column: *ds.TenantColumn, Value: principal.Tenant}
 	} else {
 		out.Warnings = append(out.Warnings, Warning{Code: WarnNotTenantScoped,
 			Message: "the datasource has no tenant_column, so the query is not restricted to the caller's tenant"})
 	}
-	c, err := pgsql.Compile(q, sc.compile, opts)
-	var ce *pgsql.Error
-	if errors.As(err, &ce) && (ce.Code == pgsql.CodeTenantScope || ce.Code == pgsql.CodeUnsafeJoin) {
-		out.Issues = []ir.Issue{{Path: ce.Path, Code: ce.Code, Message: ce.Message}}
-		return out, nil
+	c, issues, err := p.Adapters.Compile(ctx, string(ds.Kind), req)
+	if errors.Is(err, adapter.ErrUnknownKind) {
+		return Plan{}, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable,
+			"this gateway has no adapter for "+string(ds.Kind)+" datasources")
 	}
 	if err != nil {
 		return Plan{}, fmt.Errorf("query: compile: %w", err)
+	}
+	if len(issues) > 0 {
+		out.Issues = issues
+		return out, nil
 	}
 	canonical, err := ir.Marshal(q)
 	if err != nil {
 		return Plan{}, err
 	}
 	out.Valid, out.IR = true, canonical
-	out.Query = &CompiledQuery{Dialect: pgsql.Dialect, Text: c.Text,
+	out.Query = &CompiledQuery{Dialect: c.Dialect, Text: c.Text,
 		Parameters: make([]Parameter, len(c.Params)), Columns: make([]OutputColumn, len(c.Columns))}
 	for i, prm := range c.Params {
 		out.Query.Parameters[i] = Parameter{Position: prm.Position, Type: prm.Type, Value: prm.Value}

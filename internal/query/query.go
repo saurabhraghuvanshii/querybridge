@@ -1,7 +1,7 @@
 // Package query defines the generate/validate/execute contract types, the
 // Engine interface that turns questions into IR, and the Planner that
 // validates IR against a datasource's registered schema and compiles it
-// (internal/ir, internal/pgsql).
+// (internal/ir, internal/adapter).
 //
 // Engines are untrusted producers: whatever IR an engine returns goes
 // through exactly the same validation and compilation as IR submitted by a
@@ -116,8 +116,9 @@ type CompiledQuery struct {
 	Columns    []OutputColumn `json:"columns"`
 }
 
-// Parameter is one positional bind parameter ($1, $2, ...). Type is the
-// PostgreSQL type the placeholder is cast to.
+// Parameter is one bind parameter. How the text refers to it and what Type
+// means depend on the dialect; for PostgreSQL they are $1, $2, ... and the
+// type the placeholder is cast to. See docs/adapters/README.md.
 type Parameter struct {
 	Position int    `json:"position"`
 	Type     string `json:"type"`

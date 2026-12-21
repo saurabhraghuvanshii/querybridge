@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/credentials"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
@@ -20,12 +21,6 @@ const (
 	MaxSnapshotBodyBytes  = 4 << 20
 	MaxOverridesBodyBytes = 1 << 20
 )
-
-// Discoverer performs gateway-side introspection for a tenant using a
-// credential reference. Implementations must never return secrets in errors.
-type Discoverer interface {
-	Discover(ctx context.Context, tenant, credentialRef string, schemas []string) (schema.Snapshot, error)
-}
 
 // DiscoverRequest is the POST .../schema/discover body.
 type DiscoverRequest struct {
@@ -143,6 +138,19 @@ func (s *server) updateDatasource(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, apierror.NotFound("datasource not found"))
 		return
 	}
+	if u.IntrospectionRef != nil || u.TenantColumn != nil {
+		// Whether these settings make sense depends on the kind, which
+		// never changes after registration.
+		cur, err := s.lookupDatasource(r, id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if err := u.CheckKind(cur.Kind, s.kinds); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	ds, err := s.Datasources.Update(r.Context(), p.Tenant, id, u)
 	if errors.Is(err, datasource.ErrNotFound) {
 		s.fail(w, r, apierror.NotFound("datasource not found"))
@@ -210,19 +218,20 @@ func (s *server) discoverSchema(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	disc, ok := s.Adapters.Get(string(ds.Kind)).(adapter.SchemaDiscoverer)
+	if !ok {
+		s.fail(w, r, apierror.New(http.StatusConflict, apierror.CodeIntrospectionNotConfigured,
+			"this gateway cannot introspect "+string(ds.Kind)+" datasources; upload a schema snapshot instead"))
+		return
+	}
 	if ds.IntrospectionCredentialRef == nil {
 		s.fail(w, r, apierror.New(http.StatusConflict, apierror.CodeIntrospectionNotConfigured,
 			"this datasource has no introspection_credential_ref; set one, or introspect with the CLI and upload the snapshot"))
 		return
 	}
-	if s.Discoverer == nil {
-		s.fail(w, r, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable,
-			"gateway-side introspection is not available"))
-		return
-	}
 	p := principal(r)
 	start := time.Now()
-	doc, err := s.Discoverer.Discover(r.Context(), p.Tenant, *ds.IntrospectionCredentialRef, opts.Schemas)
+	doc, err := disc.Discover(r.Context(), p.Tenant, *ds.IntrospectionCredentialRef, opts.Schemas)
 	if err != nil {
 		s.Logger.Warn("schema discovery failed", "request_id", r.Header.Get("X-Request-Id"), "tenant", p.Tenant,
 			"datasource_id", ds.ID, "error", err.Error(), "duration_ms", time.Since(start).Milliseconds())

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
@@ -62,9 +63,9 @@ type Deps struct {
 	// Indexer maintains search embeddings; nil (no embedding provider)
 	// makes search index endpoints return 503.
 	Indexer *retrieval.Indexer
-	// Discoverer performs gateway-side introspection; nil disables
-	// POST .../schema/discover (503).
-	Discoverer Discoverer
+	// Adapters compile queries and define the datasource kinds. Without any,
+	// no datasource can be registered or queried.
+	Adapters *adapter.Registry
 	// Clock supplies "now" for relative time values in IR; time.Now when nil.
 	Clock func() time.Time
 	// GenerateWriteTimeout, when positive, replaces the server's write
@@ -75,6 +76,7 @@ type Deps struct {
 type server struct {
 	Deps
 	planner *query.Planner
+	kinds   datasource.Kinds
 }
 
 // Route is one method+path the API serves (used by the contract test to
@@ -90,6 +92,7 @@ type route struct {
 func (s *server) routes() []route {
 	return []route{
 		{http.MethodGet, "/v1/whoami", "", s.whoami},
+		{http.MethodGet, "/v1/adapters", auth.ScopeDatasourcesRead, s.listAdapters},
 		{http.MethodGet, "/v1/datasources", auth.ScopeDatasourcesRead, s.listDatasources},
 		{http.MethodPost, "/v1/datasources", auth.ScopeDatasourcesWrite, s.createDatasource},
 		{http.MethodGet, "/v1/datasources/{id}", auth.ScopeDatasourcesRead, s.getDatasource},
@@ -132,9 +135,14 @@ func NewHandler(d Deps) http.Handler {
 	if d.Auth == nil {
 		d.Auth = auth.NewAuthenticator(auth.KeyFile{Version: auth.KeyFileVersion}, nil)
 	}
-	s := &server{Deps: d}
+	s := &server{Deps: d, kinds: datasource.Kinds{}}
+	for _, k := range d.Adapters.Kinds() {
+		a := d.Adapters.Get(k)
+		_, discovery := a.(adapter.SchemaDiscoverer)
+		s.kinds[datasource.Kind(k)] = datasource.KindInfo{Discovery: discovery, TenantScope: a.Manifest().Capabilities.TenantScope}
+	}
 	if d.Schemas != nil {
-		s.planner = &query.Planner{Registry: d.Schemas, Now: d.Clock}
+		s.planner = &query.Planner{Registry: d.Schemas, Adapters: d.Adapters, Now: d.Clock}
 	}
 
 	// Group by pattern so wrong methods get a JSON 405 with Allow.

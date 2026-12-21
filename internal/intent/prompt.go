@@ -5,9 +5,11 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
 	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
@@ -233,6 +235,10 @@ func feedbackMessage(issues []ir.Issue) llm.Message {
 	b, _ := json.Marshal(items)
 	text := "The gateway rejected your answer. Problems (JSON pointers into your IR, or \"\" for the envelope):\n" + string(b) +
 		"\nAnswer again with a complete, corrected envelope."
+	if slices.ContainsFunc(issues, func(is ir.Issue) bool { return is.Code == adapter.CodeUnsupported }) {
+		text += "\nThis datasource cannot do what " + adapter.CodeUnsupported + " problems name. " +
+			"If the question can only be answered that way, answer with kind \"unsupported\"; never answer a different question."
+	}
 	if len(issues) > maxFeedbackIssues {
 		text += fmt.Sprintf("\n(%d more problems not shown.)", len(issues)-maxFeedbackIssues)
 	}

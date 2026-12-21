@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
@@ -41,6 +42,28 @@ func (s *server) whoami(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// AdapterInfo describes one datasource kind this gateway can serve.
+type AdapterInfo struct {
+	adapter.Manifest
+	// SchemaDiscovery: POST .../schema/discover works for this kind.
+	SchemaDiscovery bool `json:"schema_discovery"`
+}
+
+// AdapterList is the GET /v1/adapters response.
+type AdapterList struct {
+	Items []AdapterInfo `json:"items"`
+}
+
+// listAdapters lets clients find out which kinds exist and what queries on
+// them can do before they register a datasource or build a query.
+func (s *server) listAdapters(w http.ResponseWriter, _ *http.Request) {
+	out := AdapterList{Items: []AdapterInfo{}}
+	for _, m := range s.Adapters.Manifests() {
+		out.Items = append(out.Items, AdapterInfo{Manifest: m, SchemaDiscovery: s.kinds[datasource.Kind(m.Kind)].Discovery})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (s *server) storeAvailable(w http.ResponseWriter, r *http.Request) bool {
 	if s.Datasources == nil {
 		s.fail(w, r, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable,
@@ -56,7 +79,7 @@ func (s *server) createDatasource(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if err := req.Validate(s.ExecutionEnabled, principal(r).Tenant); err != nil {
+	if err := req.Validate(s.ExecutionEnabled, principal(r).Tenant, s.kinds); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -215,7 +238,9 @@ func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req quer
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
-	check := func(raw json.RawMessage) (query.Plan, error) { return s.planner.Plan(sc, principal(r), ds, raw) }
+	check := func(raw json.RawMessage) (query.Plan, error) {
+		return s.planner.Plan(r.Context(), sc, principal(r), ds, raw)
+	}
 	resp, err := s.Engine.Generate(r.Context(), query.GenerateInput{
 		Principal: principal(r), Datasource: ds, Schema: &sc.Effective, Vocabulary: entries, Request: req, Check: check})
 	if err != nil {
@@ -273,7 +298,7 @@ func (s *server) validate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	plan, err := s.planner.Plan(sc, principal(r), ds, req.IR)
+	plan, err := s.planner.Plan(r.Context(), sc, principal(r), ds, req.IR)
 	if err != nil {
 		s.fail(w, r, err)
 		return
