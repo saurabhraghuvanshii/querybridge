@@ -19,6 +19,7 @@ import type {
   EffectiveSchema,
   ExecuteRequest,
   ExecuteResponse,
+  Execution,
   GenerateRequest,
   GenerateResponse,
   OverridesResponse,
@@ -273,13 +274,32 @@ export class QueryBridgeClient {
     return expectShape<Datasource>(body, ["id", "tenant_id", "name", "mode"], "datasource");
   }
 
-  /** Generates IR and a parameterized query (or a clarification) from a question. */
+  /**
+   * Generates IR and a parameterized query (or a clarification) from a
+   * question. With `options.execute` the gateway also runs the query: check
+   * `execution`, which holds the rows or an error. The deadline is then the
+   * one of `generate()` plus the one of `execute()`.
+   */
   async generate(req: GenerateRequest, options: RequestOptions = {}): Promise<GenerateResponse> {
     const body = await this.#api("POST", "/v1/queries/generate", req, 200, {
       ...options,
-      timeoutMs: options.timeoutMs ?? this.generateTimeoutMs,
+      timeoutMs:
+        options.timeoutMs ??
+        Math.min(
+          this.generateTimeoutMs + (req.options?.execute ? this.executeTimeoutMs : 0),
+          MAX_TIMEOUT_MS,
+        ),
     });
-    return expectShape<GenerateResponse>(body, ["status", "datasource_id", "engine"], "generate");
+    const res = expectShape<GenerateResponse>(
+      body,
+      ["status", "datasource_id", "engine"],
+      "generate",
+    );
+    // A caller that asked for rows must not mistake their absence for none.
+    if (req.options?.execute && res.status === "ok" && !isExecution(res.execution)) {
+      throw new InvalidResponseError("the gateway did not say whether the query ran");
+    }
+    return res;
   }
 
   /** Validates (possibly user-edited) IR. Always revalidate edits before use. */
@@ -673,6 +693,17 @@ function classifyFetchError(
     return new TimeoutError(timeoutMs);
   }
   return new NetworkError("failed to reach the QueryBridge gateway", err);
+}
+
+function isExecution(v: unknown): v is Execution {
+  if (!isRecord(v)) return false;
+  if (v.status === "error") return isRecord(v.error) && typeof v.error.code === "string";
+  return (
+    v.status === "ok" &&
+    isRecord(v.result) &&
+    Array.isArray(v.result.rows) &&
+    typeof v.result.truncated === "boolean"
+  );
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {

@@ -121,3 +121,73 @@ describe("execute", () => {
     await assert.rejects(pending, AbortedError);
   });
 });
+
+describe("generate and execute", () => {
+  const plan = {
+    status: "ok",
+    mode: "execution",
+    datasource_id: DS,
+    engine: "model",
+    simulated: false,
+    ir: response.ir,
+    query: response.query,
+    plan_id: PLAN,
+    warnings: [],
+    stages: [
+      { name: "generation", duration_ms: 812.4 },
+      { name: "execution", duration_ms: 3.1 },
+    ],
+  };
+  const ask = { datasource_id: DS, question: "orders", options: { execute: true } };
+  const { columns, rows, row_count, truncated, duration_ms } = response;
+
+  it("returns the rows or the reason with the plan", async () => {
+    const result = { columns, rows, row_count, truncated, duration_ms };
+    const ok = await client(async (_url, init) => {
+      assert.deepEqual(JSON.parse(String(init.body)), ask);
+      return json(200, { ...plan, execution: { status: "ok", result } });
+    }).generate(ask);
+    assert.ok(ok.execution?.status === "ok");
+    assert.deepEqual(ok.execution.result, result);
+
+    const error = { code: "plan_changed", message: "m" };
+    const failed = await client(async () =>
+      json(200, { ...plan, execution: { status: "error", error } }),
+    ).generate(ask);
+    assert.ok(failed.execution?.status === "error");
+    assert.equal(failed.execution.error.code, "plan_changed");
+    assert.deepEqual(failed.ir, plan.ir);
+  });
+
+  it("does not accept an answer that hides what happened", async () => {
+    for (const execution of [undefined, {}, { status: "ok" }, { status: "ok", result: {} }]) {
+      await assert.rejects(
+        client(async () => json(200, { ...plan, execution })).generate(ask),
+        InvalidResponseError,
+      );
+    }
+    // A clarification has nothing to run, and nobody asked in the second case.
+    const { execute: _, ...options } = ask.options;
+    await client(async () => json(200, { ...plan, status: "clarification_needed" })).generate(ask);
+    await client(async () => json(200, plan)).generate({ ...ask, options });
+  });
+
+  it("waits for the model and the database", async () => {
+    const qb = new QueryBridgeClient({
+      baseUrl: "http://gw.test",
+      principal: { tenant: "alpha_outfitters", subject: "dev-1" },
+      apiKey: `qbk_0123456789abcdef.${"A".repeat(43)}`,
+      fetch: hang,
+      generateTimeoutMs: 20,
+      executeTimeoutMs: 30,
+    });
+    await assert.rejects(
+      qb.generate(ask),
+      (e: unknown) => e instanceof TimeoutError && e.timeoutMs === 50,
+    );
+    await assert.rejects(
+      qb.generate({ datasource_id: DS, question: "orders" }),
+      (e: unknown) => e instanceof TimeoutError && e.timeoutMs === 20,
+    );
+  });
+});

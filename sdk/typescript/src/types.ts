@@ -226,7 +226,14 @@ export interface IR {
 export interface GenerateRequest {
   datasource_id: string;
   question: string;
-  options?: { max_rows?: number };
+  options?: {
+    max_rows?: number;
+    /**
+     * Also run the generated query, which nobody has reviewed. Needs the scope
+     * `query:execute`. See `GenerateResponse.execution`.
+     */
+    execute?: boolean;
+  };
 }
 
 export interface QueryParameter {
@@ -286,7 +293,8 @@ export interface Clarification {
 
 export interface GenerateResponse {
   status: "ok" | "clarification_needed";
-  mode: "generation_only";
+  /** `execution` when the request asked to run the query. */
+  mode: "generation_only" | "execution";
   datasource_id: string;
   /** `unavailable`, `fake` or `model`. */
   engine: string;
@@ -306,7 +314,36 @@ export interface GenerateResponse {
   plan_id?: string;
   /** Provenance of a model-generated response (model engine only). */
   generation?: Generation;
+  /** What ran for this answer, in order. */
+  stages: Stage[];
+  /** Present if the request asked to run the query and there is one. */
+  execution?: Execution;
 }
+
+/** One stage of the pipeline. `policy` is absent for a datasource without a policy. */
+export interface Stage {
+  name:
+    | "schema"
+    | "retrieval"
+    | "generation"
+    | "recheck"
+    | "validation"
+    | "policy"
+    | "compilation"
+    | "execution";
+  duration_ms: number;
+}
+
+/**
+ * What became of running a generated query. With `error` the plan is still
+ * valid as a plan; for `plan_changed` validate it again.
+ */
+export type Execution =
+  | { status: "ok"; result: ResultSet }
+  | {
+      status: "error";
+      error: { code: ApiErrorCode; message: string; details?: ApiErrorDetail[] };
+    };
 
 /** Which provider, model and prompt version produced a response. */
 export interface Generation {
@@ -389,13 +426,8 @@ export interface ExecuteRequest {
  */
 export type Cell = string | number | boolean | null | Cell[];
 
-export interface ExecuteResponse {
-  status: "ok";
-  datasource_id: string;
-  plan_id: string;
-  /** Canonical IR of the query that ran. */
-  ir: IR;
-  query: CompiledQuery;
+/** The rows of a query. */
+export interface ResultSet {
   /** Describes the cells of each row, in order. */
   columns: OutputColumn[];
   rows: Cell[][];
@@ -403,6 +435,15 @@ export interface ExecuteResponse {
   /** True when the gateway's row or byte cap cut the result short. */
   truncated: boolean;
   duration_ms: number;
+}
+
+export interface ExecuteResponse extends ResultSet {
+  status: "ok";
+  datasource_id: string;
+  plan_id: string;
+  /** Canonical IR of the query that ran. */
+  ir: IR;
+  query: CompiledQuery;
   warnings: Warning[];
   schema: SchemaRef;
   policy: PolicyRef;
