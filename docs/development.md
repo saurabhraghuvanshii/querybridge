@@ -57,6 +57,9 @@ playground/               Next.js playground: IR editor, server routes on the SD
 pkg/adapter/              public adapter contract for other Go modules (aliases of internal types)
 pkg/adapter/conformance/  public conformance suite
 examples/external-adapter/  an adapter in its own Go module
+internal/eval/            evaluation: dataset loader, five architectures, metrics, live runs with a budget (docs/evaluation.md)
+cmd/qbeval/               its command; runs SQL written by a model on the fixture only, never part of the gateway
+eval/                     labeled dataset, baseline of the offline metrics, results
 internal/compat/          tests that notice breaking changes (docs/compatibility.md)
 fixtures/mongo/           users for the MongoDB test container
 fixtures/postgres/        initdb script, schema/seed SQL, seed assertions
@@ -68,10 +71,12 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 ## Commands
 | Command | What it does |
 |---|---|
-| `make check` / `scripts/check.sh` | tool versions, `go mod tidy -diff`, `go mod verify`, gofmt, go vet, staticcheck, race unit tests, build, external adapter example (tidy, vet, staticcheck, race tests), SDK and playground `npm ci` + lint + typecheck + tests + build, shell syntax, `docker compose config`, govulncheck, npm audit |
+| `make check` / `scripts/check.sh` | tool versions, `go mod tidy -diff`, `go mod verify`, gofmt, go vet, staticcheck, race unit tests, offline evaluation against its baseline, build, external adapter example (tidy, vet, staticcheck, race tests), SDK and playground `npm ci` + lint + typecheck + tests + build, shell syntax, `docker compose config`, govulncheck, npm audit |
 | `scripts/check.sh --skip-vuln` | same, without the networked vulnerability scans (reported as skipped) |
 | `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, compiled-query result equivalence against reference SQL (as `qb_readonly`), the shared query corpus on PostgreSQL, MongoDB and EFL with equal rows, gateway validate/compile with `tenant_column`, access policies (roles, rows, stale plans, `QB_REQUIRE_POLICY`), row-level security and `pg check-role`, query execution (read-only, cancellation, limits, tenant pools, credentials, audit; and without credentials), telemetry sent to a stand-in collector and searched for private data, generation limits and the circuit breaker, questions to rows with the scripted model and a failure at each stage, an analysis in several steps compared with SQL (limits, injected text, cancellation), the embedded example, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
 | `make bench` / `scripts/bench.sh [cost\|vectors\|pipeline\|failures]` | benchmarks and failure tests against a disposable compose project (`qb-bench`, port 55716), about 50 minutes for all; writes `docs/benchmarks/results/*.json`. `QB_BENCH_QUICK=1` tries the script in under two minutes and writes to `.local`; `QB_BENCH_RUNS`, `QB_BENCH_OUT`, `QB_BENCH_PROJECT`, `QB_BENCH_DB_PORT` |
+| `make eval` / `scripts/eval.sh` | evaluation on a disposable database (project `querybridge-eval`, port 55435, `QB_EVAL_PROJECT`/`QB_EVAL_DB_PORT` to change): offline metrics, gold queries, wrong answers, the live harness with scripted answers; no model is called. `--write` updates `eval/results/` ([guide](evaluation.md)) |
+| `go run ./cmd/qbeval offline -update` | accept the current offline metrics as `eval/baseline.json` — review the diff |
 | `make playground` | register the demo shop, build and serve the playground on http://127.0.0.1:3000 (`make up` first) |
 | `make playground-setup` | only register the demo shop: datasource, schema and access policy for both demo tenants; repeatable |
 | `make playground-e2e` / `scripts/playground-e2e.sh` | browser tests against a stub gateway and a disposable compose project and a second gateway that runs queries (ports 55434, 18081, 3914-3918; `QB_PG_*` to change); removes everything it started |
