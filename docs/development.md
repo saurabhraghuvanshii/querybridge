@@ -31,6 +31,7 @@ internal/vocab/           registered vocabulary, canonical IDs (Postgres + memor
 internal/graph/           relationship graph: join paths, cardinality, ranking
 internal/retrieval/       chunking, exact + BM25 + pgvector search, index refresh, graph expansion, recall fixtures
 internal/intent/          model engine: intent/v3 prompt, schema selection, join routes, answer envelope, repair loop, retries, deadlines
+internal/agent/           analyses in several steps: agent/v1 prompt, typed tools, limits, checked answers
 internal/adapter/         qb.adapter/v1 contract, capability negotiation, registry (docs/adapters)
 internal/adapter/builtin/      the adapters compiled into the gateway; add your own here
 internal/adapter/conformance/  conformance suite, shared query corpus and fixtures
@@ -65,14 +66,14 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 |---|---|
 | `make check` / `scripts/check.sh` | tool versions, `go mod tidy -diff`, `go mod verify`, gofmt, go vet, staticcheck, race unit tests, build, external adapter example (tidy, vet, staticcheck, race tests), SDK and playground `npm ci` + lint + typecheck + tests + build, shell syntax, `docker compose config`, govulncheck, npm audit |
 | `scripts/check.sh --skip-vuln` | same, without the networked vulnerability scans (reported as skipped) |
-| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, compiled-query result equivalence against reference SQL (as `qb_readonly`), the shared query corpus on PostgreSQL, MongoDB and EFL with equal rows, gateway validate/compile with `tenant_column`, access policies (roles, rows, stale plans, `QB_REQUIRE_POLICY`), row-level security and `pg check-role`, query execution (read-only, cancellation, limits, tenant pools, credentials, audit; and without credentials), questions to rows with the scripted model and a failure at each stage, the embedded example, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
+| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, compiled-query result equivalence against reference SQL (as `qb_readonly`), the shared query corpus on PostgreSQL, MongoDB and EFL with equal rows, gateway validate/compile with `tenant_column`, access policies (roles, rows, stale plans, `QB_REQUIRE_POLICY`), row-level security and `pg check-role`, query execution (read-only, cancellation, limits, tenant pools, credentials, audit; and without credentials), questions to rows with the scripted model and a failure at each stage, an analysis in several steps compared with SQL (limits, injected text, cancellation), the embedded example, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
 | `make playground` | register the demo shop, build and serve the playground on http://127.0.0.1:3000 (`make up` first) |
 | `make playground-setup` | only register the demo shop: datasource, schema and access policy for both demo tenants; repeatable |
 | `make playground-e2e` / `scripts/playground-e2e.sh` | browser tests against a stub gateway and a disposable compose project and a second gateway that runs queries (ports 55434, 18081, 3914-3918; `QB_PG_*` to change); removes everything it started |
 | `cd examples/external-adapter && go test ./...` | test the external adapter; a module of its own, so `go test ./...` in the root does not include it (`scripts/check.sh` does) |
 | `go test ./pkg/adapter -update` | rewrite the list of the public Go surface after an intended change; review the diff |
 | `go test ./internal/compat -update` | rewrite the API and SDK baselines after an intended break |
-| `make dev-keys` / `scripts/dev-keys.sh` | create `.local/api-keys.json` and `.local/dev-api-key` once (app `dev_host`, tenants `alpha_outfitters`+`beta_books`, scopes datasources read/write, query:generate, query:execute, schema read/write, policy read/write); an older key without `query:execute` is replaced automatically; `--force` adds another key |
+| `make dev-keys` / `scripts/dev-keys.sh` | create `.local/api-keys.json` and `.local/dev-api-key` once (app `dev_host`, tenants `alpha_outfitters`+`beta_books`, scopes datasources read/write, query:generate, query:execute, analysis:run, schema read/write, policy read/write); an older key without `analysis:run` is replaced automatically; `--force` adds another key |
 | `make up` / `make down` | start/stop the local dev environment (DB on 127.0.0.1:55432, one-shot `migrate`, gateway on 127.0.0.1:8080 with the fake engine) |
 | `QB_EXECUTION=enabled make up` | the same, and the gateway runs queries on the fixture (`credential_ref` `env:QB_DSN_ALPHA_OUTFITTERS__SHOP`, `env:QB_DSN_BETA_BOOKS__SHOP`) |
 | `go run ./examples/embedded` | host program with an embedded gateway on 127.0.0.1:8090; needs `make up`, the variables are in the file |
@@ -122,6 +123,14 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `QB_EXECUTION_MAX_POOLS` | `32` | connection pools (one per tenant credential) kept open |
 | `QB_EXECUTION_MAX_ROWS` | `1000` | rows returned, 1–1000; more are cut (`truncated`) |
 | `QB_EXECUTION_MAX_BYTES` | `2097152` | size of the encoded rows, 1 KiB–6 MiB; more is cut |
+| `QB_AGENT` | `disabled` | `enabled` allows [analyses](api/README.md#analyses); needs `QB_ENGINE=model` and `QB_EXECUTION=enabled`. The other `QB_AGENT_*` settings are only read then. They are maximums per analysis; a request can ask for less |
+| `QB_AGENT_SEND_ROWS` | `false` | `true` **sends rows of query results** to an external model, and values from them to an external embedding provider. Otherwise such a model only sees columns and row counts. No effect if both are on this machine |
+| `QB_AGENT_MAX_STEPS` | `12` | calls to the model by the agent, corrections included, 1–100 |
+| `QB_AGENT_MAX_TOOL_CALLS` | `24` | 1–200 |
+| `QB_AGENT_MAX_QUERIES` | `6` | executed queries, 1–50 |
+| `QB_AGENT_MAX_ROWS` | `200` | rows read over all queries, 1–1000 |
+| `QB_AGENT_MAX_TOKENS` | `200000` | input and output tokens of all model calls, those of generating queries included, 1000–5000000 |
+| `QB_AGENT_TIMEOUT` | `2m` | the whole analysis, ≤ 5m; the response's write deadline is this + 10s |
 | `QB_LLM_PROVIDER` | unset | `model` engine only, required: `anthropic` or `fake` |
 | `QB_LLM_ALLOW_EXTERNAL` | `false` | must be `true` for `anthropic`: every request sends the question and the effective schema, or the part that matches the question, to Anthropic |
 | `QB_LLM_MODEL` | `claude-opus-5-5` | provider model ID |

@@ -25,5 +25,6 @@ Phase 01 records are **proposed** until the owner approves the phase.
 | [0018](0018-policy-engine.md) | Policy engine: grants per role, schema cut before use, row conditions in every adapter, plan IDs, PostgreSQL as second barrier | proposed |
 | [0019](0019-query-execution.md) | Query execution: off by default, only freshly authorized plans, tenant pools, deadlines, caps, audit; embedded gateway | proposed |
 | [0020](0020-query-pipeline.md) | One pipeline from question to rows: fixed stages, `execute` option on generate, provenance per stage | proposed |
+| [0021](0021-bounded-analysis.md) | Bounded agent for questions that take several queries: typed tools, hard limits, facts apart from inferences | proposed |
 | [0022](0022-playground.md) | Playground: SDK in the server, fixed list of users, an editor that keeps what it does not understand | proposed |
 | [0026](0026-public-adapter-surface-and-compatibility.md) | Public adapter packages and guarded compatibility | proposed |

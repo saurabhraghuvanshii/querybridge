@@ -1,5 +1,11 @@
 # API changelog
 
+## 1.0.0-draft.12 (phase 13)
+Additive. Without `QB_AGENT=enabled` the new endpoint answers 403 and everything else is unchanged.
+- New endpoint `POST /v1/analyses` and scope `analysis:run`: a model answers a question with several queries, within limits ([guide](README.md#analyses)). It also needs `query:generate` and `query:execute`. Existing keys do not have the scope; create a new key.
+- New error code `analysis_disabled` (403). `whoami` has `analysis_enabled`.
+- SDK: `analyze()` with its own deadline `analyzeTimeoutMs`, and the `Analysis*` types.
+
 ## 1.0.0-draft.11 (phase 12)
 Additive.
 - `generate` takes `options.execute`: it also runs the query and returns `execution` with the rows or the error ([guide](README.md#from-question-to-rows-in-one-request)). It needs `query:execute`. `mode` is then `execution`.
