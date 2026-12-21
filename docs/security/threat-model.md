@@ -83,6 +83,11 @@ Legitimate end user; integrating application (trusted for identity assertions ov
 | I12 | Database errors or logs reveal values, hosts or credentials | 1, 6 | Callers get a code and a general sentence; the log has the reason and at most the SQLSTATE. The audit has no values, query text or questions. Unit and integration tests | 11 | **implemented** |
 | D10 | One tenant uses up execution slots, connections or memory | 1, 4 | Limits per tenant and in total, refused at once; number and size of pools bounded; a value over the byte cap is not loaded | 11 | **implemented** |
 | R2 | Audit entries changed or removed | 3 | Trigger refuses UPDATE, DELETE and TRUNCATE | 11 | **partial** (the owner of the table, which is the gateway's own role, can disable it) |
+| E13 | Asking a question becomes a way around the checks of `execute` | 1, 2, 4 | `options.execute` calls the same function as `POST /v1/queries/execute` with the IR and `plan_id`, and needs `query:execute`; refusals come before the model call. Unit tests compare answers and audit entries of both ways; integration tests change the policy in between | 12 | **implemented** |
+
+## Known gaps after phase 12
+- With `options.execute` nobody reviews the query before it runs. A question, or text in the schema, can steer the model to a different query over data the caller may read. The answer contains the plan.
+- `stages` tells the caller how long each step took. This can hint at the size of the schema or the load.
 
 ## Known gaps after phase 11
 - Without `QB_EXECUTION_REQUIRE_RLS=true`, only the compiled query keeps tenants apart when the database has no row-level security. The gateway logs a warning.

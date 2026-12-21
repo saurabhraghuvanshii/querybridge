@@ -65,16 +65,16 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 |---|---|
 | `make check` / `scripts/check.sh` | tool versions, `go mod tidy -diff`, `go mod verify`, gofmt, go vet, staticcheck, race unit tests, build, external adapter example (tidy, vet, staticcheck, race tests), SDK and playground `npm ci` + lint + typecheck + tests + build, shell syntax, `docker compose config`, govulncheck, npm audit |
 | `scripts/check.sh --skip-vuln` | same, without the networked vulnerability scans (reported as skipped) |
-| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, compiled-query result equivalence against reference SQL (as `qb_readonly`), the shared query corpus on PostgreSQL, MongoDB and EFL with equal rows, gateway validate/compile with `tenant_column`, access policies (roles, rows, stale plans, `QB_REQUIRE_POLICY`), row-level security and `pg check-role`, query execution (read-only, cancellation, limits, tenant pools, credentials, audit; and without credentials), the embedded example, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
+| `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, compiled-query result equivalence against reference SQL (as `qb_readonly`), the shared query corpus on PostgreSQL, MongoDB and EFL with equal rows, gateway validate/compile with `tenant_column`, access policies (roles, rows, stale plans, `QB_REQUIRE_POLICY`), row-level security and `pg check-role`, query execution (read-only, cancellation, limits, tenant pools, credentials, audit; and without credentials), questions to rows with the scripted model and a failure at each stage, the embedded example, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
 | `make playground` | register the demo shop, build and serve the playground on http://127.0.0.1:3000 (`make up` first) |
 | `make playground-setup` | only register the demo shop: datasource, schema and access policy for both demo tenants; repeatable |
-| `make playground-e2e` / `scripts/playground-e2e.sh` | browser tests against a stub gateway and a disposable compose project (ports 55434/18081/3914-3916, `QB_PG_*` to change); removes everything it started |
+| `make playground-e2e` / `scripts/playground-e2e.sh` | browser tests against a stub gateway and a disposable compose project and a second gateway that runs queries (ports 55434, 18081, 3914-3918; `QB_PG_*` to change); removes everything it started |
 | `cd examples/external-adapter && go test ./...` | test the external adapter; a module of its own, so `go test ./...` in the root does not include it (`scripts/check.sh` does) |
 | `go test ./pkg/adapter -update` | rewrite the list of the public Go surface after an intended change; review the diff |
 | `go test ./internal/compat -update` | rewrite the API and SDK baselines after an intended break |
 | `make dev-keys` / `scripts/dev-keys.sh` | create `.local/api-keys.json` and `.local/dev-api-key` once (app `dev_host`, tenants `alpha_outfitters`+`beta_books`, scopes datasources read/write, query:generate, query:execute, schema read/write, policy read/write); an older key without `query:execute` is replaced automatically; `--force` adds another key |
 | `make up` / `make down` | start/stop the local dev environment (DB on 127.0.0.1:55432, one-shot `migrate`, gateway on 127.0.0.1:8080 with the fake engine) |
-| `QB_EXECUTION=enabled make up` | the same, and the gateway runs queries on the fixture (`credential_ref` `env:QB_DSN_ALPHA_OUTFITTERS__SHOP`) |
+| `QB_EXECUTION=enabled make up` | the same, and the gateway runs queries on the fixture (`credential_ref` `env:QB_DSN_ALPHA_OUTFITTERS__SHOP`, `env:QB_DSN_BETA_BOOKS__SHOP`) |
 | `go run ./examples/embedded` | host program with an embedded gateway on 127.0.0.1:8090; needs `make up`, the variables are in the file |
 | `make reset-db` | destroy the local volume and re-initialise from fixtures |
 | `make seed` | re-create and re-seed `shop` in the running dev DB, then verify |
@@ -147,7 +147,7 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `QB_EMBED_REFRESH_TIMEOUT` | `2m` | one index refresh |
 | `QB_CREDENTIALS_DIR` | unset | absolute directory for `file:<tenant>/<name>` DSNs |
 | `QB_INTROSPECTION_TIMEOUT` | `30s` | bound for one gateway-side discovery (≤ 5m) |
-| `QB_DSN_<TENANT>__<NAME>` | unset | operator-provided DSNs for introspection and execution, referenced as `env:QB_DSN_…`; compose sets `QB_DSN_ALPHA_OUTFITTERS__SHOP` (read-only fixture role) |
+| `QB_DSN_<TENANT>__<NAME>` | unset | operator-provided DSNs for introspection and execution, referenced as `env:QB_DSN_…`; compose sets `QB_DSN_ALPHA_OUTFITTERS__SHOP` and `QB_DSN_BETA_BOOKS__SHOP` (read-only fixture role) |
 
 Durations must be positive and ≤ 5m. Invalid values abort startup with every error listed.
 

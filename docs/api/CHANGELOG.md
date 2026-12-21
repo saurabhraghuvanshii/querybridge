@@ -1,5 +1,11 @@
 # API changelog
 
+## 1.0.0-draft.11 (phase 12)
+Additive.
+- `generate` takes `options.execute`: it also runs the query and returns `execution` with the rows or the error ([guide](README.md#from-question-to-rows-in-one-request)). It needs `query:execute`. `mode` is then `execution`.
+- `generate` answers have `stages`: which steps ran, and for how long.
+- SDK: `options.execute`; `generate()` then waits for `generateTimeoutMs` plus `executeTimeoutMs`. New types `Stage`, `Execution`, `ResultSet`.
+
 ## 1.0.0-draft.10 (phase 11)
 Additive. A gateway without `QB_EXECUTION=enabled` answers as before.
 - `execute` can run queries on PostgreSQL ([guide](README.md#6-running-queries)): 200 with `ExecuteResponse` (`columns`, `rows`, `row_count`, `truncated`, `duration_ms`, and the query, schema and policy it ran under).

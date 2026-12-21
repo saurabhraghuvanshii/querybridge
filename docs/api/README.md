@@ -1,6 +1,6 @@
 # Integrating with the QueryBridge API (v1, draft)
 
-The contract is [`api/openapi.yaml`](../../api/openapi.yaml). This page is the practical guide. Decisions: [ADR 0007](../adr/0007-api-key-and-principal-headers.md) (authentication), [ADR 0008](../adr/0008-versioned-api-contract-and-typed-errors.md) (versioning and errors), [ADR 0009](../adr/0009-deployment-modes-and-engines.md) (modes and engines), [ADR 0011](../adr/0011-schema-registry-and-introspection.md) (schema registry and introspection), [ADR 0014](../adr/0014-llm-intent-pipeline.md) (model engine), [ADR 0015](../adr/0015-schema-and-vocabulary-retrieval.md) (retrieval and vocabulary), [ADR 0016](../adr/0016-graph-schema-retrieval.md) (join paths), [ADR 0017](../adr/0017-adapter-platform.md) (adapters), [ADR 0018](../adr/0018-policy-engine.md) (access policies), [ADR 0019](../adr/0019-query-execution.md) (running queries).
+The contract is [`api/openapi.yaml`](../../api/openapi.yaml). This page is the practical guide. Decisions: [ADR 0007](../adr/0007-api-key-and-principal-headers.md) (authentication), [ADR 0008](../adr/0008-versioned-api-contract-and-typed-errors.md) (versioning and errors), [ADR 0009](../adr/0009-deployment-modes-and-engines.md) (modes and engines), [ADR 0011](../adr/0011-schema-registry-and-introspection.md) (schema registry and introspection), [ADR 0014](../adr/0014-llm-intent-pipeline.md) (model engine), [ADR 0015](../adr/0015-schema-and-vocabulary-retrieval.md) (retrieval and vocabulary), [ADR 0016](../adr/0016-graph-schema-retrieval.md) (join paths), [ADR 0017](../adr/0017-adapter-platform.md) (adapters), [ADR 0018](../adr/0018-policy-engine.md) (access policies), [ADR 0019](../adr/0019-query-execution.md) (running queries), [ADR 0020](../adr/0020-query-pipeline.md) (from question to rows).
 
 > **Current capability:** the contract, authentication, tenant isolation, datasource registration and the schema registry (introspection, versioned snapshots, diffs, overrides) are real. Generate and validate plan against the registered schema. They validate `qb.ir/v1` and compile it to a parameterized query for the datasource's kind (PostgreSQL, a subset for MongoDB, or the EFL filter language), scoped to the caller's tenant when the datasource has a `tenant_column`, and restricted to what its [access policy](../policy/README.md) grants the caller. If the operator allows it, the gateway also [runs queries](#6-running-queries) on PostgreSQL. The IR comes from the `unavailable` engine (production default, 503), the deterministic **fake** engine (`QB_ENGINE=fake`, `simulated: true`), or the **model** engine (`QB_ENGINE=model`). The model engine sends the effective schema (complete when small, otherwise the part that matches the question) and the question to a model provider: Anthropic, which needs `QB_LLM_ALLOW_EXTERNAL=true`, or the scripted `fake` provider (`simulated: true`). It repairs invalid answers a bounded number of times and fails closed. Its answers have not yet been evaluated against real questions.
 
@@ -54,7 +54,7 @@ The [playground](../playground.md) is a small web application built this way: `p
 | `POST /v1/datasources` | `datasources:write` | `generation_only` (default, no credentials) or `execution` (needs `credential_ref`; 403 `execution_disabled` unless the gateway [runs queries](#6-running-queries)) |
 | `GET /v1/datasources?limit=&cursor=` | `datasources:read` | Tenant-scoped, ordered by id; page with `next_cursor` |
 | `GET /v1/datasources/{id}` | `datasources:read` | Another tenant's id returns 404 |
-| `POST /v1/queries/generate` | `query:generate` | `{datasource_id, question, options.max_rows}` returns canonical `qb.ir/v1` plus the compiled query, or a clarification. Needs a registered schema (409 `schema_not_registered`); engine output that does not validate is 502 `generation_failed`. Model engine: 422 `question_unsupported` (not a read query, or declined), 422 `prompt_budget_exceeded`, 504 `generation_timeout`; responses carry `generation` provenance |
+| `POST /v1/queries/generate` | `query:generate` | `{datasource_id, question, options.max_rows, options.execute}` returns canonical `qb.ir/v1` plus the compiled query, or a clarification. With `execute` it also [returns the rows](#from-question-to-rows-in-one-request) and needs `query:execute`. Needs a registered schema (409 `schema_not_registered`); engine output that does not validate is 502 `generation_failed`. Model engine: 422 `question_unsupported` (not a read query, or declined), 422 `prompt_budget_exceeded`, 504 `generation_timeout`; responses carry `generation` provenance |
 | `POST /v1/queries/validate` | `query:generate` | Revalidates (edited) `qb.ir/v1` and returns `issues`, or the canonical IR, compiled query and `plan_id` |
 | `POST /v1/queries/execute` | `query:execute` | Checks the query against the current schema and policy, and `plan_id` if given, then [runs it](#6-running-queries), or answers 403 `execution_disabled` in generation-only mode |
 | `PATCH /v1/datasources/{id}` | `datasources:write` | Update `description`, `introspection_credential_ref` and/or `tenant_column` (`null` clears either) |
@@ -159,6 +159,25 @@ const res = await qb.execute({ datasource_id: ds.id, ir: plan.ir!, plan_id: plan
 if (res.truncated) { /* tell the user that rows are missing */ }
 ```
 `res.rows` is a list of rows, each a list of values in the order of `res.columns`. `truncated` is true when the gateway's limit on rows or bytes cut the result. It does not tell whether there are more rows than the query's own `limit`.
+
+### From question to rows in one request
+```ts
+const res = await qb.generate({ datasource_id: ds.id, question: "open orders", options: { execute: true } });
+if (res.execution?.status === "ok") show(res.execution.result.columns, res.execution.result.rows);
+else if (res.execution) explain(res.execution.error);   // the plan is still in res.ir and res.query
+```
+The query runs exactly as through `execute`: same checks, limits and audit. Nobody has reviewed it, so show the plan with the rows. For "review, then run", leave the option out and call `execute` with the `plan_id`. A clarification runs nothing.
+
+`stages` lists what ran, with durations. A failure in a stage is an error response, except in the last one:
+
+| Stage | What it does | Fails with |
+|---|---|---|
+| `schema` | loads schema, policy and vocabulary for the caller | `schema_not_registered`, `policy_required`, `tenant_scope_required`, `execution_disabled` |
+| `retrieval` | selects the part of the schema the model sees (model engine) | `question_unsupported`, `prompt_budget_exceeded` |
+| `generation` | model calls and repairs | `engine_unavailable`, `generation_timeout`, `generation_failed`, `question_unsupported` |
+| `recheck` | schema and policy are still the same | `plan_changed` |
+| `validation`, `policy`, `compilation` | the same as `validate`; the model has already used up its repairs | `generation_failed` |
+| `execution` | the same as `execute` | 200 with `execution.error`: `plan_changed`, `execution_busy`, `execution_timeout`, `execution_failed`, `service_unavailable` |
 
 **Values** arrive without loss:
 

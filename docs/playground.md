@@ -17,6 +17,8 @@ make playground    # registers the demo shop, builds, serves http://127.0.0.1:30
 
 The playground needs a key with `datasources:read`, `schema:read` and `query:generate`, plus `query:execute` to run queries. Only the setup needs the write scopes.
 
+**With rows.** Start the gateway with `QB_EXECUTION=enabled make up`. The setup then registers `playground_shop_run`, a datasource for execution, and the page offers "Run query" for it.
+
 ## What it does
 - **Acting as.** Four demo users with different roles and tenants. The page shows the schema as the chosen user may query it.
 - **Simulated or live.** Answers of the fake engine and of the scripted model provider get a yellow, striped mark, a yellow frame and the title "Simulated plan". An answer counts as live only if the gateway says `simulated: false`.
@@ -60,7 +62,7 @@ playground/e2e/             browser tests and the stub gateway
 | Command | What it does |
 |---|---|
 | `npm test` in `playground/` | editing logic and server routes; part of `make check` |
-| `make playground-e2e` | Chromium against a stub gateway (execution, errors, slow answers) and against the real gateway in a disposable Compose project: keyboard only, axe in light and dark at 1280 and 360 pixels, screenshots in `playground/test-results/screenshots` |
+| `make playground-e2e` | Chromium against a stub gateway (errors, slow answers), against the real gateway in a disposable Compose project, and against a second one that runs queries (edited plan, rows per user, `plan_changed`): keyboard only, axe in light and dark at 1280 and 360 pixels, screenshots in `playground/test-results/screenshots` |
 
 The browser tests need Playwright 1.63's Chromium (`npx playwright install chromium`).
 

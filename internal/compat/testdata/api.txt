@@ -245,6 +245,19 @@ ExecuteResponse.truncated: boolean
 ExecuteResponse.warnings: array
 ExecuteResponse.warnings[] is Warning
 ExecuteResponse: object
+Execution.error is ExecutionError
+Execution.result is ResultSet
+Execution.status = error
+Execution.status = ok
+Execution.status: string
+Execution: object
+ExecutionError.code is ErrorCode
+ExecutionError.details: array
+ExecutionError.details[].field: string
+ExecutionError.details[].reason: string
+ExecutionError.details[]: object
+ExecutionError.message: string
+ExecutionError: object
 GET /healthz
 GET /healthz 200 is Liveness
 GET /readyz
@@ -395,6 +408,7 @@ GET /v1/whoami header QB-Roles
 GET /v1/whoami header QB-Subject
 GET /v1/whoami header QB-Tenant
 GenerateRequest.datasource_id: string
+GenerateRequest.options.execute: boolean
 GenerateRequest.options.max_rows: integer
 GenerateRequest.options: object
 GenerateRequest.question: string
@@ -402,8 +416,10 @@ GenerateRequest: object
 GenerateResponse.clarification is Clarification
 GenerateResponse.datasource_id is DatasourceId
 GenerateResponse.engine: string
+GenerateResponse.execution is Execution
 GenerateResponse.generation is Generation
 GenerateResponse.ir is IRv1Query
+GenerateResponse.mode = execution
 GenerateResponse.mode = generation_only
 GenerateResponse.mode: string
 GenerateResponse.plan_id is PlanId
@@ -411,6 +427,8 @@ GenerateResponse.policy is PolicyRef
 GenerateResponse.query is CompiledQuery
 GenerateResponse.schema is SchemaRef
 GenerateResponse.simulated: boolean
+GenerateResponse.stages: array
+GenerateResponse.stages[] is Stage
 GenerateResponse.status = clarification_needed
 GenerateResponse.status = ok
 GenerateResponse.status: string
@@ -865,6 +883,15 @@ ResourceKind = partitioned_table
 ResourceKind = table
 ResourceKind = view
 ResourceKind: string
+ResultSet.columns: array
+ResultSet.columns[] is OutputColumn
+ResultSet.duration_ms: integer
+ResultSet.row_count: integer
+ResultSet.rows: array
+ResultSet.rows[]: array
+ResultSet.rows[][] is Cell
+ResultSet.truncated: boolean
+ResultSet: object
 Retrieval.joined: array
 Retrieval.joined[]: string
 Retrieval.method = hybrid
@@ -1079,6 +1106,17 @@ SnapshotWriteResponse.snapshot is SnapshotMeta
 SnapshotWriteResponse.warnings: array
 SnapshotWriteResponse.warnings[]: string
 SnapshotWriteResponse: object
+Stage.duration_ms: number
+Stage.name = compilation
+Stage.name = execution
+Stage.name = generation
+Stage.name = policy
+Stage.name = recheck
+Stage.name = retrieval
+Stage.name = schema
+Stage.name = validation
+Stage.name: string
+Stage: object
 Synonyms: array
 Synonyms[]: string
 TenantColumn: string

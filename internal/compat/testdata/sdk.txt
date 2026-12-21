@@ -28,6 +28,7 @@ EffectiveSchema
 Endpoint
 ExecuteRequest
 ExecuteResponse
+Execution
 FetchLike
 GenerateRequest
 GenerateResponse
@@ -71,6 +72,7 @@ RequestOptions
 ResourceChange
 ResourceKind
 ResourceOverride
+ResultSet
 Retrieval
 SchemaCheck
 SchemaColumn
@@ -90,6 +92,7 @@ SnapshotList
 SnapshotMeta
 SnapshotRecord
 SnapshotWriteResponse
+Stage
 TimeoutError
 TypeCategory
 ValidateRequest
