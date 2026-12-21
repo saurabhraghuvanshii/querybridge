@@ -323,7 +323,7 @@ func TestAPIOverPostgres(t *testing.T) {
 // builtinAdapters returns the gateway's own registry.
 func builtinAdapters(t *testing.T, d adapter.SchemaDiscoverer) *adapter.Registry {
 	t.Helper()
-	reg, err := builtin.New(d)
+	reg, err := builtin.New(d, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

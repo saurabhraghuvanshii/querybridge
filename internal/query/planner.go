@@ -61,6 +61,7 @@ type SchemaContext struct {
 	datasource datasource.Datasource
 	access     *policy.Access // nil without a policy
 	document   *policy.Document
+	exposed    []string // schemas of the snapshot
 	catalog    *ir.Catalog
 	compile    *adapter.Schema
 }
@@ -72,11 +73,18 @@ type Plan struct {
 	Warnings []Warning
 	IR       json.RawMessage // canonical, when valid
 	Query    *CompiledQuery
-	// Policy is the policy the query was checked against, if any.
+	// Schema and Policy are what the query was checked against; Policy is nil
+	// without one.
+	Schema *SchemaRef
 	Policy *PolicyRef
 	// ID identifies who asked for which query under which schema and
 	// policy; see SchemaContext.planID.
 	ID string
+
+	compiled *adapter.Compiled
+	// execution is only set by Authorize, so nothing else can be run.
+	execution *adapter.Execution
+	kind      string
 }
 
 // ErrSchemaNotRegistered is returned (as *apierror.Error, 409) when the
@@ -141,6 +149,11 @@ func (p *Planner) Load(ctx context.Context, principal auth.Principal, ds datasou
 		return nil, err
 	}
 	sc := &SchemaContext{Effective: eff, Ref: ref, principal: principal, datasource: ds}
+	for i := range rec.Document.Resources {
+		if s := rec.Document.Resources[i].Schema; !slices.Contains(sc.exposed, s) {
+			sc.exposed = append(sc.exposed, s)
+		}
+	}
 	if pol.Revision > 0 {
 		raw := schema.Merge(rec.Document, schema.Overrides{}, rec.Version, 0)
 		sc.access = policy.Resolve(*pol.Policy, &raw, &eff, ds.TenantColumn, principal)
@@ -204,7 +217,7 @@ func (p *Planner) Plan(ctx context.Context, sc *SchemaContext, raw json.RawMessa
 	}
 	tenantColumn := sc.datasource.TenantColumn
 	q, res := ir.Check(raw, sc.catalog)
-	out := Plan{Issues: res.Issues, Warnings: []Warning{}, Policy: sc.Policy}
+	out := Plan{Issues: res.Issues, Warnings: []Warning{}, Schema: &sc.Ref, Policy: sc.Policy}
 	for _, w := range res.Warnings {
 		out.Warnings = append(out.Warnings, Warning{Code: w.Code, Message: w.Message, Path: w.Path})
 	}
@@ -249,7 +262,7 @@ func (p *Planner) Plan(ctx context.Context, sc *SchemaContext, raw json.RawMessa
 	if err != nil {
 		return Plan{}, err
 	}
-	out.Valid, out.IR = true, canonical
+	out.Valid, out.IR, out.compiled = true, canonical, c
 	out.Query = &CompiledQuery{Dialect: c.Dialect, Text: c.Text,
 		Parameters: make([]Parameter, len(c.Params)), Columns: make([]OutputColumn, len(c.Columns))}
 	for i, prm := range c.Params {
@@ -290,9 +303,25 @@ func (p *Planner) Authorize(ctx context.Context, principal auth.Principal, ds da
 			"the query is not valid for this datasource and caller", details...)
 	}
 	if planID != "" && planID != plan.ID {
-		return Plan{}, errPlanChanged("the query would no longer do what it did when it was validated; validate it again and review the result")
+		return plan, errPlanChanged("the query would no longer do what it did when it was validated; validate it again and review the result")
+	}
+	plan.kind = string(ds.Kind)
+	plan.execution = &adapter.Execution{Tenant: principal.Tenant, Subject: principal.Subject, Schemas: sc.exposed,
+		Text: plan.compiled.Text, Params: plan.compiled.Params, Columns: plan.compiled.Columns}
+	if ds.CredentialRef != nil {
+		plan.execution.CredentialRef = *ds.CredentialRef
 	}
 	return plan, nil
+}
+
+// Execute runs a plan that Authorize returned, with the executor of the
+// adapter for its datasource's kind.
+func (p *Planner) Execute(ctx context.Context, plan Plan) (*adapter.Result, error) {
+	x, ok := p.Adapters.Get(plan.kind).(adapter.Executor)
+	if !ok || plan.execution == nil {
+		return nil, errors.New("query: the plan was not authorized for execution")
+	}
+	return x.Execute(ctx, *plan.execution)
 }
 
 // CheckUnchanged fails when ds's schema or policy, or ds itself, is not

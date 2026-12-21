@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: QueryBridge Gateway API
-  version: 1.0.0-draft.9
+  version: 1.0.0-draft.10
   description: |
     Versioned HTTP API of the QueryBridge gateway.
 
@@ -21,8 +21,11 @@ info:
     `forbidden_field`.
 
     **Modes.** The gateway is generation-only by default: it returns IR and a
-    parameterized query; the host decides whether to run it. `execute`
-    returns `execution_disabled` while execution is disabled.
+    parameterized query; the host decides whether to run it. An operator can
+    enable execution (`execution_enabled` in `/v1/whoami`). The gateway then
+    also runs queries on PostgreSQL datasources that were registered in
+    `execution` mode and have an access policy. Otherwise `execute` returns
+    `execution_disabled`.
 
     **Access policies.** A datasource can have a policy
     (`/v1/datasources/{id}/policy`) that says which roles may read which
@@ -159,8 +162,10 @@ paths:
         Requires scope `datasources:write`. Registration stores metadata only.
         `generation_only` datasources need no credentials and must not send
         `credential_ref`. `execution` datasources require a credential
-        *reference* (`env:`, `file:` or `vault:`), never a secret, and are
-        refused with `execution_disabled` while execution is disabled.
+        *reference* (`env:` or `file:`, in the tenant's namespace), never a
+        secret, and are refused with `execution_disabled` while execution is
+        disabled. Only kinds with `execution` in `GET /v1/adapters` accept
+        this mode.
       parameters:
         - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/Subject"
@@ -835,16 +840,24 @@ paths:
   /v1/queries/execute:
     post:
       tags: [queries]
-      summary: Execute validated IR (disabled in generation-only mode)
+      summary: Run a query on the datasource
       operationId: executeQuery
       description: |
-        Requires scope `query:execute`. Takes IR, never SQL. While the gateway
-        runs in generation-only mode this returns 403 `execution_disabled`
-        after every check execution will need. The IR is validated and checked
-        against the current schema and access policy again, whatever validate
-        said earlier. The datasource must have a policy (403
-        `policy_required`). With `plan_id`, 409 `plan_changed` if the query
-        would now do something else than the caller was shown.
+        Requires scope `query:execute`. Takes IR, never SQL. The IR is
+        validated, authorized against the current schema and access policy and
+        compiled again, whatever validate said earlier, and only the result of
+        that runs. The datasource must have a policy (403 `policy_required`).
+        With `plan_id`, 409 `plan_changed` if the query would now do something
+        else than the caller was shown.
+
+        403 `execution_disabled` if the gateway runs in generation-only mode,
+        the datasource is registered in `generation_only` mode, or its kind
+        cannot be executed (`execution` in `GET /v1/adapters`).
+
+        The query runs in a read-only transaction with deadlines. It is
+        cancelled in the database when the client disconnects. Every attempt
+        on a gateway that executes is recorded; if that is impossible, nothing
+        runs (503 `service_unavailable`).
       parameters:
         - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/Subject"
@@ -856,6 +869,13 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/ExecuteRequest" }
       responses:
+        "200":
+          description: The rows.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExecuteResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -864,7 +884,9 @@ paths:
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "422": { $ref: "#/components/responses/InvalidQuery" }
-        "503": { $ref: "#/components/responses/Unavailable" }
+        "502": { $ref: "#/components/responses/ExecutionFailed" }
+        "503": { $ref: "#/components/responses/ExecutionUnavailable" }
+        "504": { $ref: "#/components/responses/ExecutionTimeout" }
 components:
   securitySchemes:
     apiKey:
@@ -987,6 +1009,21 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    ExecutionFailed:
+      description: "execution_failed: the credential is not available, the database role has too many rights, or the database reported an error. Its message is never exposed."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ExecutionUnavailable:
+      description: "execution_busy: too many queries are running, retry later. service_unavailable: the metadata store is not available."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ExecutionTimeout:
+      description: "execution_timeout: the query was stopped at a deadline."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     EmbeddingFailed:
       description: "`embedding_failed`: the embedding provider failed or returned unusable vectors."
       headers:
@@ -1048,6 +1085,9 @@ components:
         - tenant_scope_required
         - invalid_query
         - plan_changed
+        - execution_busy
+        - execution_timeout
+        - execution_failed
     Error:
       type: object
       additionalProperties: false
@@ -1086,7 +1126,7 @@ components:
         scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
         api_version: { type: string, enum: ["1"] }
         engine: { type: string, description: "Engine name, e.g. unavailable or fake." }
-        execution_enabled: { type: boolean }
+        execution_enabled: { type: boolean, description: Whether this gateway runs queries itself. }
     DatasourceId:
       type: string
       pattern: "^ds_[0-9a-f]{32}$"
@@ -1108,7 +1148,7 @@ components:
     Adapter:
       type: object
       additionalProperties: false
-      required: [kind, version, interface, ir_version, dialect, placeholder, capabilities, schema_discovery]
+      required: [kind, version, interface, ir_version, dialect, placeholder, capabilities, schema_discovery, execution]
       properties:
         kind: { $ref: "#/components/schemas/DatasourceKind" }
         version: { type: string, description: Semantic version of the adapter. }
@@ -1122,6 +1162,9 @@ components:
         schema_discovery:
           type: boolean
           description: Whether `POST .../schema/discover` works. Otherwise upload a snapshot.
+        execution:
+          type: boolean
+          description: Whether this gateway can run queries of this kind itself.
     AdapterCapabilities:
       type: object
       additionalProperties: false
@@ -1168,7 +1211,11 @@ components:
         credential_ref:
           type: string
           pattern: "^(env|file|vault):[A-Za-z0-9_./-]{1,200}$"
-          description: Reference to execution credentials. Required for execution mode, forbidden otherwise.
+          description: |
+            Reference to the PostgreSQL DSN that queries run with. Required
+            for execution mode, forbidden otherwise. Must be in the caller's
+            tenant namespace, like introspection_credential_ref; vault: is not
+            supported yet. The role must only be able to read.
         introspection_credential_ref: { $ref: "#/components/schemas/IntrospectionCredentialRef" }
         tenant_column: { $ref: "#/components/schemas/TenantColumn" }
         description: { type: string, maxLength: 500 }
@@ -1524,16 +1571,17 @@ components:
         columns:
           type: array
           description: Result columns, in order.
-          items:
-            type: object
-            additionalProperties: false
-            required: [name, category, array, nullable]
-            properties:
-              name: { type: string }
-              category: { $ref: "#/components/schemas/TypeCategory" }
-              array: { type: boolean }
-              enum: { type: string, description: "Enum ID (schema.name) when category is enum." }
-              nullable: { type: boolean }
+          items: { $ref: "#/components/schemas/OutputColumn" }
+    OutputColumn:
+      type: object
+      additionalProperties: false
+      required: [name, category, array, nullable]
+      properties:
+        name: { type: string }
+        category: { $ref: "#/components/schemas/TypeCategory" }
+        array: { type: boolean }
+        enum: { type: string, description: "Enum ID (schema.name) when category is enum." }
+        nullable: { type: boolean }
     Warning:
       type: object
       additionalProperties: false
@@ -1856,6 +1904,52 @@ components:
         datasource_id: { type: string }
         ir: { $ref: "#/components/schemas/IRInput" }
         plan_id: { $ref: "#/components/schemas/PlanId" }
+    ExecuteResponse:
+      type: object
+      additionalProperties: false
+      required: [status, datasource_id, plan_id, ir, query, columns, rows, row_count, truncated, duration_ms, warnings, schema, policy]
+      properties:
+        status: { type: string, enum: [ok] }
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        plan_id: { $ref: "#/components/schemas/PlanId" }
+        ir: { $ref: "#/components/schemas/IRv1Query" }
+        query: { $ref: "#/components/schemas/CompiledQuery" }
+        columns:
+          type: array
+          description: The columns of `rows`, in order; the same as `query.columns`.
+          items: { $ref: "#/components/schemas/OutputColumn" }
+        rows:
+          type: array
+          maxItems: 1000
+          items:
+            type: array
+            items: { $ref: "#/components/schemas/Cell" }
+        row_count: { type: integer, minimum: 0 }
+        truncated:
+          type: boolean
+          description: |
+            The gateway's row or byte cap left rows out. It is false when the
+            query only reached its own `limit`; there may be more rows then too.
+        duration_ms: { type: integer, minimum: 0 }
+        warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }
+        schema: { $ref: "#/components/schemas/SchemaRef" }
+        policy: { $ref: "#/components/schemas/PolicyRef" }
+    Cell:
+      nullable: true
+      description: |
+        One value; nothing is rounded. The column's `category` tells how to
+        read it:
+
+        - `integer`: a number, or a string beyond +/-(2^53 - 1);
+        - `decimal`: a string;
+        - `float`: a number, or "NaN", "Infinity", "-Infinity";
+        - `boolean`: true or false;
+        - `timestamptz`: RFC 3339 in UTC, `timestamp`: the same without a
+          zone, both with up to 6 decimals; "infinity" and years BC are
+          PostgreSQL text;
+        - everything else: a string with PostgreSQL's text (dates ISO 8601,
+          intervals ISO 8601 durations, json as JSON text, binary as \x hex);
+        - arrays: nested arrays of these, except for category `other`.
     Identifier:
       type: string
       minLength: 1

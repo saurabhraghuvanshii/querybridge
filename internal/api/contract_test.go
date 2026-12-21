@@ -25,9 +25,11 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 
+	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/adapter/builtin"
 	"github.com/saurabhraghuvanshii/querybridge/internal/api"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
+	"github.com/saurabhraghuvanshii/querybridge/internal/audit"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/embed"
@@ -62,6 +64,7 @@ type harness struct {
 	// validated counts responses checked against an OpenAPI operation.
 	validated int
 	disc      *fakeDiscoverer
+	trail     *audit.MemoryLog
 }
 
 // fakeDiscoverer records calls and returns a canned result.
@@ -117,6 +120,10 @@ type harnessOpts struct {
 	// requirePolicy is QB_REQUIRE_POLICY.
 	requirePolicy bool
 	logger        *slog.Logger
+	// executor enables execution.
+	executor adapter.Executor
+	// edit changes the dependencies last.
+	edit func(*api.Deps)
 }
 
 func newHarness(t *testing.T, opts harnessOpts) *harness {
@@ -140,7 +147,11 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 	}
 	disc := &fakeDiscoverer{}
 	deps := api.Deps{Auth: auth.NewAuthenticator(kf, nil), Engine: opts.engine, RequirePolicy: opts.requirePolicy, Logger: opts.logger}
-	if deps.Adapters, err = builtin.New(disc); err != nil {
+	trail := &audit.MemoryLog{}
+	if opts.executor != nil {
+		deps.ExecutionEnabled, deps.Audit = true, trail
+	}
+	if deps.Adapters, err = builtin.New(disc, opts.executor); err != nil {
 		t.Fatal(err)
 	}
 	if !opts.noStore {
@@ -169,6 +180,9 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 			deps.Indexer.Sleep = func(context.Context, time.Duration) error { return nil }
 		}
 	}
+	if opts.edit != nil {
+		opts.edit(&deps)
+	}
 	ok := health.CheckFunc{CheckName: "metadata_store", Fn: func(context.Context) error { return nil }}
 	hh := health.NewHandler("querybridge-gateway", "test", time.Second, nil, ok)
 	return &harness{
@@ -176,6 +190,7 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 		handler: httpserver.NewHandler(hh, api.NewHandler(deps), nil),
 		keys:    keys{full: full, readOnly: ro, betaOnly: beta, app: app},
 		disc:    disc,
+		trail:   trail,
 	}
 }
 
@@ -358,6 +373,13 @@ func (h *harness) createShop(tenant, name string, tenantColumn any) string {
 	if tenantColumn != nil {
 		body["tenant_column"] = tenantColumn
 	}
+	return h.registerShop(tenant, body)
+}
+
+// registerShop is createShop for any registration body.
+func (h *harness) registerShop(tenant string, body map[string]any) string {
+	h.t.Helper()
+	tenantColumn := body["tenant_column"]
 	c := call{method: "POST", path: "/v1/datasources", key: h.keys.full, tenant: tenant, body: body}
 	h.validRequest(c)
 	res := h.do(c)

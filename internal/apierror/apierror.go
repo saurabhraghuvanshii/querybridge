@@ -51,6 +51,10 @@ const (
 	CodeTenantScopeRequired Code = "tenant_scope_required"
 	CodeInvalidQuery        Code = "invalid_query"
 	CodePlanChanged         Code = "plan_changed"
+	// Phase 11: execution.
+	CodeExecutionBusy    Code = "execution_busy"
+	CodeExecutionTimeout Code = "execution_timeout"
+	CodeExecutionFailed  Code = "execution_failed"
 )
 
 // AllCodes lists every code the gateway can emit.
@@ -63,6 +67,7 @@ func AllCodes() []Code {
 		CodeIntrospectionNotConfigured, CodeIntrospectionFailed, CodeSchemaNotRegistered, CodeGenerationFailed,
 		CodeGenerationTimeout, CodeQuestionUnsupported, CodePromptBudgetExceeded,
 		CodeEmbeddingFailed, CodePolicyRequired, CodeTenantScopeRequired, CodeInvalidQuery, CodePlanChanged,
+		CodeExecutionBusy, CodeExecutionTimeout, CodeExecutionFailed,
 	}
 }
 

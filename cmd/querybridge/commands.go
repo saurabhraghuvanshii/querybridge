@@ -13,7 +13,7 @@ import (
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/config"
-	"github.com/saurabhraghuvanshii/querybridge/internal/metastore"
+	"github.com/saurabhraghuvanshii/querybridge/internal/gateway"
 )
 
 // runMigrate applies pending metadata store migrations and prints a JSON
@@ -28,15 +28,7 @@ func runMigrate(ctx context.Context, args []string, lookup config.Lookup, stdout
 	if err != nil {
 		return err
 	}
-	if cfg.MetadataDSN == "" {
-		return fmt.Errorf("migrate: %s is required", config.EnvMetadataDSN)
-	}
-	store, err := metastore.Open(ctx, cfg.MetadataDSN)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	applied, err := store.Migrate(ctx)
+	applied, err := gateway.Migrate(ctx, cfg)
 	if err != nil {
 		return err
 	}

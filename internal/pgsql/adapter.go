@@ -14,13 +14,29 @@ const Version = "1.1.0"
 // Adapter serves "postgresql" datasources. It supports the whole IR.
 type Adapter struct{}
 
-// WithDiscovery returns the PostgreSQL adapter with gateway-side schema
-// introspection by d.
-func WithDiscovery(d adapter.SchemaDiscoverer) adapter.Adapter {
-	return struct {
-		Adapter
-		adapter.SchemaDiscoverer
-	}{SchemaDiscoverer: d}
+// With returns the PostgreSQL adapter with gateway-side introspection by d
+// and execution by x. Without one of them (nil) the adapter does not
+// implement that interface.
+func With(d adapter.SchemaDiscoverer, x adapter.Executor) adapter.Adapter {
+	switch {
+	case d != nil && x != nil:
+		return struct {
+			Adapter
+			adapter.SchemaDiscoverer
+			adapter.Executor
+		}{SchemaDiscoverer: d, Executor: x}
+	case d != nil:
+		return struct {
+			Adapter
+			adapter.SchemaDiscoverer
+		}{SchemaDiscoverer: d}
+	case x != nil:
+		return struct {
+			Adapter
+			adapter.Executor
+		}{Executor: x}
+	}
+	return Adapter{}
 }
 
 // Manifest implements adapter.Adapter.

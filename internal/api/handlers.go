@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,6 +49,8 @@ type AdapterInfo struct {
 	adapter.Manifest
 	// SchemaDiscovery: POST .../schema/discover works for this kind.
 	SchemaDiscovery bool `json:"schema_discovery"`
+	// Execution: POST /v1/queries/execute works for this kind.
+	Execution bool `json:"execution"`
 }
 
 // AdapterList is the GET /v1/adapters response.
@@ -62,15 +63,19 @@ type AdapterList struct {
 func (s *server) listAdapters(w http.ResponseWriter, _ *http.Request) {
 	out := AdapterList{Items: []AdapterInfo{}}
 	for _, m := range s.Adapters.Manifests() {
-		out.Items = append(out.Items, AdapterInfo{Manifest: m, SchemaDiscovery: s.kinds[datasource.Kind(m.Kind)].Discovery})
+		k := s.kinds[datasource.Kind(m.Kind)]
+		out.Items = append(out.Items, AdapterInfo{Manifest: m, SchemaDiscovery: k.Discovery, Execution: k.Execution})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
+func errNoStore() *apierror.Error {
+	return apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable, "metadata store is not configured")
+}
+
 func (s *server) storeAvailable(w http.ResponseWriter, r *http.Request) bool {
 	if s.Datasources == nil {
-		s.fail(w, r, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable,
-			"metadata store is not configured"))
+		s.fail(w, r, errNoStore())
 		return false
 	}
 	return true
@@ -322,8 +327,7 @@ func (s *server) logDenied(r *http.Request, ds datasource.Datasource, ref *query
 // loadSchema loads what the caller may see of ds; 503 without a registry.
 func (s *server) loadSchema(r *http.Request, ds datasource.Datasource) (*query.SchemaContext, error) {
 	if s.planner == nil {
-		return nil, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable,
-			"metadata store is not configured")
+		return nil, errNoStore()
 	}
 	return s.planner.Load(r.Context(), principal(r), ds)
 }
@@ -361,43 +365,6 @@ func (s *server) validate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// execute runs every check that execution will need, and then refuses: the
-// gateway only has a generation-only mode until phase 11. Nothing here
-// trusts that the client validated the query before.
-func (s *server) execute(w http.ResponseWriter, r *http.Request) {
-	var req query.ExecuteRequest
-	if err := decode(w, r, &req); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if apiErr := requireIR(req.IR); apiErr != nil {
-		s.fail(w, r, apiErr)
-		return
-	}
-	if req.PlanID != "" && !planIDPattern.MatchString(req.PlanID) {
-		s.fail(w, r, apierror.InvalidRequest("invalid request", apierror.Detail{Field: "plan_id", Reason: "must be a plan_id returned by generate or validate"}))
-		return
-	}
-	ds, ok := s.requestDatasource(w, r, req.DatasourceID)
-	if !ok {
-		return
-	}
-	if s.planner == nil {
-		s.fail(w, r, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable, "metadata store is not configured"))
-		return
-	}
-	plan, err := s.planner.Authorize(r.Context(), principal(r), ds, req.IR, req.PlanID)
-	if err != nil {
-		s.logDenied(r, ds, plan.Policy, plan.Issues)
-		s.fail(w, r, err)
-		return
-	}
-	s.fail(w, r, apierror.New(http.StatusForbidden, apierror.CodeExecutionDisabled,
-		"query execution is disabled; this gateway runs in generation-only mode"))
-}
-
-var planIDPattern = regexp.MustCompile(`^plan_[0-9a-f]{64}$`)
-
 func requireIR(raw json.RawMessage) *apierror.Error {
 	trimmed := strings.TrimSpace(string(raw))
 	if !strings.HasPrefix(trimmed, "{") {
@@ -406,15 +373,19 @@ func requireIR(raw json.RawMessage) *apierror.Error {
 	return nil
 }
 
-func (s *server) requestDatasource(w http.ResponseWriter, r *http.Request, id string) (datasource.Datasource, bool) {
+// namedDatasource looks up the datasource a request body names.
+func (s *server) namedDatasource(r *http.Request, id string) (datasource.Datasource, error) {
 	if id == "" {
-		s.fail(w, r, apierror.InvalidRequest("invalid request", apierror.Detail{Field: "datasource_id", Reason: "required"}))
-		return datasource.Datasource{}, false
+		return datasource.Datasource{}, apierror.InvalidRequest("invalid request", apierror.Detail{Field: "datasource_id", Reason: "required"})
 	}
-	if !s.storeAvailable(w, r) {
-		return datasource.Datasource{}, false
+	if s.Datasources == nil {
+		return datasource.Datasource{}, errNoStore()
 	}
-	ds, err := s.lookupDatasource(r, id)
+	return s.lookupDatasource(r, id)
+}
+
+func (s *server) requestDatasource(w http.ResponseWriter, r *http.Request, id string) (datasource.Datasource, bool) {
+	ds, err := s.namedDatasource(r, id)
 	if err != nil {
 		s.fail(w, r, err)
 		return datasource.Datasource{}, false

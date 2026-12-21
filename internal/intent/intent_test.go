@@ -61,7 +61,7 @@ func fixture(t *testing.T, question string) query.GenerateInput {
 	if _, err := reg.PutOverrides(ctx, principal.Tenant, ds.ID, 0, o, schema.Actor{}); err != nil {
 		t.Fatal(err)
 	}
-	adapters, err := builtin.New(nil)
+	adapters, err := builtin.New(nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

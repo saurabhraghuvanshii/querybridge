@@ -27,27 +27,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
-	"github.com/saurabhraghuvanshii/querybridge/internal/adapter/builtin"
-	"github.com/saurabhraghuvanshii/querybridge/internal/api"
-	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/buildinfo"
 	"github.com/saurabhraghuvanshii/querybridge/internal/config"
-	"github.com/saurabhraghuvanshii/querybridge/internal/credentials"
-	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
-	"github.com/saurabhraghuvanshii/querybridge/internal/embed"
-	"github.com/saurabhraghuvanshii/querybridge/internal/health"
+	"github.com/saurabhraghuvanshii/querybridge/internal/gateway"
 	"github.com/saurabhraghuvanshii/querybridge/internal/httpserver"
-	"github.com/saurabhraghuvanshii/querybridge/internal/intent"
-	"github.com/saurabhraghuvanshii/querybridge/internal/introspect"
-	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
-	"github.com/saurabhraghuvanshii/querybridge/internal/llm/claude"
-	"github.com/saurabhraghuvanshii/querybridge/internal/metastore"
-	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
-	"github.com/saurabhraghuvanshii/querybridge/internal/query"
-	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
-	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
-	"github.com/saurabhraghuvanshii/querybridge/internal/vocab"
 )
 
 func main() {
@@ -102,68 +85,18 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 
 	logger := newLogger(stdout, cfg.LogLevel)
 
-	authenticator, err := loadAuthenticator(cfg, logger)
+	gw, err := gateway.New(ctx, cfg, lookup, logger)
 	if err != nil {
 		return err
 	}
-	deps := api.Deps{Auth: authenticator, Logger: logger, RequirePolicy: cfg.RequirePolicy}
-	if cfg.Engine == config.EngineModel {
-		// Room for the whole model budget plus validation and encoding.
-		deps.GenerateWriteTimeout = cfg.LLM.Timeout + generateWriteSlack
-	}
-	retriever := retrieval.Retriever{QueryTimeout: cfg.Embed.QueryTimeout, Logger: logger}
-	var discoverer adapter.SchemaDiscoverer
-	var check health.Check = metastore.NotConfiguredCheck{}
-	if cfg.MetadataDSN != "" {
-		store, err := metastore.Open(ctx, cfg.MetadataDSN)
-		if err != nil {
-			return err
-		}
-		defer store.Close()
-		check = store
-		deps.Datasources = datasource.NewPGStore(store.Pool())
-		deps.Schemas = schema.NewPGRegistry(store.Pool())
-		deps.Vocabulary = vocab.NewPGStore(store.Pool())
-		deps.Policies = policy.NewPGStore(store.Pool())
-		if embedder := buildEmbedder(cfg.Embed, logger); embedder != nil {
-			index := retrieval.NewPGStore(store.Pool())
-			deps.Indexer = retrieval.NewIndexer(embedder, index, cfg.Embed.RefreshTimeout, logger)
-			retriever.Embedder, retriever.Store = embedder, index
-		}
-		discoverer = introspect.NewGatewayDiscoverer(
-			credentials.Resolver{Dir: cfg.CredentialsDir}, maxConcurrentIntrospections, cfg.IntrospectionTimeout)
-	} else {
-		logger.Warn("metadata store not configured; /readyz will report not_ready and datasource APIs return 503",
-			"env", config.EnvMetadataDSN)
-	}
-
-	if deps.Adapters, err = builtin.New(discoverer); err != nil {
-		return err
-	}
-	engine, err := buildEngine(cfg, retriever, logger)
-	if err != nil {
-		return err
-	}
-	deps.Engine = engine
-
-	hh := health.NewHandler(buildinfo.ServiceName, buildinfo.Version, cfg.ReadinessTimeout, logger, check)
-	srv := httpserver.NewServer(cfg.HTTPAddr, httpserver.NewHandler(hh, api.NewHandler(deps), logger),
-		cfg.ReadHeaderTimeout, logger)
+	defer gw.Close()
+	srv := httpserver.NewServer(cfg.HTTPAddr, gw.Handler, cfg.ReadHeaderTimeout, logger)
 
 	ln, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	logger.Info("gateway starting",
-		"addr", ln.Addr().String(),
-		"version", buildinfo.Version,
-		"metadata_store", config.RedactDSN(cfg.MetadataDSN),
-		"readiness_checks", hh.CheckNames(),
-		"engine", engine.Name(),
-		"adapters", deps.Adapters.Kinds(),
-		"api_keys", authenticator.KeyCount(),
-		"policy_required", cfg.RequirePolicy,
-		"execution_enabled", false)
+	logger.Info("gateway starting", append([]any{"addr", ln.Addr().String(), "version", buildinfo.Version}, gw.Summary...)...)
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
@@ -222,85 +155,6 @@ func probe(ctx context.Context, addr string) error {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("healthcheck: status %d", resp.StatusCode)
-	}
-	return nil
-}
-
-// loadAuthenticator loads the API key file. A missing setting yields an
-// empty key set (every /v1 request is rejected); an invalid file aborts
-// startup.
-// maxConcurrentIntrospections bounds gateway-side schema discovery, which
-// opens connections to customer databases.
-const maxConcurrentIntrospections = 2
-
-func loadAuthenticator(cfg config.Config, logger *slog.Logger) (*auth.Authenticator, error) {
-	if cfg.APIKeysFile == "" {
-		logger.Warn("no API key file configured; every /v1 request will be rejected", "env", config.EnvAPIKeysFile)
-		return auth.NewAuthenticator(auth.KeyFile{Version: auth.KeyFileVersion}, nil), nil
-	}
-	kf, err := auth.LoadKeyFile(cfg.APIKeysFile)
-	if err != nil {
-		return nil, err
-	}
-	return auth.NewAuthenticator(kf, nil), nil
-}
-
-// generateWriteSlack is added to QB_LLM_TIMEOUT for generate responses.
-const generateWriteSlack = 10 * time.Second
-
-// buildEngine returns the configured query engine. The model engine needs a
-// provider; external providers were approved by QB_LLM_ALLOW_EXTERNAL
-// (enforced by config.Load).
-func buildEngine(cfg config.Config, retriever retrieval.Retriever, logger *slog.Logger) (query.Engine, error) {
-	switch cfg.Engine {
-	case config.EngineModel:
-		var p llm.Provider
-		switch cfg.LLM.Provider {
-		case config.LLMProviderAnthropic:
-			p = claude.New(claude.Config{Model: cfg.LLM.Model, MaxTokens: cfg.LLM.MaxTokens, Effort: cfg.LLM.Effort,
-				BaseURL: cfg.LLM.BaseURL})
-			logger.Warn("model engine sends each datasource's effective schema and end-user questions to an external provider",
-				"provider", p.Name(), "model", p.Model(), "env", config.EnvLLMAllowExternal)
-		case config.LLMProviderFake:
-			f, err := llm.LoadScript(cfg.LLM.FakeScript)
-			if err != nil {
-				return nil, err
-			}
-			p = f
-			logger.Warn("FAKE model provider enabled: answers are scripted and must not be used as real query plans",
-				"env", config.EnvLLMProvider)
-		default:
-			return nil, fmt.Errorf("unknown model provider %q", cfg.LLM.Provider)
-		}
-		c := intent.DefaultConfig()
-		c.Timeout, c.AttemptTimeout = cfg.LLM.Timeout, cfg.LLM.AttemptTimeout
-		c.MaxRepairs, c.MaxRetries = cfg.LLM.MaxRepairs, cfg.LLM.MaxRetries
-		c.MaxPromptBytes, c.MaxTokens = cfg.LLM.MaxPromptBytes, cfg.LLM.MaxTokens
-		c.Retrieval = intent.RetrievalConfig{Mode: intent.RetrievalMode(cfg.LLM.Retrieval),
-			FullSchemaBytes: cfg.LLM.RetrievalFullSchemaBytes, MaxResources: cfg.LLM.RetrievalMaxResources, Retriever: retriever}
-		c.Logger = logger
-		return intent.New(p, c), nil
-	case config.EngineFake:
-		logger.Warn("FAKE query engine enabled: responses are simulated and must not be used as real query plans",
-			"env", config.EnvEngine)
-	}
-	return query.NewEngine(cfg.Engine)
-}
-
-// buildEmbedder returns the configured embedder, nil for none. Servers
-// beyond this host were approved by QB_EMBED_ALLOW_EXTERNAL (enforced by
-// config.Load).
-func buildEmbedder(c config.EmbedConfig, logger *slog.Logger) embed.Embedder {
-	switch c.Provider {
-	case config.EmbedProviderLocal:
-		return embed.Local{}
-	case config.EmbedProviderOpenAI:
-		if c.External {
-			logger.Warn("search index sends schema metadata, vocabulary and end-user questions to an external embedding server",
-				"model", c.Model, "env", config.EnvEmbedAllowExternal)
-		}
-		return embed.NewOpenAI(embed.OpenAIConfig{BaseURL: c.BaseURL, Model: c.Model, Dimensions: c.Dimensions,
-			APIKey: c.APIKey, External: c.External})
 	}
 	return nil
 }

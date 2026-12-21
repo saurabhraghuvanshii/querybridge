@@ -197,6 +197,26 @@ type ExecuteRequest struct {
 	PlanID string `json:"plan_id,omitempty"`
 }
 
+// ExecuteResponse is returned by execute. Rows hold one value per column of
+// Columns; docs/api/README.md describes the encoding.
+type ExecuteResponse struct {
+	Status       string            `json:"status"`
+	DatasourceID string            `json:"datasource_id"`
+	PlanID       string            `json:"plan_id"`
+	IR           json.RawMessage   `json:"ir"`
+	Query        *CompiledQuery    `json:"query"`
+	Columns      []OutputColumn    `json:"columns"`
+	Rows         []json.RawMessage `json:"rows"`
+	RowCount     int               `json:"row_count"`
+	// Truncated: the gateway's row or byte cap left rows out. Reaching the
+	// IR's own limit is not a truncation.
+	Truncated  bool       `json:"truncated"`
+	DurationMS int64      `json:"duration_ms"`
+	Warnings   []Warning  `json:"warnings"`
+	Schema     *SchemaRef `json:"schema"`
+	Policy     *PolicyRef `json:"policy"`
+}
+
 // GenerateInput is everything an engine may use for one request.
 type GenerateInput struct {
 	Principal  auth.Principal

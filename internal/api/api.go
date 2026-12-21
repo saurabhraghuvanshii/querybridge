@@ -19,6 +19,7 @@ import (
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
+	"github.com/saurabhraghuvanshii/querybridge/internal/audit"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
@@ -51,10 +52,14 @@ type Deps struct {
 	Auth *auth.Authenticator
 	// Datasources may be nil when no metadata store is configured; dependent
 	// endpoints then return 503 service_unavailable.
-	Datasources      datasource.Store
-	Engine           query.Engine
+	Datasources datasource.Store
+	Engine      query.Engine
+	// ExecutionEnabled lets execute run queries, on datasources in execution
+	// mode whose adapter implements adapter.Executor. It needs Audit.
 	ExecutionEnabled bool
-	Logger           *slog.Logger
+	// Audit records executions; without it nothing is executed.
+	Audit  audit.Log
+	Logger *slog.Logger
 	// Schemas is the schema registry; nil (no metadata store) makes schema
 	// endpoints return 503.
 	Schemas schema.Registry
@@ -77,6 +82,8 @@ type Deps struct {
 	// GenerateWriteTimeout, when positive, replaces the server's write
 	// timeout for /v1/queries/generate responses, which wait on a model.
 	GenerateWriteTimeout time.Duration
+	// ExecuteWriteTimeout is the same for /v1/queries/execute.
+	ExecuteWriteTimeout time.Duration
 }
 
 type server struct {
@@ -147,7 +154,8 @@ func NewHandler(d Deps) http.Handler {
 	for _, k := range d.Adapters.Kinds() {
 		a := d.Adapters.Get(k)
 		_, discovery := a.(adapter.SchemaDiscoverer)
-		s.kinds[datasource.Kind(k)] = datasource.KindInfo{Discovery: discovery, TenantScope: a.Manifest().Capabilities.TenantScope}
+		_, execution := a.(adapter.Executor)
+		s.kinds[datasource.Kind(k)] = datasource.KindInfo{Discovery: discovery, Execution: execution && d.ExecutionEnabled, TenantScope: a.Manifest().Capabilities.TenantScope}
 	}
 	if d.Schemas != nil {
 		s.planner = &query.Planner{Registry: d.Schemas, Policies: d.Policies, Adapters: d.Adapters,

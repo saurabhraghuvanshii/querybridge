@@ -30,6 +30,8 @@ type KindInfo struct {
 	Discovery bool
 	// TenantScope: queries can be restricted by tenant_column.
 	TenantScope bool
+	// Execution: the gateway can run queries itself.
+	Execution bool
 }
 
 // Kinds maps the available kinds to their properties.
@@ -124,9 +126,8 @@ func tenantColumnDetail(col *string) *apierror.Detail {
 	return &apierror.Detail{Field: "tenant_column", Reason: "must be a column name of 1-63 bytes without dots or control characters"}
 }
 
-// introspectionRefDetail validates an introspection credential reference
-// against the tenant namespace.
-func introspectionRefDetail(tenant string, ref *string) *apierror.Detail {
+// refDetail validates a credential reference against the tenant namespace.
+func refDetail(field, tenant string, ref *string) *apierror.Detail {
 	if ref == nil {
 		return nil
 	}
@@ -138,7 +139,7 @@ func introspectionRefDetail(tenant string, ref *string) *apierror.Detail {
 	if errors.Is(err, credentials.ErrUnsupported) {
 		reason = "vault references are not supported yet"
 	}
-	return &apierror.Detail{Field: "introspection_credential_ref", Reason: reason}
+	return &apierror.Detail{Field: field, Reason: reason}
 }
 
 // Validate normalises defaults and checks every field. executionEnabled
@@ -162,7 +163,15 @@ func (c *CreateRequest) Validate(executionEnabled bool, tenant string, kinds Kin
 	case ModeExecution:
 		if c.CredentialRef == nil || !credentialRefPattern.MatchString(*c.CredentialRef) {
 			details = append(details, apierror.Detail{Field: "credential_ref",
-				Reason: "required for execution mode; must be a reference like env:NAME, file:/path or vault:path, never a secret"})
+				Reason: "required for execution mode; must be env:" + credentials.EnvPrefix(tenant) + "<NAME> or file:" + tenant + "/<name>, never a secret"})
+		} else if executionEnabled {
+			if d := refDetail("credential_ref", tenant, c.CredentialRef); d != nil {
+				details = append(details, *d)
+			}
+		}
+		if info, ok := kinds[c.Kind]; ok && executionEnabled && !info.Execution {
+			details = append(details, apierror.Detail{Field: "mode",
+				Reason: "the gateway cannot execute queries on " + string(c.Kind) + " datasources; use generation_only"})
 		}
 	default:
 		details = append(details, apierror.Detail{Field: "mode", Reason: "must be generation_only or execution"})
@@ -170,7 +179,7 @@ func (c *CreateRequest) Validate(executionEnabled bool, tenant string, kinds Kin
 	if len([]rune(c.Description)) > maxDescription {
 		details = append(details, apierror.Detail{Field: "description", Reason: "at most 500 characters"})
 	}
-	if d := introspectionRefDetail(tenant, c.IntrospectionCredentialRef); d != nil {
+	if d := refDetail("introspection_credential_ref", tenant, c.IntrospectionCredentialRef); d != nil {
 		details = append(details, *d)
 	}
 	if d := tenantColumnDetail(c.TenantColumn); d != nil {
@@ -229,7 +238,7 @@ func (u UpdateRequest) Validate(tenant string) (Update, *apierror.Error) {
 				details = append(details, apierror.Detail{Field: "introspection_credential_ref", Reason: "must be a string or null"})
 			} else {
 				out.IntrospectionRef = &ref
-				if d := introspectionRefDetail(tenant, &ref); d != nil {
+				if d := refDetail("introspection_credential_ref", tenant, &ref); d != nil {
 					details = append(details, *d)
 				}
 			}

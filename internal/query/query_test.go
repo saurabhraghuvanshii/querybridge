@@ -60,7 +60,7 @@ func planner(t *testing.T) *Planner {
 	if _, err := reg.PutOverrides(ctx, "alpha_outfitters", ds.ID, 0, o, schema.Actor{}); err != nil {
 		t.Fatal(err)
 	}
-	adapters, err := builtin.New(nil)
+	adapters, err := builtin.New(nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

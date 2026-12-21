@@ -12,7 +12,7 @@ import (
 
 func ptr(s string) *string { return &s }
 
-var testKinds = Kinds{KindPostgreSQL: {Discovery: true, TenantScope: true}, "mongodb": {TenantScope: true}, "plain": {}}
+var testKinds = Kinds{KindPostgreSQL: {Discovery: true, TenantScope: true, Execution: true}, "mongodb": {TenantScope: true}, "plain": {}}
 
 func TestCreateRequestValidate(t *testing.T) {
 	tests := []struct {
@@ -35,7 +35,12 @@ func TestCreateRequestValidate(t *testing.T) {
 		{"raw DSN rejected as credential_ref", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Mode: ModeExecution,
 			CredentialRef: ptr("postgres://u:secret@db/x")}, true, apierror.CodeInvalidRequest, "credential_ref"},
 		{"execution disabled", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Mode: ModeExecution, CredentialRef: ptr("env:SHOP_DSN")}, false, apierror.CodeExecutionDisabled, ""},
-		{"execution enabled ok", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Mode: ModeExecution, CredentialRef: ptr("vault:kv/shop")}, true, "", ""},
+		{"execution enabled ok", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Mode: ModeExecution, CredentialRef: ptr("env:QB_DSN_ALPHA_OUTFITTERS__SHOP")}, true, "", ""},
+		{"execution credential from a file", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Mode: ModeExecution, CredentialRef: ptr("file:alpha_outfitters/shop")}, true, "", ""},
+		{"execution with vault", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Mode: ModeExecution, CredentialRef: ptr("vault:kv/shop")}, true, apierror.CodeInvalidRequest, "credential_ref"},
+		{"execution credential of other tenant", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Mode: ModeExecution, CredentialRef: ptr("env:QB_DSN_BETA_BOOKS__SHOP")}, true, apierror.CodeInvalidRequest, "credential_ref"},
+		{"execution credential is gateway config", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Mode: ModeExecution, CredentialRef: ptr("env:QB_METADATA_DATABASE_URL")}, true, apierror.CodeInvalidRequest, "credential_ref"},
+		{"execution of a kind without it", CreateRequest{Name: "shop_db", Kind: "mongodb", Mode: ModeExecution, CredentialRef: ptr("env:QB_DSN_ALPHA_OUTFITTERS__SHOP")}, true, apierror.CodeInvalidRequest, "mode"},
 		{"long description", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL, Description: strings.Repeat("é", 501)}, false, apierror.CodeInvalidRequest, "description"},
 		{"introspection ref in generation_only", CreateRequest{Name: "shop_db", Kind: KindPostgreSQL,
 			IntrospectionCredentialRef: ptr("env:QB_DSN_ALPHA_OUTFITTERS__SHOP")}, false, "", ""},

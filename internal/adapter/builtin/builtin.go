@@ -9,15 +9,12 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/pgsql"
 )
 
-// New returns the gateway's adapter registry. postgres introspects
-// PostgreSQL datasources; nil disables gateway-side discovery.
-func New(postgres adapter.SchemaDiscoverer) (*adapter.Registry, error) {
-	var pg adapter.Adapter = pgsql.Adapter{}
-	if postgres != nil {
-		pg = pgsql.WithDiscovery(postgres)
-	}
+// New returns the gateway's adapter registry. discover introspects
+// PostgreSQL datasources and execute runs queries on them; nil disables
+// either.
+func New(discover adapter.SchemaDiscoverer, execute adapter.Executor) (*adapter.Registry, error) {
 	return adapter.NewRegistry(
-		pg,
+		pgsql.With(discover, execute),
 		mongodb.Adapter{},
 		efl.Adapter{},
 	)

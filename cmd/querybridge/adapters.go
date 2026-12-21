@@ -52,7 +52,7 @@ func runIRCompile(args []string, stdin io.Reader, stdout, stderr io.Writer) erro
 	if *column != "" {
 		req.Tenant = &adapter.TenantScope{Column: *column, Value: *tenant}
 	}
-	adapters, err := builtin.New(nil)
+	adapters, err := builtin.New(nil, nil)
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func runAdapters(args []string, stdout, stderr io.Writer) error {
 		_, _ = fmt.Fprintln(stderr, "usage: querybridge adapters")
 		return errors.New("adapters: takes no arguments")
 	}
-	adapters, err := builtin.New(nil)
+	adapters, err := builtin.New(nil, nil)
 	if err != nil {
 		return err
 	}

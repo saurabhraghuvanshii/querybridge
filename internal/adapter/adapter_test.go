@@ -147,7 +147,7 @@ func TestRegistryChecksOutput(t *testing.T) {
 // TestNegotiateReportsEveryProblem: all unsupported constructs are listed at
 // once, each with the pointer to it.
 func TestNegotiateReportsEveryProblem(t *testing.T) {
-	reg, err := builtin.New(nil)
+	reg, err := builtin.New(nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
