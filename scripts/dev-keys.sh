@@ -12,18 +12,18 @@ require go
 KEYS_FILE="${QB_API_KEYS_FILE_HOST:-.local/api-keys.json}"
 TOKEN_FILE="${QB_DEV_API_KEY_FILE:-.local/dev-api-key}"
 if [ "${1:-}" != "--force" ] && [ -s "$KEYS_FILE" ] && [ -s "$TOKEN_FILE" ]; then
-  if grep -q '"schema:write"' "$KEYS_FILE"; then
+  if grep -q '"policy:write"' "$KEYS_FILE"; then
     echo "dev API key already exists ($TOKEN_FILE); use --force to add a new one"
     exit 0
   fi
-  echo "existing dev API key predates the schema scopes (phase 03); adding a new key"
+  echo "existing dev API key predates the policy scopes (phase 10); adding a new key"
 fi
 mkdir -p "$(dirname "$KEYS_FILE")" "$(dirname "$TOKEN_FILE")"
 umask 077
 go run ./cmd/querybridge keygen -keys-file "$KEYS_FILE" -app dev_host \
   -tenant alpha_outfitters -tenant beta_books \
   -scope datasources:read -scope datasources:write -scope query:generate \
-  -scope schema:read -scope schema:write \
+  -scope schema:read -scope schema:write -scope policy:read -scope policy:write \
   -description "local development key" > "$TOKEN_FILE"
 chmod 600 "$TOKEN_FILE"
 chmod 644 "$KEYS_FILE"

@@ -53,7 +53,7 @@ log "throwaway API key"
 API_KEY="$(go run ./cmd/querybridge keygen -keys-file "$QB_API_KEYS_FILE_HOST" -app it_host \
   -tenant alpha_outfitters -tenant beta_books \
   -scope datasources:read -scope datasources:write -scope query:generate -scope query:execute \
-  -scope schema:read -scope schema:write 2>/dev/null)"
+  -scope schema:read -scope schema:write -scope policy:read -scope policy:write 2>/dev/null)"
 chmod 644 "$QB_API_KEYS_FILE_HOST"
 echo "key id: $(echo "$API_KEY" | cut -c5-20)"
 
@@ -307,6 +307,74 @@ code="$(curl -s -o /dev/null -w '%{http_code}' "${hdr[@]}" -X POST "$GATEWAY/v1/
 cli="$(echo "$rows_ir" | go run ./cmd/querybridge ir compile -adapter efl -schema test/integration/testdata/shop_schema.golden.json -tenant-column tenant_id -tenant alpha_outfitters -)"
 [ "$(echo "$cli" | json_field query.text)" = "$text" ] || fail "CLI and gateway compile differently: $cli"
 echo "ok: one IR, three languages; aggregate refused by efl; unknown kind -> 400; CLI output equals the gateway's"
+
+log "policy (phase 10): roles, rows, stale plans and what the caller may read"
+v1="$GATEWAY/v1"
+status_of() { curl -s -o "$IT_DIR/body.json" -w '%{http_code}' "$@"; }
+val() { # role subject ir
+  curl -fsS "${hdr[@]}" -H "QB-Roles: $1" -H "QB-Subject: $2" -X POST "$v1/queries/validate" -d '{"datasource_id":"'"$DS_ID"'","ir":'"$3"'}'
+}
+plan='{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"select":[{"field":{"column":"id"}}]}'
+hdr=(-H "Authorization: Bearer $API_KEY" -H "QB-Tenant: alpha_outfitters" -H "Content-Type: application/json")
+echo "$(val analyst ann "$plan")" | grep -q '"no_policy"' || fail "no warning without a policy"
+code="$(status_of "${hdr[@]}" -H "QB-Subject: ann" -X POST "$v1/queries/execute" -d '{"datasource_id":"'"$DS_ID"'","ir":'"$plan"'}')"
+[ "$code" = "403" ] && grep -q '"policy_required"' "$IT_DIR/body.json" || fail "execute without a policy: $code $(cat "$IT_DIR/body.json")"
+policy='{"format":"qb.policy/v1","limits":{"max_rows":20},"rules":[
+  {"id":"analysts","roles":["analyst"],"resources":{"shop.orders":{"columns":["id","status","customer_id"]}}},
+  {"id":"support","roles":["support"],"resources":{"shop.orders":{"columns":["id","status"],"rows":{"op":"eq","field":{"column":"status"},"value":"pending"}}}}]}'
+put="$(curl -fsS "${hdr[@]}" -H "QB-Subject: admin" -X PUT "$v1/datasources/$DS_ID/policy" -d '{"revision":0,"policy":'"$policy"'}')"
+[ "$(echo "$put" | json_field revision)" = "1" ] && [ "$(echo "$put" | json_field issues.length)" = "0" ] || fail "put policy: $put"
+res="$(val analyst ann "$plan")"
+[ "$(echo "$res" | json_field valid)" = "true" ] && [ "$(echo "$res" | json_field policy.revision)" = "1" ] || fail "analyst: $res"
+plan_id="$(echo "$res" | json_field plan_id)"
+res="$(val support sam "$plan")"
+echo "$res" | json_field query.text | grep -q '"status" = ' && echo "$res" | grep -q '"value":"pending"' && echo "$res" | grep -q '"rows_restricted"' \
+  || fail "support sees all rows: $res"
+echo "support compiles to: $(echo "$res" | json_field query.text | tr '\n' ' ')"
+secret='{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"select":[{"field":{"column":"total_amount"}}]}'
+join='{"version":"qb.ir/v1","resource":"shop.orders","limit":5,"select":[{"field":{"via":[{"relationship":"shop.orders.orders_tenant_id_customer_id_fkey"}],"column":"email"}}]}'
+[ "$(val analyst ann "$secret" | json_field issues.0.code)" = "unknown_column" ] || fail "forbidden column: $(val analyst ann "$secret")"
+[ "$(val analyst ann "$join" | json_field issues.0.code)" = "unknown_relationship" ] || fail "forbidden join: $(val analyst ann "$join")"
+[ "$(val "" ann "$plan" | json_field valid)" = "false" ] || fail "a caller without a role was answered"
+[ "$(val analyst ann "${plan/\"limit\":5/\"limit\":21}" | json_field issues.0.code)" = "policy_limit_exceeded" ] || fail "row limit not enforced"
+visible="$(curl -fsS "${hdr[@]}" -H "QB-Subject: ann" -H "QB-Roles: support" "$v1/datasources/$DS_ID/schema")"
+# Only names are compared: descriptions are free text, and the one of
+# shop.orders mentions total_amount (threat model, known gaps after phase 10).
+cols="$(echo "$visible" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).resources.map(r=>r.id+":"+r.columns.map(c=>c.name).sort()).join(";")))')"
+[ "$cols" = "shop.orders:id,status,tenant_id" ] || fail "schema shows other columns than the policy: $cols"
+echo "ok: rows added for support; forbidden column, join, role-less caller and row limit refused; schema shows 1 table"
+execute() { status_of "${hdr[@]}" -H "QB-Roles: $1" -H "QB-Subject: $2" -X POST "$v1/queries/execute" -d '{"datasource_id":"'"$DS_ID"'","plan_id":"'"$plan_id"'","ir":'"$plan"'}'; }
+[ "$(execute analyst ann)" = "403" ] && grep -q '"execution_disabled"' "$IT_DIR/body.json" || fail "authorized plan: $(cat "$IT_DIR/body.json")"
+[ "$(execute analyst bob)" = "409" ] && grep -q '"plan_changed"' "$IT_DIR/body.json" || fail "someone else's plan: $(cat "$IT_DIR/body.json")"
+curl -fsS "${hdr[@]}" -H "QB-Subject: admin" -X PUT "$v1/datasources/$DS_ID/policy" -d '{"revision":1,"policy":{"format":"qb.policy/v1","rules":[
+  {"id":"analysts","roles":["analyst"],"resources":{"shop.orders":{"columns":["id"]}}}]}}' >/dev/null
+[ "$(execute analyst ann)" = "409" ] && grep -q '"plan_changed"' "$IT_DIR/body.json" || fail "plan of an old policy: $(cat "$IT_DIR/body.json")"
+curl -fsS "${hdr[@]}" -H "QB-Subject: admin" -X PUT "$v1/datasources/$DS_ID/policy" -d '{"revision":2,"policy":{"format":"qb.policy/v1","rules":[]}}' >/dev/null
+[ "$(execute analyst ann)" = "422" ] || fail "revoked access: $(cat "$IT_DIR/body.json")"
+echo "ok: plan accepted for its owner only; stale after a policy change (409); refused after revocation (422)"
+APP_KEY="$(go run ./cmd/querybridge keygen -keys-file "$IT_DIR/strict-keys.json" -app strict_host -tenant alpha_outfitters \
+  -scope datasources:read -scope datasources:write -scope query:generate -scope schema:read -scope schema:write 2>/dev/null)"
+QB_API_KEYS_FILE_HOST="$IT_DIR/strict-keys.json" start_model_gw QB_REQUIRE_POLICY=true
+app=(-H "Authorization: Bearer $APP_KEY" -H "QB-Tenant: alpha_outfitters" -H "QB-Subject: ann" -H "Content-Type: application/json")
+new_ds="$(curl -fsS "${app[@]}" -X POST "$MODEL_GW/v1/datasources" -d '{"name":"strict-it","kind":"postgresql","tenant_column":"tenant_id"}' | json_field id)"
+curl -fsS "${app[@]}" -X POST "$MODEL_GW/v1/datasources/$new_ds/schema/snapshots" --data-binary @test/integration/testdata/shop_schema.golden.json >/dev/null
+for req in "queries/validate|{\"datasource_id\":\"$new_ds\",\"ir\":$plan}" "queries/generate|{\"datasource_id\":\"$new_ds\",\"question\":\"shipped orders this month\"}"; do
+  code="$(status_of "${app[@]}" -X POST "$MODEL_GW/v1/${req%%|*}" -d "${req#*|}")"
+  [ "$code" = "403" ] && grep -q '"policy_required"' "$IT_DIR/body.json" || fail "strict ${req%%|*}: $code $(cat "$IT_DIR/body.json")"
+done
+code="$(status_of "${app[@]}" "$MODEL_GW/v1/datasources/$new_ds/schema/snapshots/1")"
+[ "$code" = "403" ] || fail "raw snapshot readable without policy:read: $code"
+code="$(status_of "${app[@]}" -X PUT "$MODEL_GW/v1/datasources/$new_ds/policy" -d '{"revision":0,"policy":{"format":"qb.policy/v1","rules":[]}}')"
+[ "$code" = "403" ] || fail "policy written without policy:write: $code"
+stop_model_gw
+echo "ok: QB_REQUIRE_POLICY=true refuses validate and generate; an ordinary key can neither read raw metadata nor write a policy"
+export QB_INTROSPECT_DSN="postgres://qb_readonly:${RO_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/shop_fixture?sslmode=disable"
+role="$("$IT_DIR/querybridge" pg check-role -schema shop)" || fail "qb_readonly reported as unsafe: $role"
+"$IT_DIR/querybridge" pg check-role -schema shop -strict >/dev/null 2>&1 && fail "-strict accepted tables without row-level security"
+QB_INTROSPECT_DSN="postgres://postgres:${PG_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/shop_fixture?sslmode=disable" \
+  "$IT_DIR/querybridge" pg check-role -schema shop >/dev/null 2>&1 && fail "the superuser was reported as safe"
+unset QB_INTROSPECT_DSN
+echo "ok: pg check-role: qb_readonly safe ($(echo "$role" | json_field findings.length) tables without RLS), superuser unsafe"
 
 log "registered datasources persist across a gateway restart"
 list() {
