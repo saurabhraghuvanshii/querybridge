@@ -1,0 +1,137 @@
+# Synthetic multi-domain schema for the recall fixture. Entirely fabricated.
+# E enum values | T table | description | synonyms
+# C columns "name type", ";"-separated; ">" marks a foreign key to that table's id
+# D column | description | synonyms
+E sales.order_status pending,paid,shipped,delivered,cancelled,refunded
+E sales.customer_tier standard,silver,gold
+E support.ticket_priority low,normal,high,urgent
+E support.ticket_state open,waiting,resolved,closed
+E hr.leave_kind vacation,sick,parental,unpaid
+E ops.severity sev1,sev2,sev3
+E billing.invoice_state draft,sent,overdue,settled,void
+
+T sales.customers | People who buy from us. | shoppers, buyers
+C id int; tenant_id text; email text; full_name text; country text; tier enum(sales.customer_tier); created_at timestamptz
+D country | ISO 3166-1 alpha-2 country code. |
+D tier | Loyalty level. | loyalty status
+D created_at | When the customer signed up. | signup date
+T sales.orders | Purchases placed by customers. | purchases
+C id int; tenant_id text; customer_id int>sales.customers; status enum(sales.order_status); currency text; placed_at timestamptz; total_amount decimal
+D total_amount | Sum of line amounts at time of purchase. | revenue, order value
+T sales.order_items | Order lines linking orders to products. | line items, basket
+C id int; tenant_id text; order_id int>sales.orders; product_id int>catalog.products; quantity int; unit_price decimal
+T sales.refunds | Money returned to customers for an order. | chargebacks
+C id int; tenant_id text; order_id int>sales.orders; amount decimal; reason text; created_at timestamptz
+T sales.coupons | Promotional codes customers can redeem. | discount codes, vouchers
+C id int; code text; percent_off decimal; valid_from date; valid_until date; max_redemptions int
+T sales.coupon_redemptions | One use of a coupon on an order. |
+C id int; coupon_id int>sales.coupons; order_id int>sales.orders; redeemed_at timestamptz
+T sales.carts | Shopping carts that may never become orders. | abandoned baskets
+C id int; customer_id int>sales.customers; updated_at timestamptz; item_count int; converted bool
+
+T catalog.products | Items we sell. | SKUs, merchandise
+C id int; tenant_id text; sku text; name text; category text; brand_id int>catalog.brands; unit_price decimal; active bool
+D unit_price | Current list price. | cost to buy
+T catalog.brands | Manufacturers of products. | makers, labels
+C id int; name text; website text; country_of_origin text
+T catalog.reviews | Star ratings and comments left on products. | product feedback
+C id int; product_id int>catalog.products; customer_id int>sales.customers; stars int; comment text; posted_at timestamptz
+T catalog.price_history | Past list prices of products. |
+C id int; product_id int>catalog.products; old_price decimal; new_price decimal; changed_at timestamptz
+
+T warehouse.stock_levels | Units on hand per product and site. | inventory
+C id int; product_id int>catalog.products; site_id int>warehouse.sites; on_hand int; reserved int; reorder_point int; counted_at timestamptz
+D reorder_point | Replenish when on_hand falls below this. | minimum quantity
+T warehouse.sites | Warehouses and distribution centres. | depots, fulfilment centres
+C id int; name text; city text; country text; square_meters int
+T warehouse.shipments | Parcels sent to customers. | deliveries, packages
+C id int; order_id int>sales.orders; carrier text; tracking_number text; dispatched_at timestamptz; delivered_at timestamptz; weight_kg decimal
+D carrier | Company transporting the parcel. | courier
+T warehouse.suppliers | Vendors we buy stock from. | vendors
+C id int; name text; contact_email text; lead_time_days int; rating decimal
+T warehouse.purchase_orders | Orders we place with suppliers to restock. | replenishment orders
+C id int; supplier_id int>warehouse.suppliers; site_id int>warehouse.sites; ordered_on date; expected_on date; total_cost decimal
+
+T billing.invoices | Bills sent to business accounts. | bills
+C id int; account_id int>crm.accounts; state enum(billing.invoice_state); issued_on date; due_on date; amount_due decimal; amount_paid decimal; currency text
+T billing.payments | Money received against invoices. | receipts
+C id int; invoice_id int>billing.invoices; method text; received_at timestamptz; amount decimal; reference text
+T billing.subscriptions | Recurring plans that accounts pay for. | memberships
+C id int; account_id int>crm.accounts; plan_id int>billing.plans; started_on date; cancelled_on date; seats int; mrr decimal
+D mrr | Monthly recurring revenue. | recurring revenue
+D cancelled_on | Date the subscription ended. | churn date
+T billing.plans | Subscription price plans. | pricing tiers
+C id int; name text; monthly_price decimal; annual_price decimal; seat_limit int
+T billing.tax_rates | Sales tax and VAT percentages by region. | VAT
+C id int; region text; percentage decimal; effective_from date
+
+T crm.accounts | Companies we do business with. | client companies, organisations
+C id int; name text; industry text; employee_count int; annual_revenue decimal; owner_id int>hr.employees; created_at timestamptz
+D owner_id | Sales rep responsible for the account. | account manager
+T crm.contacts | People at client companies. | 
+C id int; account_id int>crm.accounts; full_name text; email text; phone text; job_title text; opted_out bool
+D opted_out | True when the contact declined marketing. | unsubscribed
+T crm.opportunities | Potential deals in the sales pipeline. | deals, prospects
+C id int; account_id int>crm.accounts; stage text; amount decimal; probability decimal; close_date date; owner_id int>hr.employees
+T crm.activities | Calls, emails and meetings logged by sales. | touchpoints
+C id int; contact_id int>crm.contacts; kind text; happened_at timestamptz; notes text; employee_id int>hr.employees
+
+T support.tickets | Customer support requests. | cases, complaints
+C id int; customer_id int>sales.customers; subject text; priority enum(support.ticket_priority); state enum(support.ticket_state); assignee_id int>hr.employees; opened_at timestamptz; resolved_at timestamptz
+T support.ticket_messages | Replies in a support conversation. |
+C id int; ticket_id int>support.tickets; author text; body text; sent_at timestamptz
+T support.satisfaction_surveys | Scores customers give after a ticket closes. | CSAT
+C id int; ticket_id int>support.tickets; score int; remark text; answered_at timestamptz
+T support.knowledge_articles | Published help centre pages. | FAQ, help docs
+C id int; title text; body text; views int; published_at timestamptz
+
+T hr.employees | Everyone who works here. | staff, coworkers
+C id int; full_name text; email text; department_id int>hr.departments; manager_id int>hr.employees; hired_on date; left_on date; job_title text; salary decimal
+D salary | Gross yearly pay. | compensation, wage
+D left_on | Last working day; NULL while employed. | termination date
+T hr.departments | Teams and cost centres. | teams
+C id int; name text; budget decimal; head_id int>hr.employees
+T hr.leave_requests | Time off asked for by employees. | PTO, absences
+C id int; employee_id int>hr.employees; kind enum(hr.leave_kind); starts_on date; ends_on date; approved bool
+T hr.candidates | People applying for jobs. | applicants
+C id int; full_name text; email text; position text; stage text; applied_on date; source text
+T hr.performance_reviews | Yearly employee evaluations. | appraisals
+C id int; employee_id int>hr.employees; reviewer_id int>hr.employees; period text; rating int; summary text
+T hr.training_courses | Courses employees can take. | 
+C id int; title text; provider text; duration_hours int; mandatory bool
+
+T marketing.campaigns | Advertising campaigns across channels. | ads, promotions
+C id int; name text; channel text; budget decimal; spent decimal; starts_on date; ends_on date
+T marketing.ad_clicks | Clicks on adverts. |
+C id int; campaign_id int>marketing.campaigns; clicked_at timestamptz; cost decimal; landing_page text; device text
+T marketing.newsletter_subscribers | People receiving our newsletter. | mailing list
+C id int; email text; subscribed_at timestamptz; unsubscribed_at timestamptz; locale text
+T marketing.web_sessions | Visits to the website. | traffic, page visits
+C id int; visitor_id text; started_at timestamptz; duration_seconds int; referrer text; browser text; bounced bool
+
+T finance.ledger_entries | Double-entry bookkeeping lines. | journal lines
+C id int; ledger_account text; debit decimal; credit decimal; booked_on date; memo text
+T finance.expense_reports | Employee spending to be reimbursed. | reimbursements, travel costs
+C id int; employee_id int>hr.employees; submitted_on date; total decimal; approved_by int>hr.employees; paid_on date; category text
+T finance.budgets | Planned spending per department and year. |
+C id int; department_id int>hr.departments; fiscal_year int; planned decimal; actual decimal
+T finance.assets | Laptops, vehicles and other owned equipment. | equipment
+C id int; tag text; description text; purchased_on date; purchase_price decimal; assigned_to int>hr.employees; depreciation_years int
+
+T ops.incidents | Production outages and degradations. | outages, downtime
+C id int; service_id int>ops.services; severity enum(ops.severity); started_at timestamptz; resolved_at timestamptz; root_cause text; commander_id int>hr.employees
+T ops.services | Software services we run. | microservices
+C id int; name text; repository text; tier int; owner_department_id int>hr.departments
+T ops.deployments | Releases of a service to an environment. | releases, rollouts
+C id int; service_id int>ops.services; version text; environment text; deployed_at timestamptz; deployed_by int>hr.employees; succeeded bool
+T ops.on_call_shifts | Who carries the pager and when. | pager rota
+C id int; employee_id int>hr.employees; service_id int>ops.services; starts_at timestamptz; ends_at timestamptz
+T ops.audit_events | Security-relevant actions by users. | access log
+C id int; actor text; action text; target text; ip_address text; occurred_at timestamptz
+
+T staging.orders_import | Raw order rows from the legacy system. |
+C id int; raw text; loaded_at timestamptz; status text; error text
+T staging.customers_import | Raw customer rows from the legacy system. |
+C id int; raw text; loaded_at timestamptz; status text; error text
+T staging.products_import | Raw product rows from the legacy system. |
+C id int; raw text; loaded_at timestamptz; status text; error text
