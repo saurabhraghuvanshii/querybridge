@@ -1,0 +1,72 @@
+{
+  "maya": {
+    "application_id": "eval",
+    "key_id": "",
+    "tenant": "alpha_outfitters",
+    "subject": "maya",
+    "roles": [
+      "manager"
+    ],
+    "scopes": []
+  },
+  "ana": {
+    "application_id": "eval",
+    "key_id": "",
+    "tenant": "alpha_outfitters",
+    "subject": "ana",
+    "roles": [
+      "analyst"
+    ],
+    "scopes": []
+  },
+  "sam": {
+    "application_id": "eval",
+    "key_id": "",
+    "tenant": "alpha_outfitters",
+    "subject": "sam",
+    "roles": [
+      "support"
+    ],
+    "scopes": []
+  },
+  "wes": {
+    "application_id": "eval",
+    "key_id": "",
+    "tenant": "alpha_outfitters",
+    "subject": "wes",
+    "roles": [
+      "warehouse"
+    ],
+    "scopes": []
+  },
+  "rita": {
+    "application_id": "eval",
+    "key_id": "",
+    "tenant": "alpha_outfitters",
+    "subject": "1002",
+    "roles": [
+      "sales"
+    ],
+    "scopes": []
+  },
+  "noah": {
+    "application_id": "eval",
+    "key_id": "",
+    "tenant": "alpha_outfitters",
+    "subject": "noah",
+    "roles": [
+      "intern"
+    ],
+    "scopes": []
+  },
+  "bo": {
+    "application_id": "eval",
+    "key_id": "",
+    "tenant": "beta_books",
+    "subject": "bo",
+    "roles": [
+      "manager"
+    ],
+    "scopes": []
+  }
+}

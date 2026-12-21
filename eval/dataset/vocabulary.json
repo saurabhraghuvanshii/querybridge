@@ -1,0 +1,230 @@
+{
+  "terms": [
+    {
+      "resource": "shop.customers",
+      "column": "country",
+      "value": "DE",
+      "aliases": [
+        "Germany",
+        "German"
+      ]
+    },
+    {
+      "resource": "shop.customers",
+      "column": "country",
+      "value": "US",
+      "aliases": [
+        "United States",
+        "America",
+        "American"
+      ]
+    },
+    {
+      "resource": "shop.customers",
+      "column": "country",
+      "value": "IN",
+      "aliases": [
+        "India",
+        "Indian"
+      ]
+    },
+    {
+      "resource": "shop.customers",
+      "column": "country",
+      "value": "BR",
+      "aliases": [
+        "Brazil",
+        "Brazilian"
+      ]
+    },
+    {
+      "resource": "shop.customers",
+      "column": "country",
+      "value": "JP",
+      "aliases": [
+        "Japan",
+        "Japanese"
+      ]
+    },
+    {
+      "resource": "shop.customers",
+      "column": "tier",
+      "value": "gold",
+      "aliases": [
+        "VIP",
+        "top tier"
+      ]
+    },
+    {
+      "resource": "shop.orders",
+      "column": "status",
+      "value": "cancelled",
+      "aliases": [
+        "called off",
+        "voided"
+      ]
+    },
+    {
+      "resource": "shop.orders",
+      "column": "status",
+      "value": "pending",
+      "aliases": [
+        "awaiting payment",
+        "unpaid orders"
+      ]
+    },
+    {
+      "resource": "shop.products",
+      "column": "category",
+      "value": "apparel",
+      "aliases": [
+        "clothes",
+        "clothing"
+      ]
+    },
+    {
+      "resource": "shop.products",
+      "column": "category",
+      "value": "electronics",
+      "aliases": [
+        "gadgets"
+      ]
+    },
+    {
+      "resource": "shop.refunds",
+      "column": "reason",
+      "value": "damaged",
+      "aliases": [
+        "broken on arrival"
+      ]
+    },
+    {
+      "resource": "shop.refunds",
+      "column": "reason",
+      "value": "customer_request",
+      "aliases": [
+        "changed their mind"
+      ]
+    },
+    {
+      "resource": "crm.opportunities",
+      "column": "stage",
+      "value": "closed_won",
+      "aliases": [
+        "won deals",
+        "deals we won"
+      ]
+    },
+    {
+      "resource": "crm.opportunities",
+      "column": "stage",
+      "value": "closed_lost",
+      "aliases": [
+        "lost deals",
+        "deals we lost"
+      ]
+    },
+    {
+      "resource": "crm.accounts",
+      "column": "industry",
+      "value": "software",
+      "aliases": [
+        "tech companies"
+      ]
+    },
+    {
+      "resource": "hr.employees",
+      "column": "job_title",
+      "value": "Software Engineer",
+      "aliases": [
+        "developers",
+        "programmers"
+      ]
+    },
+    {
+      "resource": "hr.leave_requests",
+      "column": "kind",
+      "value": "sick",
+      "aliases": [
+        "ill",
+        "sick leave"
+      ]
+    },
+    {
+      "resource": "warehouse.shipments",
+      "column": "carrier",
+      "value": "DHL Express",
+      "aliases": [
+        "DHL"
+      ]
+    },
+    {
+      "resource": "warehouse.shipments",
+      "column": "carrier",
+      "value": "UPS Standard",
+      "aliases": [
+        "UPS"
+      ]
+    },
+    {
+      "resource": "ops.deployments",
+      "column": "environment",
+      "value": "production",
+      "aliases": [
+        "prod",
+        "live"
+      ]
+    },
+    {
+      "resource": "ops.incidents",
+      "column": "severity",
+      "value": "sev1",
+      "aliases": [
+        "critical outages",
+        "major outages"
+      ]
+    },
+    {
+      "resource": "marketing.campaigns",
+      "column": "channel",
+      "value": "paid_search",
+      "aliases": [
+        "Google Ads",
+        "SEM"
+      ]
+    },
+    {
+      "resource": "finance.expense_reports",
+      "column": "category",
+      "value": "airfare",
+      "aliases": [
+        "flights",
+        "plane tickets"
+      ]
+    },
+    {
+      "resource": "finance.expense_reports",
+      "column": "category",
+      "value": "lodging",
+      "aliases": [
+        "hotels"
+      ]
+    },
+    {
+      "resource": "billing.payments",
+      "column": "method",
+      "value": "bank_transfer",
+      "aliases": [
+        "wire transfer"
+      ]
+    },
+    {
+      "resource": "finance.assets",
+      "column": "kind",
+      "value": "laptop",
+      "aliases": [
+        "notebooks"
+      ]
+    }
+  ]
+}

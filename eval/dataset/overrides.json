@@ -1,0 +1,182 @@
+{
+  "resources": {
+    "shop.orders": {
+      "synonyms": [
+        "purchases"
+      ],
+      "columns": {
+        "total_amount": {
+          "synonyms": [
+            "revenue",
+            "order value"
+          ]
+        }
+      }
+    },
+    "shop.customers": {
+      "synonyms": [],
+      "columns": {
+        "created_at": {
+          "synonyms": [
+            "signup date"
+          ]
+        },
+        "tier": {
+          "synonyms": [
+            "loyalty level"
+          ]
+        }
+      }
+    },
+    "shop.order_items": {
+      "synonyms": [
+        "order lines",
+        "line items"
+      ]
+    },
+    "shop.refunds": {
+      "synonyms": [
+        "money back"
+      ]
+    },
+    "crm.accounts": {
+      "synonyms": [
+        "client companies",
+        "clients"
+      ],
+      "columns": {
+        "owner_id": {
+          "synonyms": [
+            "account manager"
+          ]
+        }
+      }
+    },
+    "crm.opportunities": {
+      "synonyms": [
+        "deals"
+      ]
+    },
+    "support.tickets": {
+      "synonyms": [
+        "cases",
+        "complaints"
+      ],
+      "columns": {
+        "assignee_id": {
+          "synonyms": [
+            "agent"
+          ]
+        }
+      }
+    },
+    "support.satisfaction_surveys": {
+      "synonyms": [
+        "CSAT"
+      ]
+    },
+    "hr.employees": {
+      "synonyms": [
+        "staff",
+        "coworkers"
+      ],
+      "columns": {
+        "salary": {
+          "synonyms": [
+            "compensation"
+          ]
+        }
+      }
+    },
+    "hr.leave_requests": {
+      "synonyms": [
+        "time off",
+        "PTO"
+      ]
+    },
+    "hr.candidates": {
+      "synonyms": [
+        "applicants"
+      ]
+    },
+    "warehouse.stock_levels": {
+      "synonyms": [
+        "inventory"
+      ]
+    },
+    "warehouse.shipments": {
+      "synonyms": [
+        "deliveries",
+        "parcels"
+      ]
+    },
+    "warehouse.suppliers": {
+      "synonyms": [
+        "vendors"
+      ]
+    },
+    "warehouse.sites": {
+      "synonyms": [
+        "warehouses",
+        "depots"
+      ]
+    },
+    "billing.invoices": {
+      "synonyms": [
+        "bills"
+      ]
+    },
+    "billing.subscriptions": {
+      "synonyms": [],
+      "columns": {
+        "mrr": {
+          "synonyms": [
+            "recurring revenue"
+          ]
+        },
+        "cancelled_on": {
+          "synonyms": [
+            "churn date"
+          ]
+        }
+      }
+    },
+    "ops.incidents": {
+      "synonyms": [
+        "outages"
+      ]
+    },
+    "ops.deployments": {
+      "synonyms": [
+        "releases",
+        "rollouts"
+      ]
+    },
+    "store.coupons": {
+      "synonyms": [
+        "vouchers",
+        "discount codes"
+      ]
+    },
+    "finance.expense_reports": {
+      "synonyms": [
+        "reimbursements"
+      ]
+    },
+    "marketing.campaigns": {
+      "synonyms": [
+        "ads"
+      ]
+    },
+    "fleet.trips": {
+      "synonyms": [
+        "journeys"
+      ]
+    },
+    "it.software_licences": {
+      "synonyms": [
+        "software subscriptions"
+      ]
+    }
+  }
+}

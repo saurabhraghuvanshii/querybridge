@@ -1,0 +1,265 @@
+{
+  "format": "qb.policy/v1",
+  "description": "Access rules of the evaluation company.",
+  "limits": {
+    "max_rows": 500,
+    "require_filter": {
+      "finance.ledger_entries": [
+        "booked_on"
+      ]
+    }
+  },
+  "rules": [
+    {
+      "id": "managers",
+      "roles": [
+        "manager"
+      ],
+      "resources": {
+        "*": {
+          "columns": [
+            "*"
+          ]
+        }
+      }
+    },
+    {
+      "id": "analysts",
+      "roles": [
+        "analyst"
+      ],
+      "description": "Sales figures without personal data.",
+      "resources": {
+        "shop.orders": {
+          "columns": [
+            "*"
+          ]
+        },
+        "shop.order_items": {
+          "columns": [
+            "*"
+          ]
+        },
+        "shop.products": {
+          "columns": [
+            "*"
+          ]
+        },
+        "shop.refunds": {
+          "columns": [
+            "*"
+          ]
+        },
+        "shop.customers": {
+          "columns": [
+            "id",
+            "country",
+            "tier",
+            "created_at"
+          ]
+        },
+        "store.reviews": {
+          "columns": [
+            "*"
+          ]
+        },
+        "marketing.campaigns": {
+          "columns": [
+            "*"
+          ]
+        },
+        "marketing.ad_clicks": {
+          "columns": [
+            "*"
+          ]
+        },
+        "marketing.web_sessions": {
+          "columns": [
+            "*"
+          ]
+        },
+        "hr.departments": {
+          "columns": [
+            "id",
+            "name"
+          ]
+        },
+        "hr.employees": {
+          "columns": [
+            "id",
+            "department_id",
+            "job_title",
+            "hired_on"
+          ]
+        }
+      }
+    },
+    {
+      "id": "support-open-orders",
+      "roles": [
+        "support"
+      ],
+      "resources": {
+        "shop.orders": {
+          "columns": [
+            "id",
+            "customer_id",
+            "status",
+            "placed_at"
+          ],
+          "rows": {
+            "op": "in",
+            "field": {
+              "column": "status"
+            },
+            "values": [
+              "pending",
+              "paid",
+              "shipped"
+            ]
+          }
+        },
+        "shop.customers": {
+          "columns": [
+            "*"
+          ]
+        },
+        "support.tickets": {
+          "columns": [
+            "*"
+          ]
+        },
+        "support.ticket_messages": {
+          "columns": [
+            "*"
+          ]
+        },
+        "support.satisfaction_surveys": {
+          "columns": [
+            "*"
+          ]
+        },
+        "hr.employees": {
+          "columns": [
+            "id",
+            "full_name"
+          ]
+        }
+      }
+    },
+    {
+      "id": "support-refunded-amounts",
+      "roles": [
+        "support"
+      ],
+      "resources": {
+        "shop.orders": {
+          "columns": [
+            "id",
+            "status",
+            "total_amount"
+          ],
+          "rows": {
+            "op": "eq",
+            "field": {
+              "column": "status"
+            },
+            "value": "refunded"
+          }
+        }
+      }
+    },
+    {
+      "id": "warehouse",
+      "roles": [
+        "warehouse"
+      ],
+      "resources": {
+        "shop.products": {
+          "columns": [
+            "*"
+          ],
+          "except": [
+            "unit_price"
+          ]
+        },
+        "shop.orders": {
+          "columns": [
+            "id",
+            "status",
+            "placed_at"
+          ]
+        },
+        "shop.order_items": {
+          "columns": [
+            "order_id",
+            "line_no",
+            "product_id",
+            "quantity"
+          ]
+        },
+        "warehouse.sites": {
+          "columns": [
+            "*"
+          ]
+        },
+        "warehouse.stock_levels": {
+          "columns": [
+            "*"
+          ]
+        },
+        "warehouse.shipments": {
+          "columns": [
+            "*"
+          ]
+        },
+        "warehouse.suppliers": {
+          "columns": [
+            "*"
+          ]
+        },
+        "warehouse.purchase_orders": {
+          "columns": [
+            "*"
+          ],
+          "except": [
+            "total_cost"
+          ]
+        }
+      }
+    },
+    {
+      "id": "sales-own-deals",
+      "roles": [
+        "sales"
+      ],
+      "description": "Reps see all accounts, but only their own deals.",
+      "resources": {
+        "crm.accounts": {
+          "columns": [
+            "*"
+          ]
+        },
+        "crm.contacts": {
+          "columns": [
+            "*"
+          ]
+        },
+        "crm.opportunities": {
+          "columns": [
+            "*"
+          ],
+          "rows": {
+            "op": "eq",
+            "field": {
+              "column": "owner_id"
+            },
+            "value": {
+              "principal": "subject"
+            }
+          }
+        }
+      }
+    }
+  ]
+}
