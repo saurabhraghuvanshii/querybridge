@@ -7,8 +7,8 @@
 # checks, Go integration tests, HTTP health and /v1 checks, the SDK smoke test
 # and the example host integration against the fake gateway, the model engine
 # (scripted fake provider) against the real metadata store, query execution
-# with its audit trail, a question answered with rows, the embedded example,
-# persistence across a gateway restart, and fail-closed readiness. The
+# with its audit trail, a question answered with rows, an analysis in several
+# steps, the embedded example, persistence across a gateway restart, and fail-closed readiness. The
 # environment (and its throwaway API key) is removed on exit unless
 # QB_KEEP_ENV=1.
 set -euo pipefail
@@ -54,7 +54,7 @@ trap cleanup EXIT
 log "throwaway API key"
 API_KEY="$(go run ./cmd/querybridge keygen -keys-file "$QB_API_KEYS_FILE_HOST" -app it_host \
   -tenant alpha_outfitters -tenant beta_books \
-  -scope datasources:read -scope datasources:write -scope query:generate -scope query:execute \
+  -scope datasources:read -scope datasources:write -scope query:generate -scope query:execute -scope analysis:run \
   -scope schema:read -scope schema:write -scope policy:read -scope policy:write 2>/dev/null)"
 chmod 644 "$QB_API_KEYS_FILE_HOST"
 echo "key id: $(echo "$API_KEY" | cut -c5-20)"
@@ -446,6 +446,32 @@ res="$(curl -fsS "${hdr[@]}" -H "QB-Roles: support" -H "QB-Subject: sam" -X POST
 [ "$(echo "$res" | json_field valid)" = "true" ] || fail "generation-only validate: $res"
 stop_model_gw
 echo "ok: a gateway without credentials still validates and compiles, and refuses to execute"
+
+log "analysis (phase 13): the worked example of the API guide, by the scripted model"
+[ "$(status_of "${hdr[@]}" -H "QB-Subject: pat" -X POST "$GATEWAY/v1/analyses" -d '{"datasource_id":"'"$PIPE_ID"'","question":"x"}')" = "403" ] \
+  && grep -q '"analysis_disabled"' "$IT_DIR/body.json" || fail "analysis without QB_AGENT: $(cat "$IT_DIR/body.json")"
+start_model_gw QB_RETRIEVAL=auto QB_EXECUTION=enabled QB_AGENT=enabled QB_DSN_ALPHA_OUTFITTERS__SHOP="$SHOP_DSN" \
+  QB_LLM_FAKE_SCRIPT="$ROOT_DIR/test/integration/testdata/fake_analysis_script.json"
+AN_ID="$(exec_ds analysis-it env:QB_DSN_ALPHA_OUTFITTERS__SHOP)"
+analyse() { # limits; needs its answer in body.json
+  status_of "${hdr[@]}" -H "QB-Roles: analyst" -H "QB-Subject: pat" -X POST "$v1/analyses" \
+    -d '{"datasource_id":"'"$AN_ID"'","question":"How did revenue change from January to February 2026, and why?","limits":'"$1"'}'
+}
+[ "$(analyse '{}')" = "403" ] && grep -q '"policy_required"' "$IT_DIR/body.json" || fail "analysis without a policy: $(cat "$IT_DIR/body.json")"
+curl -fsS "${hdr[@]}" -H "QB-Subject: admin" -X PUT "$v1/datasources/$AN_ID/policy" \
+  -d '{"revision":0,"policy":{"format":"qb.policy/v1","rules":[{"id":"analysts","roles":["analyst"],"resources":{"shop.orders":{"columns":["*"]},"shop.customers":{"columns":["id","tier"]}}}]}}' >/dev/null
+[ "$(analyse '{}')" = "200" ] || fail "analysis: $(cat "$IT_DIR/body.json")"
+got="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(r.status!=="completed")process.exit(1);const a=r.answer;console.log([a.facts[0].value,a.facts[1].value,a.computed[0].value,a.inferences.map(i=>i.check).join(",")].join("|"));console.error(`${r.usage.steps} steps, ${r.usage.tool_calls} tool calls, ${r.usage.queries} queries, ${r.usage.tokens} tokens`)' "$IT_DIR/body.json")" \
+  || fail "analysis: $(cat "$IT_DIR/body.json")"
+want="$(fixture_psql "$PROJECT" shop_fixture -At -c "SELECT a, b, b - a, 'supported,supported,unsupported' FROM (SELECT sum(total_amount) FILTER (WHERE placed_at < '2026-02-01Z') a, sum(total_amount) FILTER (WHERE placed_at >= '2026-02-01Z') b FROM shop.orders WHERE tenant_id = 'alpha_outfitters' AND status <> 'cancelled' AND placed_at >= '2026-01-01Z' AND placed_at < '2026-03-01Z') t")"
+[ "$got" = "$want" ] || fail "analysis differs from the reference: got $got, want $want"
+[ "$(analyse '{"queries":1}')" = "200" ] && [ "$(json_field incomplete.reason < "$IT_DIR/body.json")" = "query_limit" ] || fail "query limit: $(cat "$IT_DIR/body.json")"
+[ "$(analyse '{"queries":100}')" = "400" ] || fail "a limit above the maximum: $(cat "$IT_DIR/body.json")"
+trail="$(fixture_psql "$PROJECT" querybridge_meta -At -c "SELECT string_agg(event || ':' || coalesce(outcome, '-'), ' ' ORDER BY id) FROM qb_meta.execution_audit WHERE datasource_id = '$AN_ID'")"
+[ "$trail" = "refused:policy_required started:- finished:ok started:- finished:ok started:- finished:ok started:- finished:ok" ] || fail "audit: $trail"
+grep -q "How did revenue" "$IT_DIR/model-gateway.log" && fail "the question is in the log"
+stop_model_gw
+echo "ok: revenue January|February|change = $got, equal to the reference; query limit -> partial result; audited"
 
 log "embedded gateway (phase 11): the example host, tenants from its own login"
 go build -o "$IT_DIR/embedded" ./examples/embedded

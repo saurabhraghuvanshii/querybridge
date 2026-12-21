@@ -1,0 +1,40 @@
+{
+  "rules": [
+    {
+      "match": "\"query\":\"q3\"",
+      "reply": "{\"kind\": \"answer\", \"calls\": [], \"facts\": [{\"id\": \"f1\", \"query\": \"q1\", \"row\": 0, \"column\": \"revenue\", \"label\": \"Revenue in January 2026\"}, {\"id\": \"f2\", \"query\": \"q2\", \"row\": 0, \"column\": \"revenue\", \"label\": \"Revenue in February 2026\"}, {\"id\": \"f3\", \"query\": \"q1\", \"row\": 0, \"column\": \"orders\", \"label\": \"Orders in January 2026\"}, {\"id\": \"f4\", \"query\": \"q2\", \"row\": 0, \"column\": \"orders\", \"label\": \"Orders in February 2026\"}, {\"id\": \"f5\", \"query\": \"q3\", \"row\": 2, \"column\": \"revenue\", \"label\": \"Silver customers, January 2026\"}, {\"id\": \"f6\", \"query\": \"q3\", \"row\": 3, \"column\": \"revenue\", \"label\": \"Silver customers, February 2026\"}, {\"id\": \"f7\", \"query\": \"q3\", \"row\": 0, \"column\": \"revenue\", \"label\": \"Standard customers, January 2026\"}, {\"id\": \"f8\", \"query\": \"q3\", \"row\": 1, \"column\": \"revenue\", \"label\": \"Standard customers, February 2026\"}], \"computed\": [{\"id\": \"c1\", \"fn\": \"difference\", \"of\": [\"f1\", \"f2\"], \"label\": \"Change of revenue\"}, {\"id\": \"c2\", \"fn\": \"percent_change\", \"of\": [\"f1\", \"f2\"], \"label\": \"Change of revenue in percent\"}, {\"id\": \"c3\", \"fn\": \"difference\", \"of\": [\"f5\", \"f6\"], \"label\": \"Change, silver customers\"}, {\"id\": \"c4\", \"fn\": \"difference\", \"of\": [\"f7\", \"f8\"], \"label\": \"Change, standard customers\"}], \"inferences\": [{\"text\": \"Revenue rose by 369.95 USD (22.5%) from January to February 2026, with 9 orders in each month.\", \"basis\": [\"f1\", \"f2\", \"f3\", \"f4\", \"c1\", \"c2\"]}, {\"text\": \"Standard customers bought more, silver customers 438.90 USD less.\", \"basis\": [\"c3\", \"c4\"]}, {\"text\": \"A campaign probably brought 40 new customers.\", \"basis\": [\"c4\"]}], \"question\": \"\", \"options\": []}"
+    },
+    {
+      "match": "\"query\":\"q2\"",
+      "reply": "{\"kind\": \"tools\", \"calls\": [{\"tool\": \"paths\", \"arguments\": \"{\\\"from\\\": \\\"shop.orders\\\", \\\"to\\\": \\\"shop.customers\\\"}\"}, {\"tool\": \"generate\", \"arguments\": \"{\\\"question\\\": \\\"Revenue and number of orders without cancelled ones per customer tier and month from 2026-01-01 until before 2026-03-01\\\"}\"}, {\"tool\": \"explain\", \"arguments\": \"{\\\"plan\\\": \\\"p3\\\"}\"}, {\"tool\": \"execute\", \"arguments\": \"{\\\"plan\\\": \\\"p3\\\"}\"}], \"facts\": [], \"computed\": [], \"inferences\": [], \"question\": \"\", \"options\": []}"
+    },
+    {
+      "match": "\"tool\":\"discover\"",
+      "reply": "{\"kind\": \"tools\", \"calls\": [{\"tool\": \"generate\", \"arguments\": \"{\\\"question\\\": \\\"Revenue and number of orders without cancelled ones per currency in January 2026\\\"}\"}, {\"tool\": \"execute\", \"arguments\": \"{\\\"plan\\\": \\\"p1\\\"}\"}, {\"tool\": \"generate\", \"arguments\": \"{\\\"question\\\": \\\"Revenue and number of orders without cancelled ones per currency in February 2026\\\"}\"}, {\"tool\": \"execute\", \"arguments\": \"{\\\"plan\\\": \\\"p2\\\"}\"}], \"facts\": [], \"computed\": [], \"inferences\": [], \"question\": \"\", \"options\": []}"
+    },
+    {
+      "match": "per currency in January 2026",
+      "reply": "{\"kind\": \"query\", \"ir\": \"{\\\"version\\\": \\\"qb.ir/v1\\\", \\\"resource\\\": \\\"shop.orders\\\", \\\"where\\\": {\\\"op\\\": \\\"and\\\", \\\"args\\\": [{\\\"op\\\": \\\"ne\\\", \\\"field\\\": {\\\"column\\\": \\\"status\\\"}, \\\"value\\\": \\\"cancelled\\\"}, {\\\"op\\\": \\\"gte\\\", \\\"field\\\": {\\\"column\\\": \\\"placed_at\\\"}, \\\"value\\\": \\\"2026-01-01T00:00:00Z\\\"}, {\\\"op\\\": \\\"lt\\\", \\\"field\\\": {\\\"column\\\": \\\"placed_at\\\"}, \\\"value\\\": \\\"2026-02-01T00:00:00Z\\\"}]}, \\\"group_by\\\": [{\\\"field\\\": {\\\"column\\\": \\\"currency\\\"}}], \\\"aggregates\\\": [{\\\"fn\\\": \\\"sum\\\", \\\"field\\\": {\\\"column\\\": \\\"total_amount\\\"}, \\\"as\\\": \\\"revenue\\\"}, {\\\"fn\\\": \\\"count\\\", \\\"as\\\": \\\"orders\\\"}], \\\"order_by\\\": [{\\\"ref\\\": \\\"currency\\\"}], \\\"limit\\\": 10}\", \"question\": \"\", \"options\": [], \"reason\": \"\"}"
+    },
+    {
+      "match": "per currency in February 2026",
+      "reply": "{\"kind\": \"query\", \"ir\": \"{\\\"version\\\": \\\"qb.ir/v1\\\", \\\"resource\\\": \\\"shop.orders\\\", \\\"where\\\": {\\\"op\\\": \\\"and\\\", \\\"args\\\": [{\\\"op\\\": \\\"ne\\\", \\\"field\\\": {\\\"column\\\": \\\"status\\\"}, \\\"value\\\": \\\"cancelled\\\"}, {\\\"op\\\": \\\"gte\\\", \\\"field\\\": {\\\"column\\\": \\\"placed_at\\\"}, \\\"value\\\": \\\"2026-02-01T00:00:00Z\\\"}, {\\\"op\\\": \\\"lt\\\", \\\"field\\\": {\\\"column\\\": \\\"placed_at\\\"}, \\\"value\\\": \\\"2026-03-01T00:00:00Z\\\"}]}, \\\"group_by\\\": [{\\\"field\\\": {\\\"column\\\": \\\"currency\\\"}}], \\\"aggregates\\\": [{\\\"fn\\\": \\\"sum\\\", \\\"field\\\": {\\\"column\\\": \\\"total_amount\\\"}, \\\"as\\\": \\\"revenue\\\"}, {\\\"fn\\\": \\\"count\\\", \\\"as\\\": \\\"orders\\\"}], \\\"order_by\\\": [{\\\"ref\\\": \\\"currency\\\"}], \\\"limit\\\": 10}\", \"question\": \"\", \"options\": [], \"reason\": \"\"}"
+    },
+    {
+      "match": "per customer tier and month",
+      "reply": "{\"kind\": \"query\", \"ir\": \"{\\\"version\\\": \\\"qb.ir/v1\\\", \\\"resource\\\": \\\"shop.orders\\\", \\\"where\\\": {\\\"op\\\": \\\"and\\\", \\\"args\\\": [{\\\"op\\\": \\\"ne\\\", \\\"field\\\": {\\\"column\\\": \\\"status\\\"}, \\\"value\\\": \\\"cancelled\\\"}, {\\\"op\\\": \\\"gte\\\", \\\"field\\\": {\\\"column\\\": \\\"placed_at\\\"}, \\\"value\\\": \\\"2026-01-01T00:00:00Z\\\"}, {\\\"op\\\": \\\"lt\\\", \\\"field\\\": {\\\"column\\\": \\\"placed_at\\\"}, \\\"value\\\": \\\"2026-03-01T00:00:00Z\\\"}]}, \\\"group_by\\\": [{\\\"field\\\": {\\\"via\\\": [{\\\"relationship\\\": \\\"shop.orders.orders_tenant_id_customer_id_fkey\\\", \\\"direction\\\": \\\"forward\\\"}], \\\"column\\\": \\\"tier\\\"}}, {\\\"field\\\": {\\\"column\\\": \\\"placed_at\\\"}, \\\"bucket\\\": \\\"month\\\", \\\"as\\\": \\\"month\\\"}], \\\"aggregates\\\": [{\\\"fn\\\": \\\"sum\\\", \\\"field\\\": {\\\"column\\\": \\\"total_amount\\\"}, \\\"as\\\": \\\"revenue\\\"}, {\\\"fn\\\": \\\"count\\\", \\\"as\\\": \\\"orders\\\"}], \\\"order_by\\\": [{\\\"ref\\\": \\\"tier\\\"}, {\\\"ref\\\": \\\"month\\\"}], \\\"limit\\\": 20}\", \"question\": \"\", \"options\": [], \"reason\": \"\"}"
+    },
+    {
+      "match": "How did revenue change",
+      "reply": "{\"kind\": \"tools\", \"calls\": [{\"tool\": \"discover\", \"arguments\": \"{}\"}, {\"tool\": \"retrieve\", \"arguments\": \"{\\\"question\\\": \\\"revenue of orders per month\\\"}\"}], \"facts\": [], \"computed\": [], \"inferences\": [], \"question\": \"\", \"options\": []}"
+    },
+    {
+      "match": "Loop",
+      "reply": "{\"kind\": \"tools\", \"calls\": [{\"tool\": \"discover\", \"arguments\": \"{}\"}], \"facts\": [], \"computed\": [], \"inferences\": [], \"question\": \"\", \"options\": []}"
+    },
+    {
+      "match": "",
+      "reply": "{\"kind\": \"tools\", \"calls\": [{\"tool\": \"discover\", \"arguments\": \"{}\"}], \"facts\": [], \"computed\": [], \"inferences\": [], \"question\": \"\", \"options\": []}"
+    }
+  ]
+}
