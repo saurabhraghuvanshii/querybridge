@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: QueryBridge Gateway API
-  version: 1.0.0-draft.8
+  version: 1.0.0-draft.9
   description: |
     Versioned HTTP API of the QueryBridge gateway.
 
@@ -24,6 +24,14 @@ info:
     parameterized query; the host decides whether to run it. `execute`
     returns `execution_disabled` while execution is disabled.
 
+    **Access policies.** A datasource can have a policy
+    (`/v1/datasources/{id}/policy`) that says which roles may read which
+    resources, columns and rows. The gateway applies it to the schema a caller
+    sees, to what a model is shown and to every query it compiles. Something a
+    caller may not use is reported exactly like something that does not exist.
+    Without a policy only the tenant restricts queries (warning `no_policy`),
+    unless the operator requires one (403 `policy_required`).
+
     **Strict input.** JSON bodies must be `application/json`, at most 64 KiB,
     a single object, with no unknown fields.
 servers:
@@ -37,6 +45,7 @@ tags:
   - name: datasources
   - name: queries
   - name: schema
+  - name: policy
 paths:
   /healthz:
     get:
@@ -214,7 +223,9 @@ paths:
       description: |
         Requires scope `datasources:write`. Absent fields are unchanged;
         `introspection_credential_ref: null` removes the reference and
-        `tenant_column: null` disables tenant scoping.
+        `tenant_column: null` disables tenant scoping. Changing
+        `tenant_column` also requires `policy:write` when the datasource has
+        an access policy.
       parameters:
         - $ref: "#/components/parameters/DatasourceIdPath"
         - $ref: "#/components/parameters/Tenant"
@@ -247,7 +258,9 @@ paths:
       summary: Get the effective schema (latest snapshot with overrides applied)
       operationId: getEffectiveSchema
       description: |
-        Requires scope `schema:read`. Hidden resources and columns are removed
+        Requires scope `schema:read`. This is what the calling principal may
+        query: with an access policy, resources and columns it does not grant
+        are missing, and `policy` says which policy that was. Hidden resources and columns are removed
         together with keys, indexes, checks and relationships that reference
         them. Overrides that no longer match the snapshot are listed in `issues`.
         404 when the datasource has no snapshot yet.
@@ -400,7 +413,8 @@ paths:
       summary: Get one schema snapshot version
       operationId: getSchemaSnapshot
       description: |
-        Requires scope `schema:read`.
+        Requires scope `schema:read` (and `policy:read` when the
+        datasource has a policy).
       parameters:
         - $ref: "#/components/parameters/DatasourceIdPath"
         - $ref: "#/components/parameters/Tenant"
@@ -430,7 +444,8 @@ paths:
       summary: Structural diff between two snapshot versions
       operationId: diffSchemaSnapshots
       description: |
-        Requires scope `schema:read`. `to` defaults to the latest version. Column positions are ignored.
+        Requires scope `schema:read` (and `policy:read` when the
+        datasource has a policy). `to` defaults to the latest version. Column positions are ignored.
       parameters:
         - $ref: "#/components/parameters/DatasourceIdPath"
         - $ref: "#/components/parameters/Tenant"
@@ -463,7 +478,8 @@ paths:
       summary: Get developer overrides
       operationId: getSchemaOverrides
       description: |
-        Requires scope `schema:read`. Revision 0 means no overrides have been stored.
+        Requires scope `schema:read` (and `policy:read` when the
+        datasource has a policy). Revision 0 means no overrides have been stored.
       parameters:
         - $ref: "#/components/parameters/DatasourceIdPath"
         - $ref: "#/components/parameters/Tenant"
@@ -524,7 +540,8 @@ paths:
       summary: Get registered vocabulary
       operationId: getVocabulary
       description: |
-        Requires scope `schema:read`. Revision 0 means no terms have been
+        Requires scope `schema:read` (and `policy:read` when the
+        datasource has a policy). Revision 0 means no terms have been
         stored. Enum labels are part of the vocabulary automatically and are
         not listed here.
       parameters:
@@ -577,6 +594,73 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/VocabularyResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/datasources/{id}/policy:
+    get:
+      tags: [policy]
+      summary: Get the access policy
+      operationId: getPolicy
+      description: |
+        Requires scope `policy:read`. Revision 0 means that the datasource has
+        no policy; `policy` is then null.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      responses:
+        "200":
+          description: The policy in force, and what in it does not fit the current schema.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PolicyResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    put:
+      tags: [policy]
+      summary: Replace the access policy
+      operationId: putPolicy
+      description: |
+        Requires scope `policy:write`. `revision` must equal the current
+        revision; otherwise 409 `conflict`. Takes effect with the next
+        request. Body limit 1 MiB. A policy cannot be deleted, only replaced;
+        earlier revisions are kept. What does not fit the current schema is
+        stored, grants nothing, and is listed in `issues`. From the first
+        policy on, endpoints that return metadata without applying it
+        (snapshots, diff, overrides, vocabulary) also require `policy:read`,
+        and changing `tenant_column` requires `policy:write`.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PutPolicyRequest" }
+      responses:
+        "200":
+          description: Stored; issues are computed against the current schema.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PolicyResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -673,6 +757,11 @@ paths:
         that cannot be answered as a read query (or that the model declines)
         return 422 `question_unsupported`; a deadline overrun returns 504
         `generation_timeout`.
+
+        The model only learns of resources and columns the access policy lets
+        the caller use, and `max_rows` is lowered to the policy's limit. If the
+        schema or policy changes while the model works, the answer is
+        discarded (409 `plan_changed`).
       parameters:
         - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/Subject"
@@ -695,7 +784,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/SchemaNotRegistered" }
+        "409": { $ref: "#/components/responses/NotQueryable" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "422": { $ref: "#/components/responses/QuestionNotAnswerable" }
@@ -712,7 +801,11 @@ paths:
         be revalidated here; the server never trusts client-returned SQL.
         Validates qb.ir/v1 against the datasource's latest registered schema
         and, when valid, returns the canonical IR and compiled query. Invalid
-        IR is a 200 with `valid: false` and `issues`.
+        IR is a 200 with `valid: false` and `issues`. So is IR the access
+        policy refuses: with `unknown_resource` or `unknown_column` for what
+        the caller may not use at all, `policy_denied` for columns that are
+        only allowed separately, `policy_limit_exceeded` and
+        `filter_required`.
       parameters:
         - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/Subject"
@@ -735,7 +828,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/SchemaNotRegistered" }
+        "409": { $ref: "#/components/responses/NotQueryable" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -747,7 +840,11 @@ paths:
       description: |
         Requires scope `query:execute`. Takes IR, never SQL. While the gateway
         runs in generation-only mode this returns 403 `execution_disabled`
-        after authentication, authorization and request validation.
+        after every check execution will need. The IR is validated and checked
+        against the current schema and access policy again, whatever validate
+        said earlier. The datasource must have a policy (403
+        `policy_required`). With `plan_id`, 409 `plan_changed` if the query
+        would now do something else than the caller was shown.
       parameters:
         - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/Subject"
@@ -763,8 +860,10 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/NotQueryable" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "422": { $ref: "#/components/responses/InvalidQuery" }
         "503": { $ref: "#/components/responses/Unavailable" }
 components:
   securitySchemes:
@@ -822,7 +921,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
-      description: "tenant_not_allowed, insufficient_scope or execution_disabled."
+      description: "tenant_not_allowed, insufficient_scope, policy_required or execution_disabled."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -848,6 +947,18 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
     IntrospectionNotConfigured:
       description: "introspection_not_configured: the datasource has no introspection_credential_ref."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotQueryable:
+      description: |
+        schema_not_registered, tenant_scope_required (the datasource has a
+        policy but no tenant_column) or plan_changed.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    InvalidQuery:
+      description: "invalid_query: the IR is not valid for this datasource and caller; `details` lists the issues."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -933,6 +1044,10 @@ components:
         - question_unsupported
         - prompt_budget_exceeded
         - embedding_failed
+        - policy_required
+        - tenant_scope_required
+        - invalid_query
+        - plan_changed
     Error:
       type: object
       additionalProperties: false
@@ -957,7 +1072,7 @@ components:
                   reason: { type: string }
     Scope:
       type: string
-      enum: ["datasources:read", "datasources:write", "query:generate", "query:execute", "schema:read", "schema:write"]
+      enum: ["datasources:read", "datasources:write", "query:generate", "query:execute", "schema:read", "schema:write", "policy:read", "policy:write"]
     WhoAmI:
       type: object
       additionalProperties: false
@@ -1424,7 +1539,7 @@ components:
       additionalProperties: false
       required: [code, message]
       properties:
-        code: { type: string, description: "e.g. simulated_engine, not_tenant_scoped, or an IR warning code." }
+        code: { type: string, description: "e.g. simulated_engine, not_tenant_scoped, no_policy, rows_restricted, or an IR warning code." }
         message: { type: string }
         path: { type: string, description: "JSON pointer into the IR, for IR warnings." }
     SchemaRef:
@@ -1437,13 +1552,130 @@ components:
         snapshot_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
         overrides_revision: { type: integer, minimum: 0 }
         effective_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+    PolicyRef:
+      type: object
+      additionalProperties: false
+      description: The access policy the answer was made under. Absent when the datasource has none.
+      required: [revision, sha256]
+      properties:
+        revision: { type: integer, minimum: 1 }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+    PlanId:
+      type: string
+      pattern: "^plan_[0-9a-f]{64}$"
+      description: |
+        Identifies the query together with the caller, schema and policy it
+        was compiled for; present only with a compiled query. Send it with
+        execute to make sure that what runs is what was reviewed. It is not a
+        secret and grants nothing.
+    PolicyRows:
+      type: object
+      description: |
+        A qb.ir/v1 predicate over columns of the resource itself, without
+        relationships and relative times. A value can be
+        `{"principal": "subject"}` or `{"principal": "tenant"}`.
+      required: [op]
+      properties:
+        op: { type: string }
+    PolicyColumns:
+      type: array
+      minItems: 1
+      maxItems: 1600
+      items: { $ref: "#/components/schemas/Identifier" }
+    PolicyDocument:
+      type: object
+      additionalProperties: false
+      description: |
+        Rules only grant; what no rule grants is refused. Grants are not
+        mixed: a query sees the rows of those grants that each allow every
+        column it uses of a resource. See docs/policy/README.md.
+      required: [format, rules]
+      properties:
+        format: { type: string, enum: [qb.policy/v1] }
+        description: { type: string, maxLength: 500 }
+        allow_unscoped:
+          type: boolean
+          description: Accept a datasource without a tenant_column (it holds one tenant's data).
+        limits:
+          type: object
+          additionalProperties: false
+          description: Queries beyond a limit are refused, never cut. Absent or 0 means the limit of qb.ir/v1.
+          properties:
+            max_rows: { type: integer, minimum: 0, maximum: 1000 }
+            max_offset: { type: integer, minimum: 0, maximum: 10000 }
+            max_resources: { type: integer, minimum: 0, maximum: 100, description: The queried resource plus every relationship step. }
+            max_conditions: { type: integer, minimum: 0, maximum: 200 }
+            require_filter:
+              type: object
+              description: Resource ID to columns; a query on it must restrict at least one of them.
+              additionalProperties: { $ref: "#/components/schemas/PolicyColumns" }
+        rules:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, roles, resources]
+            properties:
+              id: { type: string, pattern: "^[a-z][a-z0-9_-]{0,63}$" }
+              description: { type: string, maxLength: 500 }
+              roles:
+                type: array
+                minItems: 1
+                maxItems: 50
+                description: 'Roles from QB-Roles; ["*"] for every caller.'
+                items: { type: string }
+              applications:
+                type: array
+                minItems: 1
+                maxItems: 50
+                description: When set, only for callers with an API key of one of these applications.
+                items: { type: string }
+              resources:
+                type: object
+                description: 'Resource ID, or "*" for every resource, to what is granted.'
+                minProperties: 1
+                additionalProperties:
+                  type: object
+                  additionalProperties: false
+                  required: [columns]
+                  properties:
+                    columns:
+                      allOf: [{ $ref: "#/components/schemas/PolicyColumns" }]
+                      description: 'Column names; ["*"] for all, including columns added later.'
+                    except:
+                      allOf: [{ $ref: "#/components/schemas/PolicyColumns" }]
+                      description: 'Columns left out of ["*"].'
+                    rows: { $ref: "#/components/schemas/PolicyRows" }
+    PutPolicyRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, policy]
+      properties:
+        revision: { type: integer, minimum: 0 }
+        policy: { $ref: "#/components/schemas/PolicyDocument" }
+    PolicyResponse:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, revision, policy, updated_by_application, updated_by_subject, updated_at, issues]
+      properties:
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        revision: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        policy:
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/PolicyDocument" }]
+        updated_by_application: { type: string, nullable: true }
+        updated_by_subject: { type: string, nullable: true }
+        updated_at: { type: string, format: date-time, nullable: true }
+        issues: { type: array, items: { $ref: "#/components/schemas/Problem" } }
     IRIssue:
       type: object
       additionalProperties: false
       required: [path, code, message]
       properties:
         path: { type: string, description: JSON pointer into the IR. }
-        code: { type: string, description: "Issue code from docs/ir/README.md, or tenant_scope_unavailable / unsafe_join / unsupported_by_adapter from the compiler." }
+        code: { type: string, description: "Issue code from docs/ir/README.md, or tenant_scope_unavailable / unsafe_join / unsupported_by_adapter from the compiler, or policy_denied / policy_limit_exceeded / filter_required from the access policy." }
         message: { type: string }
     IRInput:
       type: object
@@ -1475,6 +1707,8 @@ components:
         clarification: { $ref: "#/components/schemas/Clarification" }
         warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }
         schema: { $ref: "#/components/schemas/SchemaRef" }
+        policy: { $ref: "#/components/schemas/PolicyRef" }
+        plan_id: { $ref: "#/components/schemas/PlanId" }
         generation: { $ref: "#/components/schemas/Generation" }
     Generation:
       type: object
@@ -1612,6 +1846,8 @@ components:
           allOf: [{ $ref: "#/components/schemas/CompiledQuery" }]
           description: Present only when valid.
         schema: { $ref: "#/components/schemas/SchemaRef" }
+        policy: { $ref: "#/components/schemas/PolicyRef" }
+        plan_id: { $ref: "#/components/schemas/PlanId" }
     ExecuteRequest:
       type: object
       additionalProperties: false
@@ -1619,6 +1855,7 @@ components:
       properties:
         datasource_id: { type: string }
         ir: { $ref: "#/components/schemas/IRInput" }
+        plan_id: { $ref: "#/components/schemas/PlanId" }
     Identifier:
       type: string
       minLength: 1
@@ -1988,11 +2225,12 @@ components:
                  enums, resources, relationships, issues]
       properties:
         datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        policy: { $ref: "#/components/schemas/PolicyRef" }
         format: { type: string }
         snapshot_version: { type: integer }
         snapshot_sha256: { type: string }
         overrides_revision: { type: integer }
-        effective_sha256: { type: string, description: "Hash of the effective view; changes when the snapshot or overrides change." }
+        effective_sha256: { type: string, description: "Hash of the effective view; changes when the snapshot or overrides change, and differs between callers a policy gives different views." }
         enums: { type: array, items: { $ref: "#/components/schemas/SchemaEnum" } }
         resources: { type: array, items: { $ref: "#/components/schemas/EffectiveResource" } }
         relationships: { type: array, items: { $ref: "#/components/schemas/EffectiveRelationship" } }

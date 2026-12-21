@@ -48,7 +48,7 @@ type FakeEngine struct{}
 func (FakeEngine) Name() string { return EngineFake }
 
 const (
-	defaultFakeLimit   = 50
+	defaultFakeLimit   = DefaultMaxRows
 	fakeProjectedLimit = 4
 )
 

@@ -24,12 +24,14 @@ const (
 	ScopeQueryExecute     Scope = "query:execute"
 	ScopeSchemaRead       Scope = "schema:read"
 	ScopeSchemaWrite      Scope = "schema:write"
+	ScopePolicyRead       Scope = "policy:read"
+	ScopePolicyWrite      Scope = "policy:write"
 )
 
 // AllScopes lists every known scope.
 func AllScopes() []Scope {
 	return []Scope{ScopeDatasourcesRead, ScopeDatasourcesWrite, ScopeQueryGenerate, ScopeQueryExecute,
-		ScopeSchemaRead, ScopeSchemaWrite}
+		ScopeSchemaRead, ScopeSchemaWrite, ScopePolicyRead, ScopePolicyWrite}
 }
 
 // KeyFileVersion is the only supported key file format version.

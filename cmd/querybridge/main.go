@@ -9,6 +9,8 @@
 //	querybridge keygen ...      # create an API key (see keygen -h)
 //	querybridge introspect ...  # introspect a PostgreSQL schema; print or upload the snapshot
 //	querybridge ir validate ... # validate a qb.ir/v1 document offline against a snapshot
+//	querybridge pg check-role .. # check that a PostgreSQL role is read-only and tenant-restricted
+//	querybridge pg rls ...      # print row-level security policies for a snapshot
 package main
 
 import (
@@ -41,6 +43,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm/claude"
 	"github.com/saurabhraghuvanshii/querybridge/internal/metastore"
+	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
@@ -71,6 +74,8 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 			return runIntrospect(ctx, args[1:], lookup, stdout, stderr)
 		case "ir":
 			return runIR(args[1:], os.Stdin, stdout, stderr)
+		case "pg":
+			return runPG(ctx, args[1:], lookup, stdout, stderr)
 		case "adapters":
 			return runAdapters(args[1:], stdout, stderr)
 		}
@@ -101,7 +106,7 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 	if err != nil {
 		return err
 	}
-	deps := api.Deps{Auth: authenticator, Logger: logger}
+	deps := api.Deps{Auth: authenticator, Logger: logger, RequirePolicy: cfg.RequirePolicy}
 	if cfg.Engine == config.EngineModel {
 		// Room for the whole model budget plus validation and encoding.
 		deps.GenerateWriteTimeout = cfg.LLM.Timeout + generateWriteSlack
@@ -119,6 +124,7 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 		deps.Datasources = datasource.NewPGStore(store.Pool())
 		deps.Schemas = schema.NewPGRegistry(store.Pool())
 		deps.Vocabulary = vocab.NewPGStore(store.Pool())
+		deps.Policies = policy.NewPGStore(store.Pool())
 		if embedder := buildEmbedder(cfg.Embed, logger); embedder != nil {
 			index := retrieval.NewPGStore(store.Pool())
 			deps.Indexer = retrieval.NewIndexer(embedder, index, cfg.Embed.RefreshTimeout, logger)
@@ -156,6 +162,7 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 		"engine", engine.Name(),
 		"adapters", deps.Adapters.Kinds(),
 		"api_keys", authenticator.KeyCount(),
+		"policy_required", cfg.RequirePolicy,
 		"execution_enabled", false)
 
 	errCh := make(chan error, 1)

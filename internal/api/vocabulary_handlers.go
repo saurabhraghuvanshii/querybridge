@@ -9,7 +9,6 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
-	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 	"github.com/saurabhraghuvanshii/querybridge/internal/vocab"
@@ -58,11 +57,11 @@ func vocabularyError(err error) error {
 // writeVocabulary responds with rec and its issues (none without a schema).
 func (s *server) writeVocabulary(w http.ResponseWriter, r *http.Request, ds datasource.Datasource, rec vocab.Record) {
 	resp := VocabularyResponse{Record: rec, Issues: []schema.Problem{}}
-	sc, err := s.planner.Load(r.Context(), principal(r).Tenant, ds)
+	eff, _, err := s.planner.LoadUnrestricted(r.Context(), principal(r).Tenant, ds)
 	var ae *apierror.Error
 	switch {
 	case err == nil:
-		_, resp.Issues = vocab.Resolve(&sc.Effective, rec.Terms, ds.TenantColumn)
+		_, resp.Issues = vocab.Resolve(&eff, rec.Terms, ds.TenantColumn)
 	case errors.As(err, &ae) && ae.Code == apierror.CodeSchemaNotRegistered:
 	default:
 		s.fail(w, r, err)
@@ -73,7 +72,7 @@ func (s *server) writeVocabulary(w http.ResponseWriter, r *http.Request, ds data
 
 func (s *server) getVocabulary(w http.ResponseWriter, r *http.Request) {
 	ds, ok := s.vocabularyDatasource(w, r)
-	if !ok {
+	if !ok || !s.mayReadAll(w, r, ds) {
 		return
 	}
 	rec, err := s.Vocabulary.Get(r.Context(), principal(r).Tenant, ds.ID)
@@ -122,8 +121,9 @@ func (s *server) putVocabulary(w http.ResponseWriter, r *http.Request) {
 	s.writeVocabulary(w, r, ds, rec)
 }
 
-// vocabularyEntries resolves ds's vocabulary against sc.
-func (s *server) vocabularyEntries(ctx context.Context, tenant string, ds datasource.Datasource, sc *query.SchemaContext) ([]vocab.Entry, int, error) {
+// vocabularyEntries resolves ds's vocabulary against eff, leaving
+// out values of columns that eff does not have.
+func (s *server) vocabularyEntries(ctx context.Context, tenant string, ds datasource.Datasource, eff *schema.Effective) ([]vocab.Entry, int, error) {
 	var rec vocab.Record
 	if s.Vocabulary != nil {
 		var err error
@@ -131,7 +131,7 @@ func (s *server) vocabularyEntries(ctx context.Context, tenant string, ds dataso
 			return nil, 0, vocabularyError(err)
 		}
 	}
-	entries, _ := vocab.Resolve(&sc.Effective, rec.Terms, ds.TenantColumn)
+	entries, _ := vocab.Resolve(eff, rec.Terms, ds.TenantColumn)
 	return entries, rec.Revision, nil
 }
 
@@ -145,16 +145,16 @@ func (s *server) indexSource(ctx context.Context, tenant, id string) (retrieval.
 	if err != nil {
 		return retrieval.Source{}, err
 	}
-	sc, err := s.planner.Load(ctx, tenant, ds)
+	eff, ref, err := s.planner.LoadUnrestricted(ctx, tenant, ds)
 	if err != nil {
 		return retrieval.Source{}, err
 	}
-	entries, revision, err := s.vocabularyEntries(ctx, tenant, ds, sc)
+	entries, revision, err := s.vocabularyEntries(ctx, tenant, ds, &eff)
 	if err != nil {
 		return retrieval.Source{}, err
 	}
-	return retrieval.Source{Schema: &sc.Effective, Entries: entries, Ref: retrieval.SourceRef{SnapshotVersion: sc.Ref.SnapshotVersion,
-		OverridesRevision: sc.Ref.OverridesRevision, VocabularyRevision: revision, TenantColumn: ds.TenantColumn}}, nil
+	return retrieval.Source{Schema: &eff, Entries: entries, Ref: retrieval.SourceRef{SnapshotVersion: ref.SnapshotVersion,
+		OverridesRevision: ref.OverridesRevision, VocabularyRevision: revision, TenantColumn: ds.TenantColumn}}, nil
 }
 
 // SearchIndexResponse answers GET .../search-index.

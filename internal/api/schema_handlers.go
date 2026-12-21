@@ -9,9 +9,11 @@ import (
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
+	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/credentials"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/introspect"
+	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
@@ -50,9 +52,11 @@ type DiffResponse struct {
 	schema.Diff
 }
 
-// EffectiveResponse is the GET .../schema response.
+// EffectiveResponse is the GET .../schema response: what the caller may
+// query. Policy is set when a policy decided that.
 type EffectiveResponse struct {
-	DatasourceID string `json:"datasource_id"`
+	DatasourceID string           `json:"datasource_id"`
+	Policy       *query.PolicyRef `json:"policy,omitempty"`
 	schema.Effective
 }
 
@@ -137,6 +141,17 @@ func (s *server) updateDatasource(w http.ResponseWriter, r *http.Request) {
 	if !datasource.ValidID(id) {
 		s.fail(w, r, apierror.NotFound("datasource not found"))
 		return
+	}
+	if u.SetTenantColumn {
+		// The tenant column is as much a part of the protection as the policy.
+		cur, err := s.lookupDatasource(r, id)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if !s.allowed(w, r, cur, auth.ScopePolicyWrite, "changing the tenant_column of a datasource with an access policy") {
+			return
+		}
 	}
 	if u.IntrospectionRef != nil || u.TenantColumn != nil {
 		// Whether these settings make sense depends on the kind, which
@@ -318,7 +333,7 @@ func parseVersion(raw string) (int, bool) {
 
 func (s *server) getSnapshot(w http.ResponseWriter, r *http.Request) {
 	ds, ok := s.schemaDatasource(w, r)
-	if !ok {
+	if !ok || !s.mayReadAll(w, r, ds) {
 		return
 	}
 	v, ok := parseVersion(r.PathValue("version"))
@@ -355,7 +370,7 @@ func (s *server) diffSnapshots(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ds, ok := s.schemaDatasource(w, r)
-	if !ok {
+	if !ok || !s.mayReadAll(w, r, ds) {
 		return
 	}
 	tenant := principal(r).Tenant
@@ -373,24 +388,22 @@ func (s *server) diffSnapshots(w http.ResponseWriter, r *http.Request) {
 		FromSHA256: a.ContentSHA256, ToSHA256: b.ContentSHA256, Diff: schema.Compare(a.Document, b.Document)})
 }
 
+// getEffectiveSchema returns the caller's own view of the schema.
 func (s *server) getEffectiveSchema(w http.ResponseWriter, r *http.Request) {
 	ds, ok := s.schemaDatasource(w, r)
 	if !ok {
 		return
 	}
-	tenant := principal(r).Tenant
-	snap, err := s.Schemas.GetSnapshot(r.Context(), tenant, ds.ID, 0)
+	sc, err := s.planner.Load(r.Context(), principal(r), ds)
+	var ae *apierror.Error
+	if errors.As(err, &ae) && ae.Code == apierror.CodeSchemaNotRegistered {
+		err = apierror.NotFound("schema snapshot not found")
+	}
 	if err != nil {
-		s.fail(w, r, registryError(err, "schema snapshot"))
+		s.fail(w, r, err)
 		return
 	}
-	ov, err := s.Schemas.GetOverrides(r.Context(), tenant, ds.ID)
-	if err != nil {
-		s.fail(w, r, registryError(err, "datasource"))
-		return
-	}
-	writeJSON(w, http.StatusOK, EffectiveResponse{DatasourceID: ds.ID,
-		Effective: schema.Merge(snap.Document, ov.Overrides, snap.Version, ov.Revision)})
+	writeJSON(w, http.StatusOK, EffectiveResponse{DatasourceID: ds.ID, Policy: sc.Policy, Effective: sc.Effective})
 }
 
 func (s *server) overridesResponse(r *http.Request, ds datasource.Datasource, rec schema.OverridesRecord) (OverridesResponse, error) {
@@ -408,7 +421,7 @@ func (s *server) overridesResponse(r *http.Request, ds datasource.Datasource, re
 
 func (s *server) getOverrides(w http.ResponseWriter, r *http.Request) {
 	ds, ok := s.schemaDatasource(w, r)
-	if !ok {
+	if !ok || !s.mayReadAll(w, r, ds) {
 		return
 	}
 	rec, err := s.Schemas.GetOverrides(r.Context(), principal(r).Tenant, ds.ID)

@@ -52,7 +52,7 @@ const (
 	DefaultMaxTokens      = 16000
 	DefaultBackoffBase    = 500 * time.Millisecond
 	DefaultBackoffMax     = 8 * time.Second
-	defaultMaxRows        = 50
+	defaultMaxRows        = query.DefaultMaxRows
 )
 
 // IssueMalformedOutput is the feedback code for an answer that is not a
@@ -295,7 +295,8 @@ func (e *Engine) prepare(ctx context.Context, in query.GenerateInput, r *run, st
 		rt.Embedder = nil
 	}
 	res, err := rt.Retrieve(ctx, retrieval.Request{Scope: retrieval.Scope{Tenant: in.Principal.Tenant, DatasourceID: in.Datasource.ID},
-		Schema: in.Schema, Entries: in.Vocabulary, TenantColumn: in.Datasource.TenantColumn, Question: in.Request.Question})
+		Schema: in.Schema, Entries: in.Vocabulary, TenantColumn: in.Datasource.TenantColumn,
+		Question: in.Request.Question, Restricted: in.Restricted})
 	if err != nil {
 		return prepared{}, e.fail(in, r, started, err)
 	}

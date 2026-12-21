@@ -29,6 +29,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/credentials"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/introspect"
+	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
@@ -466,7 +467,7 @@ func TestGatewayDiscoveryOverPostgres(t *testing.T) {
 		return v, ok
 	}}, 2, 30*time.Second)
 	srv := httptest.NewServer(api.NewHandler(api.Deps{Auth: auth.NewAuthenticator(kf, nil),
-		Datasources: datasource.NewPGStore(s.Pool()), Schemas: schema.NewPGRegistry(s.Pool()),
+		Datasources: datasource.NewPGStore(s.Pool()), Schemas: schema.NewPGRegistry(s.Pool()), Policies: policy.NewPGStore(s.Pool()),
 		Adapters: builtinAdapters(t, disc), Engine: query.FakeEngine{}}))
 	defer srv.Close()
 

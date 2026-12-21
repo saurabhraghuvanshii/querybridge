@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,6 +34,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/health"
 	"github.com/saurabhraghuvanshii/querybridge/internal/httpserver"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
+	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
@@ -47,6 +49,8 @@ const (
 
 type keys struct {
 	full, readOnly, betaOnly string
+	// app is what a host application needs to serve end users.
+	app string
 }
 
 type harness struct {
@@ -110,6 +114,9 @@ type harnessOpts struct {
 	noIndex  bool           // no embedding provider
 	// vectors is the search index; a fresh one when nil.
 	vectors *retrieval.MemoryStore
+	// requirePolicy is QB_REQUIRE_POLICY.
+	requirePolicy bool
+	logger        *slog.Logger
 }
 
 func newHarness(t *testing.T, opts harnessOpts) *harness {
@@ -122,7 +129,9 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 	full, r1 := newKey(t, []string{"alpha_outfitters", "beta_books"}, auth.AllScopes()...)
 	ro, r2 := newKey(t, []string{"alpha_outfitters"}, auth.ScopeDatasourcesRead)
 	beta, r3 := newKey(t, []string{"beta_books"}, auth.ScopeDatasourcesRead, auth.ScopeQueryGenerate)
-	kf := auth.KeyFile{Version: auth.KeyFileVersion, Keys: []auth.KeyRecord{r1, r2, r3}}
+	app, r4 := newKey(t, []string{"alpha_outfitters", "beta_books"}, auth.ScopeDatasourcesRead, auth.ScopeDatasourcesWrite,
+		auth.ScopeSchemaRead, auth.ScopeSchemaWrite, auth.ScopeQueryGenerate, auth.ScopeQueryExecute)
+	kf := auth.KeyFile{Version: auth.KeyFileVersion, Keys: []auth.KeyRecord{r1, r2, r3, r4}}
 	if err := kf.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +139,7 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 		opts.engine = query.FakeEngine{}
 	}
 	disc := &fakeDiscoverer{}
-	deps := api.Deps{Auth: auth.NewAuthenticator(kf, nil), Engine: opts.engine}
+	deps := api.Deps{Auth: auth.NewAuthenticator(kf, nil), Engine: opts.engine, RequirePolicy: opts.requirePolicy, Logger: opts.logger}
 	if deps.Adapters, err = builtin.New(disc); err != nil {
 		t.Fatal(err)
 	}
@@ -142,6 +151,10 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 			return err == nil
 		})
 		deps.Vocabulary = vocab.NewMemoryStore(func(ctx context.Context, tenant, id string) bool {
+			_, err := store.Get(ctx, tenant, id)
+			return err == nil
+		})
+		deps.Policies = policy.NewMemoryStore(func(ctx context.Context, tenant, id string) bool {
 			_, err := store.Get(ctx, tenant, id)
 			return err == nil
 		})
@@ -161,7 +174,7 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 	return &harness{
 		t: t, doc: doc, router: router,
 		handler: httpserver.NewHandler(hh, api.NewHandler(deps), nil),
-		keys:    keys{full: full, readOnly: ro, betaOnly: beta},
+		keys:    keys{full: full, readOnly: ro, betaOnly: beta, app: app},
 		disc:    disc,
 	}
 }
@@ -403,6 +416,10 @@ func sampleBody(route api.Route, dsID string) any {
 	case "/v1/datasources/{id}/vocabulary":
 		if route.Method == "PUT" {
 			return map[string]any{"revision": 0, "terms": []any{}}
+		}
+	case "/v1/datasources/{id}/policy":
+		if route.Method == "PUT" {
+			return map[string]any{"revision": 0, "policy": map[string]any{"format": "qb.policy/v1", "rules": []any{}}}
 		}
 	}
 	return nil
@@ -718,9 +735,13 @@ func TestQueryEndpoints(t *testing.T) {
 		}
 	}
 
-	res = h.do(call{method: "POST", path: "/v1/queries/execute", key: h.keys.full, tenant: alpha,
-		body: map[string]any{"datasource_id": ds, "ir": ir}})
-	if res.status != 403 || res.errorCode(t) != string(apierror.CodeExecutionDisabled) {
+	execute := call{method: "POST", path: "/v1/queries/execute", key: h.keys.full, tenant: alpha,
+		body: map[string]any{"datasource_id": ds, "ir": ir}}
+	if res = h.do(execute); res.status != 403 || res.errorCode(t) != string(apierror.CodePolicyRequired) {
+		t.Fatalf("execute without a policy: %s", res.body)
+	}
+	h.putPolicy(ds, 0, `{"format":"qb.policy/v1","rules":[{"id":"all","roles":["*"],"resources":{"*":{"columns":["*"]}}}]}`)
+	if res = h.do(execute); res.status != 403 || res.errorCode(t) != string(apierror.CodeExecutionDisabled) {
 		t.Fatalf("execute: %s", res.body)
 	}
 	res = h.do(call{method: "POST", path: "/v1/queries/execute", key: h.keys.betaOnly, tenant: beta,

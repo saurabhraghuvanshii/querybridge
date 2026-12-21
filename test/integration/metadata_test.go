@@ -23,6 +23,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/health"
 	"github.com/saurabhraghuvanshii/querybridge/internal/httpserver"
 	"github.com/saurabhraghuvanshii/querybridge/internal/metastore"
+	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
@@ -246,7 +247,7 @@ func TestAPIOverPostgres(t *testing.T) {
 	kf := auth.KeyFile{Version: 1, Keys: []auth.KeyRecord{{ID: k.KeyID, ApplicationID: "it_app",
 		SecretSHA256: k.SecretSHA256, Tenants: []string{"alpha_outfitters", "beta_books"}, Scopes: auth.AllScopes()}}}
 	v1 := api.NewHandler(api.Deps{Auth: auth.NewAuthenticator(kf, nil),
-		Datasources: datasource.NewPGStore(s.Pool()), Schemas: schema.NewPGRegistry(s.Pool()), Adapters: builtinAdapters(t, nil), Engine: query.FakeEngine{}})
+		Datasources: datasource.NewPGStore(s.Pool()), Schemas: schema.NewPGRegistry(s.Pool()), Policies: policy.NewPGStore(s.Pool()), Adapters: builtinAdapters(t, nil), Engine: query.FakeEngine{}})
 	hh := health.NewHandler("querybridge-gateway", "it", 2*time.Second, nil, s)
 	srv := httptest.NewServer(httpserver.NewHandler(hh, v1, nil))
 	defer srv.Close()

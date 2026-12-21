@@ -26,6 +26,7 @@ const (
 	EnvEngine            = "QB_ENGINE"
 	EnvCredentialsDir    = "QB_CREDENTIALS_DIR"
 	EnvIntrospectTimeout = "QB_INTROSPECTION_TIMEOUT"
+	EnvRequirePolicy     = "QB_REQUIRE_POLICY"
 
 	// Model engine (QB_ENGINE=model).
 	EnvLLMProvider       = "QB_LLM_PROVIDER"
@@ -133,6 +134,8 @@ type Config struct {
 	// absolute path). env: references work without it.
 	CredentialsDir       string
 	IntrospectionTimeout time.Duration
+	// RequirePolicy refuses queries on datasources without an access policy.
+	RequirePolicy bool
 	// LLM configures the model engine; only read when Engine is model.
 	LLM LLMConfig
 	// Embed configures the search index.
@@ -203,6 +206,11 @@ func Load(lookup Lookup) (Config, error) {
 
 	if cfg.CredentialsDir != "" && !filepath.IsAbs(cfg.CredentialsDir) {
 		errs = append(errs, &FieldError{EnvCredentialsDir, "must be an absolute path"})
+	}
+
+	var err error
+	if cfg.RequirePolicy, err = parseBool(get(EnvRequirePolicy, "false")); err != nil {
+		errs = append(errs, &FieldError{EnvRequirePolicy, err.Error()})
 	}
 
 	switch cfg.Engine {

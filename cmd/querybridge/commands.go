@@ -60,7 +60,7 @@ func runKeygen(args []string, stdout, stderr io.Writer) error {
 	var tenants, scopes listFlag
 	app := fs.String("app", "", "application id (required)")
 	fs.Var(&tenants, "tenant", "tenant the key may act for (repeatable, required)")
-	fs.Var(&scopes, "scope", "scope to grant (repeatable, required): datasources:read, datasources:write, query:generate, query:execute, schema:read, schema:write")
+	fs.Var(&scopes, "scope", "scope to grant (repeatable, required): datasources:read, datasources:write, query:generate, query:execute, schema:read, schema:write, policy:read, policy:write")
 	expires := fs.Duration("expires", 0, "optional lifetime, e.g. 720h")
 	description := fs.String("description", "", "optional description")
 	keysFile := fs.String("keys-file", "", "add the key to this key file (created if absent)")

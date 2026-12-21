@@ -18,6 +18,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
+	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
@@ -64,14 +65,14 @@ func fixture(t *testing.T, question string) query.GenerateInput {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &query.Planner{Registry: reg, Adapters: adapters, Now: func() time.Time { return fixedNow }}
-	sc, err := p.Load(ctx, principal.Tenant, ds)
+	p := &query.Planner{Registry: reg, Policies: policy.NewMemoryStore(func(context.Context, string, string) bool { return true }), Adapters: adapters, Now: func() time.Time { return fixedNow }}
+	sc, err := p.Load(ctx, principal, ds)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return query.GenerateInput{Principal: principal, Datasource: ds, Schema: &sc.Effective,
 		Request: query.GenerateRequest{DatasourceID: ds.ID, Question: question},
-		Check:   func(raw json.RawMessage) (query.Plan, error) { return p.Plan(ctx, sc, principal, ds, raw) }}
+		Check:   func(raw json.RawMessage) (query.Plan, error) { return p.Plan(ctx, sc, raw) }}
 }
 
 func ptr[T any](v T) *T { return &v }

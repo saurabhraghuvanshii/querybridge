@@ -25,6 +25,8 @@ import (
 const (
 	MaxQuestionChars = 2000
 	MaxRowsLimit     = 1000
+	// DefaultMaxRows is what engines use when the request does not say.
+	DefaultMaxRows = 50
 )
 
 // GenerateRequest is the POST /v1/queries/generate body.
@@ -58,6 +60,8 @@ type GenerateResponse struct {
 	Clarification *Clarification  `json:"clarification,omitempty"`
 	Warnings      []Warning       `json:"warnings"`
 	Schema        *SchemaRef      `json:"schema,omitempty"`
+	Policy        *PolicyRef      `json:"policy,omitempty"`
+	PlanID        string          `json:"plan_id,omitempty"`
 	Generation    *Generation     `json:"generation,omitempty"`
 }
 
@@ -157,6 +161,12 @@ type SchemaRef struct {
 	EffectiveSHA256   string `json:"effective_sha256"`
 }
 
+// PolicyRef identifies the access policy a plan was checked against.
+type PolicyRef struct {
+	Revision int    `json:"revision"`
+	SHA256   string `json:"sha256"`
+}
+
 // ValidateRequest is the POST /v1/queries/validate body.
 type ValidateRequest struct {
 	DatasourceID string          `json:"datasource_id"`
@@ -173,6 +183,8 @@ type ValidateResponse struct {
 	IR           json.RawMessage `json:"ir,omitempty"`
 	Query        *CompiledQuery  `json:"query,omitempty"`
 	Schema       *SchemaRef      `json:"schema"`
+	Policy       *PolicyRef      `json:"policy,omitempty"`
+	PlanID       string          `json:"plan_id,omitempty"`
 }
 
 // ExecuteRequest is the POST /v1/queries/execute body. Execution takes IR,
@@ -180,19 +192,25 @@ type ValidateResponse struct {
 type ExecuteRequest struct {
 	DatasourceID string          `json:"datasource_id"`
 	IR           json.RawMessage `json:"ir"`
+	// PlanID, from generate or validate, makes execution fail when the
+	// query would now do something else than what the caller was shown.
+	PlanID string `json:"plan_id,omitempty"`
 }
 
 // GenerateInput is everything an engine may use for one request.
 type GenerateInput struct {
 	Principal  auth.Principal
 	Datasource datasource.Datasource
-	// Schema is the datasource's effective schema (hidden objects removed);
+	// Schema is the datasource's effective schema without what Principal may
+	// not see (hidden objects are removed for everyone);
 	// nil only for engines that do not need one (UnavailableEngine).
 	Schema *schema.Effective
 	// Vocabulary holds the values retrieval may resolve words to, already
 	// restricted to Schema.
 	Vocabulary []vocab.Entry
 	Request    GenerateRequest
+	// Restricted: Schema leaves out something because of the policy.
+	Restricted bool
 	// Check validates and compiles candidate IR exactly as the gateway will
 	// before responding (same schema, principal and tenant scope). Engines
 	// may use it to repair their output; the gateway checks the final IR

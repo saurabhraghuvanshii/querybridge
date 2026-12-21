@@ -21,6 +21,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
+	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
@@ -60,6 +61,11 @@ type Deps struct {
 	// Vocabulary stores registered terms; nil (no metadata store) makes
 	// vocabulary and search index endpoints return 503.
 	Vocabulary vocab.Store
+	// Policies stores access policies; required whenever Schemas is set
+	// (without it nothing can be queried).
+	Policies policy.Store
+	// RequirePolicy refuses queries on datasources without a policy.
+	RequirePolicy bool
 	// Indexer maintains search embeddings; nil (no embedding provider)
 	// makes search index endpoints return 503.
 	Indexer *retrieval.Indexer
@@ -107,6 +113,8 @@ func (s *server) routes() []route {
 		{http.MethodPut, "/v1/datasources/{id}/schema/overrides", auth.ScopeSchemaWrite, s.putOverrides},
 		{http.MethodGet, "/v1/datasources/{id}/vocabulary", auth.ScopeSchemaRead, s.getVocabulary},
 		{http.MethodPut, "/v1/datasources/{id}/vocabulary", auth.ScopeSchemaWrite, s.putVocabulary},
+		{http.MethodGet, "/v1/datasources/{id}/policy", auth.ScopePolicyRead, s.getPolicy},
+		{http.MethodPut, "/v1/datasources/{id}/policy", auth.ScopePolicyWrite, s.putPolicy},
 		{http.MethodGet, "/v1/datasources/{id}/search-index", auth.ScopeSchemaRead, s.getSearchIndex},
 		{http.MethodPost, "/v1/datasources/{id}/search-index/refresh", auth.ScopeSchemaWrite, s.refreshSearchIndex},
 		{http.MethodPost, "/v1/queries/generate", auth.ScopeQueryGenerate, s.generate},
@@ -142,7 +150,8 @@ func NewHandler(d Deps) http.Handler {
 		s.kinds[datasource.Kind(k)] = datasource.KindInfo{Discovery: discovery, TenantScope: a.Manifest().Capabilities.TenantScope}
 	}
 	if d.Schemas != nil {
-		s.planner = &query.Planner{Registry: d.Schemas, Adapters: d.Adapters, Now: d.Clock}
+		s.planner = &query.Planner{Registry: d.Schemas, Policies: d.Policies, Adapters: d.Adapters,
+			RequirePolicy: d.RequirePolicy, Now: d.Clock}
 	}
 
 	// Group by pattern so wrong methods get a JSON 405 with Allow.

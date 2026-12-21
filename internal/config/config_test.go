@@ -44,6 +44,7 @@ func TestLoadOverrides(t *testing.T) {
 		EnvEngine:            "FAKE",
 		EnvCredentialsDir:    "/run/secrets/qb",
 		EnvIntrospectTimeout: "45s",
+		EnvRequirePolicy:     "true",
 	}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -52,7 +53,7 @@ func TestLoadOverrides(t *testing.T) {
 		cfg.ShutdownTimeout != 3*time.Second || cfg.ReadinessTimeout != 500*time.Millisecond ||
 		cfg.ReadHeaderTimeout != time.Second || cfg.MetadataDSN == "" ||
 		cfg.APIKeysFile != "/etc/qb/keys.json" || cfg.Engine != EngineFake ||
-		cfg.CredentialsDir != "/run/secrets/qb" || cfg.IntrospectionTimeout != 45*time.Second {
+		cfg.CredentialsDir != "/run/secrets/qb" || cfg.IntrospectionTimeout != 45*time.Second || !cfg.RequirePolicy {
 		t.Fatalf("overrides not applied: %+v", cfg)
 	}
 }
@@ -77,6 +78,7 @@ func TestLoadInvalid(t *testing.T) {
 		{"unparseable timeout", map[string]string{EnvShutdownTimeout: "soon"}, EnvShutdownTimeout},
 		{"unknown engine", map[string]string{EnvEngine: "gpt"}, EnvEngine},
 		{"relative credentials dir", map[string]string{EnvCredentialsDir: "creds"}, EnvCredentialsDir},
+		{"unclear policy setting", map[string]string{EnvRequirePolicy: "ture"}, EnvRequirePolicy},
 		{"huge introspection timeout", map[string]string{EnvIntrospectTimeout: "10m"}, EnvIntrospectTimeout},
 	}
 	for _, tc := range tests {

@@ -46,6 +46,11 @@ const (
 	CodePromptBudgetExceeded Code = "prompt_budget_exceeded"
 	// Phase 07: the search index.
 	CodeEmbeddingFailed Code = "embedding_failed"
+	// Phase 10: access policies.
+	CodePolicyRequired      Code = "policy_required"
+	CodeTenantScopeRequired Code = "tenant_scope_required"
+	CodeInvalidQuery        Code = "invalid_query"
+	CodePlanChanged         Code = "plan_changed"
 )
 
 // AllCodes lists every code the gateway can emit.
@@ -57,7 +62,7 @@ func AllCodes() []Code {
 		CodeExecutionDisabled, CodeEngineUnavailable, CodeServiceUnavailable, CodeInternal,
 		CodeIntrospectionNotConfigured, CodeIntrospectionFailed, CodeSchemaNotRegistered, CodeGenerationFailed,
 		CodeGenerationTimeout, CodeQuestionUnsupported, CodePromptBudgetExceeded,
-		CodeEmbeddingFailed,
+		CodeEmbeddingFailed, CodePolicyRequired, CodeTenantScopeRequired, CodeInvalidQuery, CodePlanChanged,
 	}
 }
 

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
+	"github.com/saurabhraghuvanshii/querybridge/internal/policy"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 )
 
@@ -223,30 +226,45 @@ func (s *server) generate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// generateFor runs the engine and then validates and compiles whatever IR it
-// returned against the same schema. The engine is untrusted: IR that does not
-// validate is never returned.
+// generateFor runs the engine and then validates, authorizes and compiles
+// whatever IR it returned, for the caller and against the schema the caller
+// may see. The engine is untrusted: IR that does not pass is never returned.
 func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req query.GenerateRequest) (query.GenerateResponse, error) {
+	p := principal(r)
 	if s.Engine.Name() == query.EngineUnavailable {
-		return s.Engine.Generate(r.Context(), query.GenerateInput{Principal: principal(r), Datasource: ds, Request: req})
+		return s.Engine.Generate(r.Context(), query.GenerateInput{Principal: p, Datasource: ds, Request: req})
 	}
 	sc, err := s.loadSchema(r, ds)
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
-	entries, _, err := s.vocabularyEntries(r.Context(), principal(r).Tenant, ds, sc)
+	if err := sc.Queryable(); err != nil {
+		return query.GenerateResponse{}, err
+	}
+	if sc.Policy != nil && len(sc.Effective.Resources) == 0 {
+		return query.GenerateResponse{}, apierror.New(http.StatusUnprocessableEntity, apierror.CodeQuestionUnsupported,
+			"the access policy gives the caller nothing to query in this datasource")
+	}
+	entries, _, err := s.vocabularyEntries(r.Context(), p.Tenant, ds, &sc.Effective)
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
-	check := func(raw json.RawMessage) (query.Plan, error) {
-		return s.planner.Plan(r.Context(), sc, principal(r), ds, raw)
-	}
-	resp, err := s.Engine.Generate(r.Context(), query.GenerateInput{
-		Principal: principal(r), Datasource: ds, Schema: &sc.Effective, Vocabulary: entries, Request: req, Check: check})
+	check := func(raw json.RawMessage) (query.Plan, error) { return s.planner.Plan(r.Context(), sc, raw) }
+	resp, err := s.Engine.Generate(r.Context(), query.GenerateInput{Principal: p, Datasource: ds, Schema: &sc.Effective,
+		Vocabulary: entries, Request: capRows(req, sc.MaxRows()), Restricted: sc.Restricted, Check: check})
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
-	resp.Schema = &sc.Ref
+	// A model can take a minute. Its answer, even a clarification, was made
+	// from the schema and policy of back then.
+	now, err := s.lookupDatasource(r, ds.ID)
+	if err != nil {
+		return query.GenerateResponse{}, err
+	}
+	if err := s.planner.CheckUnchanged(r.Context(), sc, now); err != nil {
+		return query.GenerateResponse{}, err
+	}
+	resp.Schema, resp.Policy = &sc.Ref, sc.Policy
 	if resp.Status != query.StatusOK {
 		resp.IR, resp.Query = nil, nil
 		return resp, nil
@@ -256,27 +274,58 @@ func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req quer
 		return query.GenerateResponse{}, err
 	}
 	if !plan.Valid {
-		codes := make([]string, len(plan.Issues))
-		for i, is := range plan.Issues {
-			codes[i] = is.Code + "@" + is.Path
-		}
 		s.Logger.Warn("engine produced invalid IR", "request_id", r.Header.Get("X-Request-Id"),
-			"tenant", principal(r).Tenant, "datasource_id", ds.ID, "engine", s.Engine.Name(), "issues", codes)
+			"tenant", p.Tenant, "datasource_id", ds.ID, "engine", s.Engine.Name(), "issues", issueCodes(plan.Issues))
 		return query.GenerateResponse{}, apierror.New(http.StatusBadGateway, apierror.CodeGenerationFailed,
 			"the engine did not produce a valid query; try rephrasing the question")
 	}
-	resp.IR, resp.Query = plan.IR, plan.Query
+	resp.IR, resp.Query, resp.PlanID = plan.IR, plan.Query, plan.ID
 	resp.Warnings = append(resp.Warnings, plan.Warnings...)
 	return resp, nil
 }
 
-// loadSchema loads ds's schema for planning; 503 without a registry.
+// capRows lowers the number of rows the engine is asked for to what the
+// policy accepts, so that it does not propose a query that is then refused.
+func capRows(req query.GenerateRequest, limit int) query.GenerateRequest {
+	want := query.DefaultMaxRows
+	if req.Options != nil && req.Options.MaxRows != nil {
+		want = *req.Options.MaxRows
+	}
+	if want > limit {
+		req.Options = &query.GenerateOptions{MaxRows: &limit}
+	}
+	return req
+}
+
+func issueCodes(issues []ir.Issue) []string {
+	codes := make([]string, len(issues))
+	for i, is := range issues {
+		codes[i] = is.Code + "@" + is.Path
+	}
+	return codes
+}
+
+// logDenied records a query that the policy refused, for the operator to
+// spot probing. It names neither the subject nor anything of the query's
+// content. Resources and columns that were never granted are reported as
+// unknown and are not recorded: they look like typing mistakes.
+func (s *server) logDenied(r *http.Request, ds datasource.Datasource, ref *query.PolicyRef, issues []ir.Issue) {
+	if ref == nil || !slices.ContainsFunc(issues, func(is ir.Issue) bool { return policy.IsIssueCode(is.Code) }) {
+		return
+	}
+	p := principal(r)
+	s.Logger.Warn("query refused by policy", "request_id", r.Header.Get("X-Request-Id"), "tenant", p.Tenant,
+		"application_id", p.ApplicationID, "roles", p.Roles, "datasource_id", ds.ID, "policy_revision", ref.Revision,
+		"issues", issueCodes(issues))
+}
+
+// loadSchema loads what the caller may see of ds; 503 without a registry.
 func (s *server) loadSchema(r *http.Request, ds datasource.Datasource) (*query.SchemaContext, error) {
 	if s.planner == nil {
 		return nil, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable,
 			"metadata store is not configured")
 	}
-	return s.planner.Load(r.Context(), principal(r).Tenant, ds)
+	return s.planner.Load(r.Context(), principal(r), ds)
 }
 
 func (s *server) validate(w http.ResponseWriter, r *http.Request) {
@@ -298,22 +347,23 @@ func (s *server) validate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	plan, err := s.planner.Plan(r.Context(), sc, principal(r), ds, req.IR)
+	plan, err := s.planner.Plan(r.Context(), sc, req.IR)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	s.logDenied(r, ds, sc.Policy, plan.Issues)
 	resp := query.ValidateResponse{Valid: plan.Valid, DatasourceID: ds.ID, Issues: plan.Issues,
-		Warnings: plan.Warnings, IR: plan.IR, Query: plan.Query, Schema: &sc.Ref}
+		Warnings: plan.Warnings, IR: plan.IR, Query: plan.Query, Schema: &sc.Ref, Policy: sc.Policy, PlanID: plan.ID}
 	if resp.Issues == nil {
 		resp.Issues = []ir.Issue{}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// execute is part of the v1 contract but disabled while the gateway runs in
-// generation-only mode (the only mode until phase 11). The request is still
-// authenticated, authorized and validated so clients see consistent errors.
+// execute runs every check that execution will need, and then refuses: the
+// gateway only has a generation-only mode until phase 11. Nothing here
+// trusts that the client validated the query before.
 func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 	var req query.ExecuteRequest
 	if err := decode(w, r, &req); err != nil {
@@ -324,12 +374,29 @@ func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, apiErr)
 		return
 	}
-	if _, ok := s.requestDatasource(w, r, req.DatasourceID); !ok {
+	if req.PlanID != "" && !planIDPattern.MatchString(req.PlanID) {
+		s.fail(w, r, apierror.InvalidRequest("invalid request", apierror.Detail{Field: "plan_id", Reason: "must be a plan_id returned by generate or validate"}))
+		return
+	}
+	ds, ok := s.requestDatasource(w, r, req.DatasourceID)
+	if !ok {
+		return
+	}
+	if s.planner == nil {
+		s.fail(w, r, apierror.New(http.StatusServiceUnavailable, apierror.CodeServiceUnavailable, "metadata store is not configured"))
+		return
+	}
+	plan, err := s.planner.Authorize(r.Context(), principal(r), ds, req.IR, req.PlanID)
+	if err != nil {
+		s.logDenied(r, ds, plan.Policy, plan.Issues)
+		s.fail(w, r, err)
 		return
 	}
 	s.fail(w, r, apierror.New(http.StatusForbidden, apierror.CodeExecutionDisabled,
 		"query execution is disabled; this gateway runs in generation-only mode"))
 }
+
+var planIDPattern = regexp.MustCompile(`^plan_[0-9a-f]{64}$`)
 
 func requireIR(raw json.RawMessage) *apierror.Error {
 	trimmed := strings.TrimSpace(string(raw))
