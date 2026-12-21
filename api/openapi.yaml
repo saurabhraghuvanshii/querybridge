@@ -952,6 +952,8 @@ paths:
         response: `status` is `incomplete` and `incomplete.reason` says why.
         The queries that ran are there with their rows. The analysis and its
         running query stop when the client disconnects.
+
+        An analysis counts as one question of the tenant's limits.
       parameters:
         - $ref: "#/components/parameters/Tenant"
         - $ref: "#/components/parameters/Subject"
@@ -978,7 +980,7 @@ paths:
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimited" }
-        "503": { $ref: "#/components/responses/ExecutionUnavailable" }
+        "503": { $ref: "#/components/responses/GenerationUnavailable" }
 components:
   securitySchemes:
     apiKey:

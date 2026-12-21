@@ -82,7 +82,7 @@ All of them are on by default, counted in memory and **per gateway process**: wi
 | `QB_RATE_LIMIT` | 600 | requests of one tenant per minute, 0 for no limit: 429 `rate_limited` |
 | `QB_GENERATION_RATE_LIMIT` | 60 | questions of one tenant per minute, 0 for no limit: 429 `rate_limited` |
 | `QB_GENERATION_TENANT_CONCURRENCY` | 8 | questions of one tenant at the same time: 429 `rate_limited` |
-| `QB_GENERATION_CONCURRENCY` | 32 | questions of all tenants at the same time: 503 `generation_busy` |
+| `QB_GENERATION_CONCURRENCY` | 32 | questions and analyses of all tenants at the same time: 503 `generation_busy` |
 
 - The gateway refuses at once instead of queueing. The answer has a `Retry-After` header in seconds.
 - A tenant can use a minute's worth in one go. It then comes back evenly.

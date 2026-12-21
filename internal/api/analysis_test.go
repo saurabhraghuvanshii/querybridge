@@ -17,6 +17,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/audit"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/intent"
+	"github.com/saurabhraghuvanshii/querybridge/internal/limits"
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
 )
 
@@ -302,5 +303,38 @@ func strip(v any) {
 		for _, x := range v {
 			strip(x)
 		}
+	}
+}
+
+// TestAnalysisTakesOneGenerationSlot, which its own generate calls do not
+// need again, and gives it back.
+func TestAnalysisTakesOneGenerationSlot(t *testing.T) {
+	gate := limits.NewGate(1, 1)
+	x := &fakeExecutor{res: &adapter.Result{Rows: []json.RawMessage{json.RawMessage(`[7,"pending"]`)}}}
+	h, p := analysisHarness(t, x, analysisRules, func(d *api.Deps) { d.Generations, d.GenerationRate = gate, limits.NewRate(1, nil) })
+	ds := executionShop(h, "shop")
+	h.putPolicy(ds, 0, supportPolicy)
+
+	leave, err := gate.Enter(alpha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLater(t, h.analyze(h.keys.full, ds, "support", "What waits?", nil), 429, "rate_limited")
+	leave()
+	if leave, err = gate.Enter("beta_books"); err != nil {
+		t.Fatal(err)
+	}
+	wantLater(t, h.analyze(h.keys.full, ds, "support", "What waits?", nil), 503, "generation_busy")
+	leave()
+	if n := len(p.Calls()); n != 0 {
+		t.Errorf("%d model calls without a slot", n)
+	}
+
+	if r := h.analyze(h.keys.full, ds, "support", "What waits?", nil); r.status != 200 || r.json(t)["status"] != "completed" {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	wantLater(t, h.analyze(h.keys.full, ds, "support", "What waits?", nil), 429, "rate_limited")
+	if n, _ := gate.Usage(); n != 0 {
+		t.Errorf("%d slots still taken", n)
 	}
 }

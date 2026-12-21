@@ -12,7 +12,7 @@ An operator could not see where a slow answer lost its time. One tenant could us
 
 **A caller's trace context is linked, not obeyed.** `traceparent` gives the parent span. Its sampled flag is ignored, `tracestate` and `baggage` are dropped, and nothing is passed on to the model or the embedding server.
 
-**Refuse instead of queueing**, as for execution. A tenant has a rate of requests, a rate of questions and a number of questions at once; the gateway has a number of questions at once for everybody. The answer comes at once, 429 `rate_limited` when the tenant is the reason and 503 `generation_busy` when it is not, with `Retry-After`.
+**Refuse instead of queueing**, as for execution. A tenant has a rate of requests, a rate of questions and a number of questions at once; the gateway has a number of questions at once for everybody. The answer comes at once, 429 `rate_limited` when the tenant is the reason and 503 `generation_busy` when it is not, with `Retry-After`. An analysis (ADR 0021) takes one slot and counts as one question, although it may call the model many times: its own token and step limits bound it.
 
 **Circuit breakers for the model and the embedder.** After 5 failed calls in a row the gateway stops calling for 30 seconds, then lets one call try. Questions fail at once with `engine_unavailable`; without the embedder they go on with a search by words. The breaker counts calls, so it also counts retries. Refused requests and canceled calls do not count, since they say nothing about the provider's health.
 

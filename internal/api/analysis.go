@@ -64,6 +64,13 @@ func (s *server) analyze(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// One slot for the whole analysis; the agent's generate takes no other.
+	leave, err := s.enterGeneration(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	defer leave()
 	extendWrite(w, s.AnalysisWriteTimeout)
 	resp := s.Agent.Run(r.Context(), analyst{s, r, ds.ID}, req.Question, limits)
 	resp.DatasourceID = ds.ID

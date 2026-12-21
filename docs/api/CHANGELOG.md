@@ -3,7 +3,7 @@
 ## 1.0.0-draft.13 (phase 16)
 Additive, but the new limits are on by default: clients should handle 429 and `Retry-After`.
 - New error code `rate_limited` (429), on every `/v1` endpoint: the tenant sent too many requests, asked too many questions, or has too many of them open ([limits](../operations/observability.md#limits)).
-- New error code `generation_busy` (503) on `generate`: the gateway is answering as many questions as it can.
+- New error code `generation_busy` (503) on `generate` and `/v1/analyses`: the gateway is answering as many questions as it can.
 - 429 always carries `Retry-After` in seconds. So do 503 answers for a busy or unreachable part, and 502 `embedding_failed` while the gateway does not call the embedding provider.
 - `generate` answers 503 `engine_unavailable` at once while the model provider keeps failing, instead of trying it for every question.
 - A metadata store that does not answer now gives 503 `service_unavailable` after `QB_METADATA_TIMEOUT` (5 s). Before, a store that failed during a request gave 500 `internal_error`, and one that hung gave no answer.
