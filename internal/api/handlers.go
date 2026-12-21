@@ -211,9 +211,13 @@ func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req quer
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
+	entries, _, err := s.vocabularyEntries(r.Context(), principal(r).Tenant, ds, sc)
+	if err != nil {
+		return query.GenerateResponse{}, err
+	}
 	check := func(raw json.RawMessage) (query.Plan, error) { return s.planner.Plan(sc, principal(r), ds, raw) }
 	resp, err := s.Engine.Generate(r.Context(), query.GenerateInput{
-		Principal: principal(r), Datasource: ds, Schema: &sc.Effective, Request: req, Check: check})
+		Principal: principal(r), Datasource: ds, Schema: &sc.Effective, Vocabulary: entries, Request: req, Check: check})
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}

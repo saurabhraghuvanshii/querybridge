@@ -3,9 +3,11 @@
 //
 // The pipeline is fixed (no autonomous tool use):
 //
-//  1. Render a versioned system prompt with the complete authorized schema
-//     (the effective schema: hidden objects are already gone). If it does
-//     not fit the budget the request fails; the schema is never truncated.
+//  1. Render a versioned system prompt with the authorized schema (the
+//     effective schema: hidden objects are already gone). A small schema is
+//     sent completely; from a large one, retrieval selects the resources
+//     that match the question. Stored values that words of the question may
+//     refer to are sent along with it.
 //  2. Ask the model for an answer envelope (query, clarification or
 //     unsupported) constrained by a JSON schema.
 //  3. Parse the envelope strictly and check the IR with the same validator
@@ -26,6 +28,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
@@ -33,6 +36,8 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
+	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
+	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
 // Defaults for Config.
@@ -72,11 +77,46 @@ type Config struct {
 	// BackoffBase and BackoffMax shape exponential backoff with full jitter.
 	BackoffBase, BackoffMax time.Duration
 	Logger                  *slog.Logger
+	// Retrieval decides when the schema is searched instead of sent whole.
+	Retrieval RetrievalConfig
 	// Sleep waits between retries; tests replace it. It must return early
 	// with ctx.Err() when ctx ends.
 	Sleep func(ctx context.Context, d time.Duration) error
 	// Jitter returns a value in [0,1); tests replace it.
 	Jitter func() float64
+}
+
+// RetrievalMode says when to select a part of the schema.
+type RetrievalMode string
+
+// Retrieval modes.
+const (
+	// RetrievalAuto sends schemas up to FullSchemaBytes completely and
+	// selects from larger ones.
+	RetrievalAuto RetrievalMode = "auto"
+	// RetrievalAlways always selects.
+	RetrievalAlways RetrievalMode = "always"
+	// RetrievalOff always sends the complete schema, or fails when it does
+	// not fit MaxPromptBytes.
+	RetrievalOff RetrievalMode = "off"
+)
+
+// Retrieval defaults.
+const (
+	DefaultFullSchemaBytes = 64 << 10
+	DefaultMaxResources    = 8
+	maxSelectedColumns     = 40 // per resource
+)
+
+// RetrievalConfig configures schema and vocabulary retrieval.
+type RetrievalConfig struct {
+	Mode RetrievalMode
+	// FullSchemaBytes is the largest rendered schema auto mode sends whole.
+	FullSchemaBytes int
+	// MaxResources is how many resources are selected at most.
+	MaxResources int
+	// Retriever searches the schema. The zero value searches lexically.
+	Retriever retrieval.Retriever
 }
 
 // Engine implements query.Engine with a model provider.
@@ -89,7 +129,8 @@ type Engine struct {
 func DefaultConfig() Config {
 	return Config{Timeout: DefaultTimeout, AttemptTimeout: DefaultAttemptTimeout, MaxRepairs: DefaultMaxRepairs,
 		MaxRetries: DefaultMaxRetries, MaxPromptBytes: DefaultMaxPromptBytes, MaxTokens: DefaultMaxTokens,
-		BackoffBase: DefaultBackoffBase, BackoffMax: DefaultBackoffMax}
+		BackoffBase: DefaultBackoffBase, BackoffMax: DefaultBackoffMax,
+		Retrieval: RetrievalConfig{Mode: RetrievalAuto, FullSchemaBytes: DefaultFullSchemaBytes, MaxResources: DefaultMaxResources}}
 }
 
 // New returns an Engine for provider p.
@@ -113,8 +154,20 @@ func New(p llm.Provider, c Config) *Engine {
 	if c.MaxTokens <= 0 {
 		c.MaxTokens = DefaultMaxTokens
 	}
+	if c.Retrieval.Mode == "" {
+		c.Retrieval.Mode = RetrievalAuto
+	}
+	if c.Retrieval.FullSchemaBytes <= 0 {
+		c.Retrieval.FullSchemaBytes = DefaultFullSchemaBytes
+	}
+	if c.Retrieval.MaxResources <= 0 {
+		c.Retrieval.MaxResources = DefaultMaxResources
+	}
 	if c.Logger == nil {
 		c.Logger = slog.New(slog.DiscardHandler)
+	}
+	if c.Retrieval.Retriever.Logger == nil {
+		c.Retrieval.Retriever.Logger = c.Logger
 	}
 	if c.Sleep == nil {
 		c.Sleep = sleep
@@ -134,6 +187,8 @@ type run struct {
 	model          string
 	usage          llm.Usage
 	issues         []string // codes of the last rejected answer
+	retrieval      query.Retrieval
+	warnings       []query.Warning
 }
 
 // Generate implements query.Engine.
@@ -145,13 +200,8 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 	ctx, cancel := context.WithTimeout(ctx, e.c.Timeout)
 	defer cancel()
 
-	system, err := SystemPrompt(in.Schema, in.Datasource.TenantColumn, e.c.MaxPromptBytes)
-	if be, ok := errors.AsType[*BudgetError](err); ok {
-		e.c.Logger.Warn("schema does not fit the prompt budget", "tenant", in.Principal.Tenant,
-			"datasource_id", in.Datasource.ID, "size", be.Size, "limit", be.Limit)
-		return query.GenerateResponse{}, apierror.New(http.StatusUnprocessableEntity, apierror.CodePromptBudgetExceeded,
-			"the datasource's schema is too large to send to the model; hide unused resources or columns with overrides")
-	}
+	r := &run{model: e.p.Model()}
+	system, vocabulary, err := e.prepare(ctx, in, r, started)
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
@@ -159,9 +209,8 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 	if o := in.Request.Options; o != nil && o.MaxRows != nil {
 		maxRows = *o.MaxRows
 	}
-	req := llm.Request{System: system, Messages: []llm.Message{questionMessage(in.Request.Question, maxRows)},
+	req := llm.Request{System: system, Messages: []llm.Message{questionMessage(in.Request.Question, maxRows, vocabulary)},
 		OutputSchema: outputSchema, MaxTokens: e.c.MaxTokens}
-	r := &run{model: e.p.Model()}
 
 	for {
 		resp, err := e.call(ctx, req, r)
@@ -210,6 +259,97 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 		r.repairs++
 		req.Messages = append(req.Messages, llm.Message{Role: llm.RoleAssistant, Text: resp.Text}, feedbackMessage(issues))
 	}
+}
+
+// prepare builds the system prompt and picks vocabulary for the question.
+// It records in r what the model will be shown.
+func (e *Engine) prepare(ctx context.Context, in query.GenerateInput, r *run, started time.Time) (string, []retrieval.VocabularyHit, error) {
+	c := e.c.Retrieval
+	full, err := RenderSchema(in.Schema, in.Datasource.TenantColumn)
+	if err != nil {
+		return "", nil, err
+	}
+	system, fullErr := promptFor(full, e.c.MaxPromptBytes)
+	selected := c.Mode == RetrievalAlways || c.Mode == RetrievalAuto && (len(full) > c.FullSchemaBytes || fullErr != nil)
+	rt := c.Retriever
+	if !selected {
+		// Only vocabulary is needed: phrase matching finds it without the
+		// latency, and without sending the question to an embedding provider.
+		rt.Embedder = nil
+	}
+	res, err := rt.Retrieve(ctx, retrieval.Request{Scope: retrieval.Scope{Tenant: in.Principal.Tenant, DatasourceID: in.Datasource.ID},
+		Schema: in.Schema, Entries: in.Vocabulary, TenantColumn: in.Datasource.TenantColumn, Question: in.Request.Question})
+	if err != nil {
+		return "", nil, e.fail(in, r, started, err)
+	}
+	r.retrieval = query.Retrieval{SchemaScope: query.SchemaScopeFull, Method: res.Method, Resources: []string{},
+		Vocabulary: []query.VocabularyMatch{}}
+	for _, w := range res.Warnings {
+		msg := "the search index is out of date for this datasource; recent metadata was matched by words only"
+		if w == retrieval.WarnDegraded {
+			msg = "semantic search was unavailable; metadata was matched by words only"
+		}
+		r.warnings = append(r.warnings, query.Warning{Code: w, Message: msg})
+	}
+	if !selected {
+		if fullErr != nil {
+			return "", nil, e.overBudget(in, fullErr)
+		}
+		// Merely similar values add nothing to a complete schema.
+		exact := slices.DeleteFunc(res.Vocabulary, func(v retrieval.VocabularyHit) bool { return v.Match == retrieval.MatchSimilar })
+		return system, r.offer(exact, in.Schema), nil
+	}
+	if len(res.Resources) == 0 {
+		e.log(in, r, started, "no_matching_schema")
+		return "", nil, apierror.New(http.StatusUnprocessableEntity, apierror.CodeQuestionUnsupported,
+			"nothing in this datasource matches the question; try naming the data you are looking for")
+	}
+	r.retrieval.SchemaScope = query.SchemaScopeSelected
+	// Drop the weakest matches until the prompt fits.
+	for n := min(c.MaxResources, len(res.Resources)); ; n-- {
+		sub := retrieval.Subset(in.Schema, res, n, maxSelectedColumns)
+		system, err := SystemPrompt(sub, in.Datasource.TenantColumn, e.c.MaxPromptBytes)
+		if err == nil {
+			for _, rs := range res.Resources[:n] {
+				r.retrieval.Resources = append(r.retrieval.Resources, rs.ID)
+			}
+			return system, r.offer(res.Vocabulary, sub), nil
+		}
+		if _, ok := errors.AsType[*BudgetError](err); !ok || n == 1 {
+			return "", nil, e.overBudget(in, err)
+		}
+	}
+}
+
+// offer keeps the vocabulary whose column the model is shown.
+func (r *run) offer(hits []retrieval.VocabularyHit, shown *schema.Effective) []retrieval.VocabularyHit {
+	columns := map[string]bool{}
+	for _, rs := range shown.Resources {
+		for _, c := range rs.Columns {
+			columns[rs.ID+"."+c.Name] = true
+		}
+	}
+	var out []retrieval.VocabularyHit
+	for _, h := range hits {
+		if columns[h.Resource+"."+h.Column] {
+			out = append(out, h)
+			r.retrieval.Vocabulary = append(r.retrieval.Vocabulary, query.VocabularyMatch{ID: h.ID, Resource: h.Resource,
+				Column: h.Column, Value: h.Value, Match: h.Match})
+		}
+	}
+	return out
+}
+
+// overBudget maps a BudgetError to a caller-visible error.
+func (e *Engine) overBudget(in query.GenerateInput, err error) error {
+	be, ok := errors.AsType[*BudgetError](err)
+	if !ok {
+		return err
+	}
+	e.c.Logger.Warn("schema does not fit the prompt budget", "tenant", in.Principal.Tenant,
+		"datasource_id", in.Datasource.ID, "size", be.Size, "limit", be.Limit)
+	return apierror.New(http.StatusUnprocessableEntity, apierror.CodePromptBudgetExceeded,
+		"the datasource's schema is too large to send to the model; hide unused resources or columns with overrides")
 }
 
 // call sends req, retrying transient failures while the deadline allows.
@@ -297,11 +437,12 @@ func errUnsupported() error {
 }
 
 func (e *Engine) response(in query.GenerateInput, r *run) query.GenerateResponse {
+	retrieved := r.retrieval
 	out := query.GenerateResponse{
 		Mode: string(datasource.ModeGenerationOnly), DatasourceID: in.Datasource.ID, Engine: query.EngineModel,
-		Simulated: !e.p.External() && e.p.Name() == llm.FakeProviderName, Warnings: []query.Warning{},
+		Simulated: !e.p.External() && e.p.Name() == llm.FakeProviderName, Warnings: append([]query.Warning{}, r.warnings...),
 		Generation: &query.Generation{Provider: e.p.Name(), Model: r.model, PromptVersion: PromptVersion,
-			Calls: r.calls, Repairs: r.repairs},
+			Calls: r.calls, Repairs: r.repairs, Retrieval: &retrieved},
 	}
 	if out.Simulated {
 		out.Warnings = append(out.Warnings, query.Warning{Code: "simulated_engine",
@@ -315,6 +456,8 @@ func (e *Engine) log(in query.GenerateInput, r *run, started time.Time, outcome 
 	e.c.Logger.Info("generation finished", "tenant", in.Principal.Tenant, "datasource_id", in.Datasource.ID,
 		"provider", e.p.Name(), "model", r.model, "prompt_version", PromptVersion, "outcome", outcome,
 		"calls", r.calls, "repairs", r.repairs, "last_issues", r.issues,
+		"schema_scope", r.retrieval.SchemaScope, "retrieval_method", r.retrieval.Method,
+		"resources_selected", len(r.retrieval.Resources), "vocabulary_offered", len(r.retrieval.Vocabulary),
 		"input_tokens", r.usage.InputTokens, "output_tokens", r.usage.OutputTokens,
 		"cache_read_tokens", r.usage.CacheReadTokens, "duration_ms", time.Since(started).Milliseconds())
 }

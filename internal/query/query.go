@@ -18,6 +18,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/vocab"
 )
 
 // Limits on question input.
@@ -71,6 +72,36 @@ type Generation struct {
 	Calls int `json:"calls"`
 	// Repairs counts answers rejected and sent back to the model.
 	Repairs int `json:"repairs"`
+	// Retrieval is what the model was shown.
+	Retrieval *Retrieval `json:"retrieval,omitempty"`
+}
+
+// Schema scopes of a Retrieval.
+const (
+	SchemaScopeFull     = "full"
+	SchemaScopeSelected = "selected"
+)
+
+// Retrieval describes which metadata the model was given for a question.
+type Retrieval struct {
+	// SchemaScope is "full" (the complete effective schema) or "selected".
+	SchemaScope string `json:"schema_scope"`
+	// Method is how metadata was searched: "lexical" or "hybrid".
+	Method string `json:"method"`
+	// Resources lists the selected resources, best match first; empty when
+	// the scope is full.
+	Resources []string `json:"resources"`
+	// Vocabulary lists the values offered to the model.
+	Vocabulary []VocabularyMatch `json:"vocabulary"`
+}
+
+// VocabularyMatch is one stored value the question may refer to.
+type VocabularyMatch struct {
+	ID       string `json:"id"`
+	Resource string `json:"resource"`
+	Column   string `json:"column"`
+	Value    string `json:"value"`
+	Match    string `json:"match"`
 }
 
 // CompiledQuery is a parameterized query preview. Values never appear in
@@ -153,8 +184,11 @@ type GenerateInput struct {
 	Datasource datasource.Datasource
 	// Schema is the datasource's effective schema (hidden objects removed);
 	// nil only for engines that do not need one (UnavailableEngine).
-	Schema  *schema.Effective
-	Request GenerateRequest
+	Schema *schema.Effective
+	// Vocabulary holds the values retrieval may resolve words to, already
+	// restricted to Schema.
+	Vocabulary []vocab.Entry
+	Request    GenerateRequest
 	// Check validates and compiles candidate IR exactly as the gateway will
 	// before responding (same schema, principal and tenant scope). Engines
 	// may use it to repair their output; the gateway checks the final IR

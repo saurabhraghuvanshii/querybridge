@@ -28,11 +28,14 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
+	"github.com/saurabhraghuvanshii/querybridge/internal/embed"
 	"github.com/saurabhraghuvanshii/querybridge/internal/health"
 	"github.com/saurabhraghuvanshii/querybridge/internal/httpserver"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
+	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/vocab"
 )
 
 const (
@@ -100,8 +103,12 @@ func newKey(t *testing.T, tenants []string, scopes ...auth.Scope) (string, auth.
 }
 
 type harnessOpts struct {
-	engine  query.Engine
-	noStore bool
+	engine   query.Engine
+	noStore  bool
+	embedder embed.Embedder // embed.Local when nil
+	noIndex  bool           // no embedding provider
+	// vectors is the search index; a fresh one when nil.
+	vectors *retrieval.MemoryStore
 }
 
 func newHarness(t *testing.T, opts harnessOpts) *harness {
@@ -130,6 +137,20 @@ func newHarness(t *testing.T, opts harnessOpts) *harness {
 			_, err := store.Get(ctx, tenant, id)
 			return err == nil
 		})
+		deps.Vocabulary = vocab.NewMemoryStore(func(ctx context.Context, tenant, id string) bool {
+			_, err := store.Get(ctx, tenant, id)
+			return err == nil
+		})
+		if !opts.noIndex {
+			if opts.embedder == nil {
+				opts.embedder = embed.Local{}
+			}
+			if opts.vectors == nil {
+				opts.vectors = retrieval.NewMemoryStore()
+			}
+			deps.Indexer = retrieval.NewIndexer(opts.embedder, opts.vectors, time.Minute, nil)
+			deps.Indexer.Sleep = func(context.Context, time.Duration) error { return nil }
+		}
 		deps.Discoverer = disc
 	}
 	ok := health.CheckFunc{CheckName: "metadata_store", Fn: func(context.Context) error { return nil }}
@@ -375,6 +396,10 @@ func sampleBody(route api.Route, dsID string) any {
 	case "/v1/datasources/{id}/schema/overrides":
 		if route.Method == "PUT" {
 			return map[string]any{"revision": 0, "overrides": map[string]any{}}
+		}
+	case "/v1/datasources/{id}/vocabulary":
+		if route.Method == "PUT" {
+			return map[string]any{"revision": 0, "terms": []any{}}
 		}
 	}
 	return nil

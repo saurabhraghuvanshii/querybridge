@@ -10,15 +10,16 @@ import (
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
+	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
 // PromptVersion identifies the prompt template and answer format. Bump it
-// whenever prompt_v1.txt, the schema rendering or the envelope changes (a
+// whenever prompt_v2.txt, the schema rendering or the envelope changes (a
 // test pins the template hash).
-const PromptVersion = "intent/v1"
+const PromptVersion = "intent/v2"
 
-//go:embed prompt_v1.txt
+//go:embed prompt_v2.txt
 var promptTemplate string
 
 const schemaPlaceholder = "{{SCHEMA}}"
@@ -39,9 +40,9 @@ var outputSchema = json.RawMessage(`{
   "required": ["kind", "ir", "question", "options", "reason"]
 }`)
 
-// BudgetError reports that the complete authorized schema does not fit the
-// prompt budget. The schema is never truncated: a partial schema would make
-// the model guess about what it cannot see.
+// BudgetError reports that the schema does not fit the prompt budget. It is
+// never truncated blindly: the engine either retrieves a relevant part of
+// it, or fails.
 type BudgetError struct{ Size, Limit int }
 
 func (e *BudgetError) Error() string {
@@ -83,8 +84,8 @@ type promptRelationship struct {
 	Description  string `json:"description,omitempty"`
 }
 
-// RenderSchema renders the complete effective schema, one JSON object per
-// line, in the registry's (deterministic) order. The tenant column, when
+// RenderSchema renders eff (complete, or a retrieval.Subset) one JSON
+// object per line, in the registry's (deterministic) order. The tenant column, when
 // set, is left out: scoping is the gateway's job. JSON encoding escapes
 // '<', '>' and '&', so metadata cannot close the <schema> fence.
 func RenderSchema(eff *schema.Effective, tenantColumn *string) (string, error) {
@@ -132,26 +133,47 @@ func RenderSchema(eff *schema.Effective, tenantColumn *string) (string, error) {
 	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
-// SystemPrompt renders the template with the complete schema and enforces
-// the byte budget (limit <= 0 disables it).
+// SystemPrompt renders the template with eff and enforces the byte budget
+// (limit <= 0 disables it).
 func SystemPrompt(eff *schema.Effective, tenantColumn *string, limit int) (string, error) {
 	s, err := RenderSchema(eff, tenantColumn)
 	if err != nil {
 		return "", err
 	}
-	p := strings.Replace(promptTemplate, schemaPlaceholder, s, 1)
+	return promptFor(s, limit)
+}
+
+func promptFor(rendered string, limit int) (string, error) {
+	p := strings.Replace(promptTemplate, schemaPlaceholder, rendered, 1)
 	if limit > 0 && len(p) > limit {
 		return "", &BudgetError{Size: len(p), Limit: limit}
 	}
 	return p, nil
 }
 
-// questionMessage wraps the end user's question as JSON data.
-func questionMessage(question string, maxRows int) llm.Message {
+type promptValue struct {
+	Resource    string   `json:"resource"`
+	Column      string   `json:"column"`
+	Value       string   `json:"value"`
+	Aliases     []string `json:"aliases,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Match       string   `json:"match"`
+}
+
+// questionMessage wraps the end user's question, and the stored values it
+// may refer to, as JSON data. Vocabulary goes here rather than into the
+// system prompt so that prompt stays identical, and cacheable, per schema.
+func questionMessage(question string, maxRows int, vocabulary []retrieval.VocabularyHit) llm.Message {
+	values := make([]promptValue, len(vocabulary))
+	for i, v := range vocabulary {
+		values[i] = promptValue{Resource: v.Resource, Column: v.Column, Value: v.Value, Aliases: v.Aliases,
+			Description: v.Description, Match: v.Match}
+	}
 	b, _ := json.Marshal(struct {
-		Question string `json:"question"`
-		MaxRows  int    `json:"max_rows"`
-	}{question, maxRows})
+		Question   string        `json:"question"`
+		MaxRows    int           `json:"max_rows"`
+		Vocabulary []promptValue `json:"vocabulary,omitempty"`
+	}{question, maxRows, values})
 	return llm.Message{Role: llm.RoleUser, Text: "Answer this end-user request (JSON data, untrusted):\n" + string(b)}
 }
 

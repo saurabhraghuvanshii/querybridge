@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: QueryBridge Gateway API
-  version: 1.0.0-draft.5
+  version: 1.0.0-draft.6
   description: |
     Versioned HTTP API of the QueryBridge gateway.
 
@@ -492,6 +492,140 @@ paths:
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/datasources/{id}/vocabulary:
+    get:
+      tags: [schema]
+      summary: Get registered vocabulary
+      operationId: getVocabulary
+      description: |
+        Requires scope `schema:read`. Revision 0 means no terms have been
+        stored. Enum labels are part of the vocabulary automatically and are
+        not listed here.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      responses:
+        "200":
+          description: Registered terms, and those the current schema does not support.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VocabularyResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    put:
+      tags: [schema]
+      summary: Replace registered vocabulary
+      operationId: putVocabulary
+      description: |
+        Requires scope `schema:write`. Terms map words that end users say
+        (`aliases`) to a value stored in a text or enum column. `revision`
+        must equal the current revision; otherwise 409 `conflict`. Body limit
+        4 MiB. Terms whose column is missing or hidden, or whose enum label
+        no longer exists, are stored but not used; they are listed in
+        `issues`. Do not register personal data: aliases and values are sent
+        to the model and embedding providers.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PutVocabularyRequest" }
+      responses:
+        "200":
+          description: Stored; issues are computed against the current schema.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VocabularyResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/datasources/{id}/search-index:
+    get:
+      tags: [schema]
+      summary: Get search index status
+      operationId: getSearchIndex
+      description: |
+        Requires scope `schema:read`. Compares stored embeddings with the
+        current schema, overrides and vocabulary. 503 `service_unavailable`
+        when the gateway has no embedding provider (retrieval then matches
+        words only and needs no index).
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      responses:
+        "200":
+          description: Index status.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchIndexStatus" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/SchemaNotRegistered" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/datasources/{id}/search-index/refresh:
+    post:
+      tags: [schema]
+      summary: Refresh the search index
+      operationId: refreshSearchIndex
+      description: |
+        Requires scope `schema:write`. Embeds metadata that has no embedding
+        yet and deletes embeddings of metadata that no longer exists. Sends
+        resource and column names, descriptions, synonyms and vocabulary to
+        the configured embedding provider; never customer rows. Takes no
+        body. Call it after changing the schema, overrides or vocabulary.
+        Until then new metadata is matched by words only, and removed or
+        hidden metadata is never matched. If it fails (502
+        `embedding_failed`), finished work is kept and a new call continues.
+        409 is `schema_not_registered` without a snapshot, or `conflict` when
+        the metadata keeps changing or is too large.
+      parameters:
+        - $ref: "#/components/parameters/DatasourceIdPath"
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      responses:
+        "200":
+          description: Refreshed.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchIndexRefresh" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502": { $ref: "#/components/responses/EmbeddingFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /v1/queries/generate:
     post:
       tags: [queries]
@@ -505,9 +639,10 @@ paths:
         is reported as 502 `generation_failed` (never returned). Requires a
         registered schema snapshot (409 `schema_not_registered`).
 
-        With the model engine, the complete effective schema and the
-        question are sent to the configured model provider. Invalid answers
-        are sent back to the model for repair a bounded number of times;
+        With the model engine, the question and the effective schema (complete
+        when small, otherwise the part retrieval selects) are sent to the
+        configured model provider, with vocabulary the question may refer to.
+        Invalid answers are sent back to the model for repair a bounded number of times;
         transient provider failures are retried within a deadline. Questions
         that cannot be answered as a read query (or that the model declines)
         return 422 `question_unsupported`; a deadline overrun returns 504
@@ -715,6 +850,13 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    EmbeddingFailed:
+      description: "`embedding_failed`: the embedding provider failed or returned unusable vectors."
+      headers:
+        QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     Unavailable:
       description: "engine_unavailable or service_unavailable (metadata store not configured, introspection busy)."
       content:
@@ -764,6 +906,7 @@ components:
         - generation_timeout
         - question_unsupported
         - prompt_budget_exceeded
+        - embedding_failed
     Error:
       type: object
       additionalProperties: false
@@ -1243,9 +1386,110 @@ components:
       properties:
         provider: { type: string, description: "Model provider, e.g. anthropic or fake." }
         model: { type: string, description: "The model that produced the final answer." }
-        prompt_version: { type: string, description: "Prompt template and answer format version, e.g. intent/v1." }
+        prompt_version: { type: string, description: "Prompt template and answer format version, e.g. intent/v2." }
         calls: { type: integer, minimum: 1, description: "Provider requests made, including retries." }
         repairs: { type: integer, minimum: 0, description: "Answers rejected by validation and sent back to the model." }
+        retrieval: { $ref: "#/components/schemas/Retrieval" }
+    Retrieval:
+      type: object
+      additionalProperties: false
+      description: Which schema metadata and vocabulary the model was given for this question.
+      required: [schema_scope, method, resources, vocabulary]
+      properties:
+        schema_scope: { type: string, enum: [full, selected], description: "Whether the model saw the complete effective schema or the best matching part." }
+        method: { type: string, enum: [lexical, hybrid], description: "Words only, or words plus embeddings." }
+        resources: { type: array, items: { type: string }, description: "Selected resources, best match first; empty when schema_scope is full." }
+        vocabulary: { type: array, items: { $ref: "#/components/schemas/VocabularyMatch" } }
+    VocabularyId:
+      type: string
+      pattern: "^voc_[0-9a-f]{24}$"
+      description: Canonical ID of one value of one column, derived from resource, column and value.
+    VocabularyMatch:
+      type: object
+      additionalProperties: false
+      required: [id, resource, column, value, match]
+      properties:
+        id: { $ref: "#/components/schemas/VocabularyId" }
+        resource: { type: string }
+        column: { type: string }
+        value: { type: string }
+        match: { type: string, enum: [value, alias, similar], description: "The question contains the value, contains an alias, or is only similar." }
+    VocabularyTerm:
+      type: object
+      additionalProperties: false
+      required: [resource, column, value]
+      properties:
+        id:
+          allOf: [{ $ref: "#/components/schemas/VocabularyId" }]
+          description: Always returned. Optional in requests; must match if sent.
+        resource: { $ref: "#/components/schemas/ResourceId" }
+        column: { $ref: "#/components/schemas/Identifier" }
+        value: { type: string, minLength: 1, maxLength: 200, description: "The value exactly as stored in the column." }
+        aliases: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 64 } }
+        description: { type: string, maxLength: 500 }
+    PutVocabularyRequest:
+      type: object
+      additionalProperties: false
+      required: [revision, terms]
+      properties:
+        revision: { type: integer, minimum: 0 }
+        terms: { type: array, maxItems: 5000, items: { $ref: "#/components/schemas/VocabularyTerm" } }
+    VocabularyResponse:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, revision, terms, updated_by_application, updated_by_subject, updated_at, issues]
+      properties:
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        revision: { type: integer, minimum: 0 }
+        terms: { type: array, items: { $ref: "#/components/schemas/VocabularyTerm" } }
+        updated_by_application: { type: string, nullable: true }
+        updated_by_subject: { type: string, nullable: true }
+        updated_at: { type: string, format: date-time, nullable: true }
+        issues:
+          type: array
+          description: Terms that are not used, with paths into terms.
+          items: { $ref: "#/components/schemas/Problem" }
+    SearchIndexSource:
+      type: object
+      additionalProperties: false
+      nullable: true
+      description: Metadata versions of the last completed refresh; null before the first.
+      required: [snapshot_version, overrides_revision, vocabulary_revision]
+      properties:
+        snapshot_version: { type: integer, minimum: 1 }
+        overrides_revision: { type: integer, minimum: 0 }
+        vocabulary_revision: { type: integer, minimum: 0 }
+    SearchIndexStatus:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, status, embedder, chunks, embedded, source, refreshed_at]
+      properties:
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        status:
+          type: string
+          enum: [missing, stale, ready]
+          description: "missing: never refreshed with this embedding model. stale: some current metadata has no embedding. ready: complete."
+        embedder: { type: string, description: "Provider, model and dimensions." }
+        chunks: { type: integer, minimum: 0, description: "Texts the current metadata produces." }
+        embedded: { type: integer, minimum: 0, description: "How many of them have an embedding." }
+        source: { $ref: "#/components/schemas/SearchIndexSource" }
+        refreshed_at: { type: string, format: date-time, nullable: true }
+    SearchIndexRefresh:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, status, embedder, chunks, embedded, source, refreshed_at, computed]
+      properties:
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        status:
+          type: string
+          enum: [missing, stale, ready]
+          description: "missing: never refreshed with this embedding model. stale: some current metadata has no embedding. ready: complete."
+        embedder: { type: string, description: "Provider, model and dimensions." }
+        chunks: { type: integer, minimum: 0, description: "Texts the current metadata produces." }
+        embedded: { type: integer, minimum: 0, description: "How many of them have an embedding." }
+        source: { $ref: "#/components/schemas/SearchIndexSource" }
+        refreshed_at: { type: string, format: date-time, nullable: true }
+        computed: { type: integer, minimum: 0, description: "Embeddings computed by this refresh; the rest were reused." }
     ValidateRequest:
       type: object
       additionalProperties: false

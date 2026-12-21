@@ -44,6 +44,8 @@ const (
 	CodeGenerationTimeout    Code = "generation_timeout"
 	CodeQuestionUnsupported  Code = "question_unsupported"
 	CodePromptBudgetExceeded Code = "prompt_budget_exceeded"
+	// Phase 07: the search index.
+	CodeEmbeddingFailed Code = "embedding_failed"
 )
 
 // AllCodes lists every code the gateway can emit.
@@ -55,6 +57,7 @@ func AllCodes() []Code {
 		CodeExecutionDisabled, CodeEngineUnavailable, CodeServiceUnavailable, CodeInternal,
 		CodeIntrospectionNotConfigured, CodeIntrospectionFailed, CodeSchemaNotRegistered, CodeGenerationFailed,
 		CodeGenerationTimeout, CodeQuestionUnsupported, CodePromptBudgetExceeded,
+		CodeEmbeddingFailed,
 	}
 }
 

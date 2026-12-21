@@ -21,7 +21,9 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
+	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/vocab"
 )
 
 // Versioning. The major API version is in the path; QB-API-Version lets a
@@ -54,6 +56,12 @@ type Deps struct {
 	// Schemas is the schema registry; nil (no metadata store) makes schema
 	// endpoints return 503.
 	Schemas schema.Registry
+	// Vocabulary stores registered terms; nil (no metadata store) makes
+	// vocabulary and search index endpoints return 503.
+	Vocabulary vocab.Store
+	// Indexer maintains search embeddings; nil (no embedding provider)
+	// makes search index endpoints return 503.
+	Indexer *retrieval.Indexer
 	// Discoverer performs gateway-side introspection; nil disables
 	// POST .../schema/discover (503).
 	Discoverer Discoverer
@@ -94,6 +102,10 @@ func (s *server) routes() []route {
 		{http.MethodGet, "/v1/datasources/{id}/schema/diff", auth.ScopeSchemaRead, s.diffSnapshots},
 		{http.MethodGet, "/v1/datasources/{id}/schema/overrides", auth.ScopeSchemaRead, s.getOverrides},
 		{http.MethodPut, "/v1/datasources/{id}/schema/overrides", auth.ScopeSchemaWrite, s.putOverrides},
+		{http.MethodGet, "/v1/datasources/{id}/vocabulary", auth.ScopeSchemaRead, s.getVocabulary},
+		{http.MethodPut, "/v1/datasources/{id}/vocabulary", auth.ScopeSchemaWrite, s.putVocabulary},
+		{http.MethodGet, "/v1/datasources/{id}/search-index", auth.ScopeSchemaRead, s.getSearchIndex},
+		{http.MethodPost, "/v1/datasources/{id}/search-index/refresh", auth.ScopeSchemaWrite, s.refreshSearchIndex},
 		{http.MethodPost, "/v1/queries/generate", auth.ScopeQueryGenerate, s.generate},
 		{http.MethodPost, "/v1/queries/validate", auth.ScopeQueryGenerate, s.validate},
 		{http.MethodPost, "/v1/queries/execute", auth.ScopeQueryExecute, s.execute},
