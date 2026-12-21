@@ -7,9 +7,10 @@
 # checks, Go integration tests, HTTP health and /v1 checks, the SDK smoke test
 # and the example host integration against the fake gateway, the model engine
 # (scripted fake provider) against the real metadata store, query execution
-# with its audit trail, the embedded example, persistence across a gateway
-# restart, and fail-closed readiness. The environment (and its throwaway API
-# key) is removed on exit unless QB_KEEP_ENV=1.
+# with its audit trail, a question answered with rows, the embedded example,
+# persistence across a gateway restart, and fail-closed readiness. The
+# environment (and its throwaway API key) is removed on exit unless
+# QB_KEEP_ENV=1.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 cd "$ROOT_DIR"
@@ -408,6 +409,27 @@ want="$(fixture_psql "$PROJECT" shop_fixture -At -c "SELECT id, status FROM shop
 [ "$got" = "$want" ] || fail "rows differ from the reference: got $got, want $want"
 echo "ok: 200, 3 of 5 rows (truncated), equal to the reference query: $(echo "$got" | tr '\n' ' ')"
 [ "$(run_ir "$EX_ID" sam "$secret")" = "422" ] || fail "forbidden column: $(cat "$IT_DIR/body.json")"
+
+log "pipeline (phase 12): a question answered with rows, by the scripted model"
+PIPE_ID="$(exec_ds pipeline-it env:QB_DSN_ALPHA_OUTFITTERS__SHOP)"
+ask() { # question; needs its answer in body.json
+  status_of "${hdr[@]}" -H "QB-Roles: support" -H "QB-Subject: pat" -X POST "$v1/queries/generate" \
+    -d '{"datasource_id":"'"$PIPE_ID"'","question":"'"$1"'","options":{"execute":true}}'
+}
+[ "$(ask "shipped orders")" = "403" ] && grep -q '"policy_required"' "$IT_DIR/body.json" || fail "generated and executed without a policy: $(cat "$IT_DIR/body.json")"
+curl -fsS "${hdr[@]}" -H "QB-Subject: admin" -X PUT "$v1/datasources/$PIPE_ID/policy" \
+  -d '{"revision":0,"policy":{"format":"qb.policy/v1","rules":[{"id":"support","roles":["support"],"resources":{"shop.orders":{"columns":["*"]}}}]}}' >/dev/null
+[ "$(ask "shipped orders")" = "200" ] || fail "question to rows: $(cat "$IT_DIR/body.json")"
+got="$(node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(r.mode!=="execution"||r.execution.status!=="ok")process.exit(1);console.log(r.execution.result.rows.map(c=>c.join("|")).join("\n"));console.error("stages: "+r.stages.map(s=>s.name).join(" "))' "$IT_DIR/body.json")" \
+  || fail "question to rows: $(cat "$IT_DIR/body.json")"
+want="$(fixture_psql "$PROJECT" shop_fixture -At -c "SELECT id, status, total_amount FROM shop.orders WHERE tenant_id = 'alpha_outfitters' AND status = 'shipped' ORDER BY id LIMIT 3")"
+[ "$got" = "$want" ] || fail "rows differ from the reference: got $got, want $want"
+[ "$(ask "total revenue")" = "200" ] && grep -q '"clarification_needed"' "$IT_DIR/body.json" && ! grep -q '"rows"' "$IT_DIR/body.json" || fail "clarification: $(cat "$IT_DIR/body.json")"
+trail="$(fixture_psql "$PROJECT" querybridge_meta -At -c "SELECT string_agg(event || ':' || coalesce(outcome, '-'), ' ' ORDER BY id) FROM qb_meta.execution_audit WHERE datasource_id = '$PIPE_ID'")"
+[ "$trail" = "refused:policy_required started:- finished:ok" ] || fail "audit: $trail"
+echo "ok: rows equal to the reference query; a clarification runs nothing; audit: $trail"
+
+log "execution: an unsafe role, and a gateway without credentials"
 ROOT_ID="$(exec_ds exec-root env:QB_DSN_ALPHA_OUTFITTERS__ROOT)"
 put_policy "$ROOT_ID"
 [ "$(run_ir "$ROOT_ID" sam "$plan")" = "502" ] && grep -q '"execution_failed"' "$IT_DIR/body.json" || fail "superuser accepted: $(cat "$IT_DIR/body.json")"

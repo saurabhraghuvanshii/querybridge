@@ -1,5 +1,5 @@
-// A stand-in for the gateway, for what the real one cannot do yet or on
-// demand: execution, live (not simulated) answers, errors and slow answers.
+// A stand-in for the gateway, for what the real one cannot do on
+// demand: live (not simulated) answers, errors and slow answers.
 //
 //   node e2e/stub-gateway.mjs <port>
 //
