@@ -1,5 +1,16 @@
 # API changelog
 
+## 1.0.0-draft.6 (phase 07)
+Additive. Existing clients keep working.
+- New endpoints:
+  - `GET` / `PUT /v1/datasources/{id}/vocabulary`: stored values and the words people use for them (`schema:read` / `schema:write`; `PUT` needs the current `revision`);
+  - `GET /v1/datasources/{id}/search-index`: freshness of the embeddings (`schema:read`);
+  - `POST /v1/datasources/{id}/search-index/refresh`: embeds what changed (`schema:write`). Both search-index endpoints return 503 when the gateway has no embedding provider.
+- `Generation`: new optional `retrieval` (`schema_scope`, `method`, `resources`, `vocabulary`): what the model was shown.
+- New error code `embedding_failed` (502). New warning codes `retrieval_degraded` and `search_index_stale`.
+- Behaviour: a schema too large for the prompt is now searched for the relevant part, so 422 `prompt_budget_exceeded` is rare unless the operator sets `QB_RETRIEVAL=off`. When nothing in a searched schema matches the question, the answer is 422 `question_unsupported`.
+- SDK: `getVocabulary`, `putVocabulary`, `getSearchIndex`, `refreshSearchIndex` (default deadline 135 s).
+
 ## 1.0.0-draft.5 (phase 06)
 Additive. Existing clients keep working.
 - `GenerateResponse`: new optional `generation` (`Generation`: `provider`, `model`, `prompt_version`, `calls`, `repairs`), set by the model engine. `engine` can now be `model`.

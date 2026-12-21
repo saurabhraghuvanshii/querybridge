@@ -1,6 +1,6 @@
 # ADR 0014 — LLM intent pipeline: provider abstraction, structured envelope, validation-driven repair
 
-Status: proposed (phase 06)
+Status: proposed (phase 06). Extended by [ADR 0015](0015-schema-and-vocabulary-retrieval.md): large schemas are now selected from instead of rejected, and the prompt is `intent/v2`.
 
 ## Context
 Phases 04–05 built a typed IR, a strict validator and a deterministic compiler. Generate still had no real engine: only `unavailable` (503) and a keyword-matching `fake`. Phase 06 adds the step that turns natural language into IR with a model. Several things can go wrong at this step:

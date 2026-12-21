@@ -1,8 +1,8 @@
 # Integrating with the QueryBridge API (v1, draft)
 
-The contract is [`api/openapi.yaml`](../../api/openapi.yaml). This page is the practical guide. Decisions: [ADR 0007](../adr/0007-api-key-and-principal-headers.md) (authentication), [ADR 0008](../adr/0008-versioned-api-contract-and-typed-errors.md) (versioning and errors), [ADR 0009](../adr/0009-deployment-modes-and-engines.md) (modes and engines), [ADR 0011](../adr/0011-schema-registry-and-introspection.md) (schema registry and introspection), [ADR 0014](../adr/0014-llm-intent-pipeline.md) (model engine).
+The contract is [`api/openapi.yaml`](../../api/openapi.yaml). This page is the practical guide. Decisions: [ADR 0007](../adr/0007-api-key-and-principal-headers.md) (authentication), [ADR 0008](../adr/0008-versioned-api-contract-and-typed-errors.md) (versioning and errors), [ADR 0009](../adr/0009-deployment-modes-and-engines.md) (modes and engines), [ADR 0011](../adr/0011-schema-registry-and-introspection.md) (schema registry and introspection), [ADR 0014](../adr/0014-llm-intent-pipeline.md) (model engine), [ADR 0015](../adr/0015-schema-and-vocabulary-retrieval.md) (retrieval and vocabulary).
 
-> **Current capability:** the contract, authentication, tenant isolation, datasource registration and the schema registry (introspection, versioned snapshots, diffs, overrides) are real. Generate and validate plan against the registered schema. They validate `qb.ir/v1` and compile it to parameterized PostgreSQL, scoped to the caller's tenant when the datasource has a `tenant_column`. The IR comes from the `unavailable` engine (production default, 503), the deterministic **fake** engine (`QB_ENGINE=fake`, `simulated: true`), or the **model** engine (`QB_ENGINE=model`). The model engine sends the complete effective schema and the question to a model provider: Anthropic, which needs `QB_LLM_ALLOW_EXTERNAL=true`, or the scripted `fake` provider (`simulated: true`). It repairs invalid answers a bounded number of times and fails closed. Its answers have not yet been evaluated against real questions.
+> **Current capability:** the contract, authentication, tenant isolation, datasource registration and the schema registry (introspection, versioned snapshots, diffs, overrides) are real. Generate and validate plan against the registered schema. They validate `qb.ir/v1` and compile it to parameterized PostgreSQL, scoped to the caller's tenant when the datasource has a `tenant_column`. The IR comes from the `unavailable` engine (production default, 503), the deterministic **fake** engine (`QB_ENGINE=fake`, `simulated: true`), or the **model** engine (`QB_ENGINE=model`). The model engine sends the effective schema (complete when small, otherwise the part that matches the question) and the question to a model provider: Anthropic, which needs `QB_LLM_ALLOW_EXTERNAL=true`, or the scripted `fake` provider (`simulated: true`). It repairs invalid answers a bounded number of times and fails closed. Its answers have not yet been evaluated against real questions.
 
 ## 1. Get an API key
 ```bash
@@ -59,6 +59,9 @@ A complete runnable walkthrough, including the rejection cases, is in [`sdk/type
 | `GET /v1/datasources/{id}/schema/snapshots/{version}` | `schema:read` | One version with its document |
 | `GET /v1/datasources/{id}/schema/diff?from=&to=` | `schema:read` | Structural diff; `to` defaults to the latest |
 | `GET`/`PUT /v1/datasources/{id}/schema/overrides` | `schema:read` / `schema:write` | Descriptions, synonyms, hidden objects, declared relationships. `PUT` needs the current `revision` (409 on conflict) |
+| `GET`/`PUT /v1/datasources/{id}/vocabulary` | `schema:read` / `schema:write` | Stored values and their aliases, with canonical IDs. `PUT` needs the current `revision` (409 on conflict) |
+| `GET /v1/datasources/{id}/search-index` | `schema:read` | Whether the embeddings match the current schema and vocabulary. 503 without an embedding provider |
+| `POST /v1/datasources/{id}/search-index/refresh` | `schema:write` | Embeds new or changed metadata. 502 `embedding_failed` keeps the previous index |
 
 Returned SQL is a single `SELECT` with typed positional placeholders only (`$2::numeric`). Values are in `parameters`, and `columns` describes the result. Bind the parameters with your driver; never interpolate them. Every identifier comes from the registry and is quoted.
 
@@ -93,6 +96,19 @@ const diff = await qb.diffSchema(ds.id, { from: 1 }); // what changed since vers
 ```
 Schema names, comments and check expressions are **untrusted metadata**. `hidden` curates what retrieval sees; it does not authorize anything (policy arrives in phase 10).
 
+**Teach it your vocabulary.** Enum labels are known from the schema. Register the values of other columns, and the words your users say for any value:
+```ts
+const voc = await qb.getVocabulary(ds.id);
+await qb.putVocabulary(ds.id, { revision: voc.revision, terms: [
+  { resource: "shop.orders", column: "status", value: "cancelled", aliases: ["called off"] },
+] });
+await qb.refreshSearchIndex(ds.id);   // only if the gateway has an embedding provider
+```
+- The gateway never reads your rows, so a value it was not told about is not known.
+- Terms for columns that no longer exist are kept, listed in `issues` and not used.
+- Run `refreshSearchIndex` after a schema, override or vocabulary change. Until then new metadata is found by its words only, and generate answers carry the `search_index_stale` warning. Hidden or deleted metadata stops matching at once, without a refresh.
+- `generation.retrieval` in the answer lists the resources and vocabulary the model was shown.
+
 ## 5. Errors
 `{"error":{"code","message","request_id","details":[{"field","reason"}]}}`. Branch on `code`:
 
@@ -104,7 +120,7 @@ Schema names, comments and check expressions are **untrusted metadata**. `hidden
 | 404 / 405 / 409 | `not_found`, `method_not_allowed`, `conflict`, `introspection_not_configured` (409), `schema_not_registered` (409) |
 | 413 / 415 | `payload_too_large` (64 KiB; snapshots 4 MiB; overrides 1 MiB), `unsupported_media_type` |
 | 422 | `question_unsupported`, `prompt_budget_exceeded` (generate, model engine) |
-| 502 | `introspection_failed`, `generation_failed` |
+| 502 | `introspection_failed`, `generation_failed`, `embedding_failed` |
 | 503 | `engine_unavailable`, `service_unavailable` |
 | 504 | `generation_timeout` |
 | 500 | `internal_error` |

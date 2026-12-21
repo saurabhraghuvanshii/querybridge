@@ -25,7 +25,10 @@ internal/credentials/     tenant-namespaced credential references (env:/file:)
 internal/ir/              qb.ir/v1 typed IR: strict parser, schema-aware validator, semantics (docs/ir)
 internal/llm/             model provider interface, typed failures, scripted fake provider
 internal/llm/claude/      Anthropic (Claude) provider on the official Go SDK
-internal/intent/          model engine: intent/v1 prompt, answer envelope, repair loop, retries, deadlines
+internal/embed/           embedder interface: offline hashing embedder, OpenAI-compatible client
+internal/vocab/           registered vocabulary, canonical IDs (Postgres + memory)
+internal/retrieval/       chunking, exact + BM25 + pgvector search, index refresh, recall fixture
+internal/intent/          model engine: intent/v2 prompt, schema selection, answer envelope, repair loop, retries, deadlines
 internal/pgsql/           deterministic IR -> parameterized PostgreSQL compiler (golden SQL in testdata/golden)
 internal/buildinfo/       version stamping
 test/integration/         DB-backed tests (build tag `integration`)
@@ -53,6 +56,9 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `go run ./cmd/querybridge ir validate -schema snapshot.json [-overrides o.json] plan.json` | validate a qb.ir/v1 plan offline (`-` reads stdin); prints `{valid, issues, warnings, ir (canonical), snapshot_sha256, effective_sha256}`; exit 1 when invalid |
 | `go test ./internal/ir -run '^$' -fuzz FuzzCheck -fuzztime 60s` | fuzz the IR parser/validator (not part of `make check`) |
 | `go test ./internal/ir -update` | regenerate `internal/ir/testdata/canonical/` after an intended change to the IR canonical form — review the diff |
+| `go test ./internal/retrieval -run TestRecall -v` | recall and prompt size of retrieval against the full schema, on the synthetic fixture. Set `QB_TEST_EMBED_BASE_URL` (loopback IP only), `QB_TEST_EMBED_MODEL` and `QB_TEST_EMBED_DIMENSIONS` to also measure a local embedding model |
+| `go test ./internal/retrieval -run '^$' -bench Retrieve` | lexical retrieval latency by schema size |
+| `go test ./internal/retrieval -run '^$' -fuzz FuzzRetrieve -fuzztime 60s` | fuzz tokenizing, chunking and ranking (not part of `make check`) |
 | `go test ./internal/pgsql -update` | regenerate `internal/pgsql/testdata/golden/*.sql` (SQL text, parameters, columns) after an intended compiler change — review every diff |
 | `QB_IT_GO_TEST_ARGS=-update scripts/integration.sh` | regenerate `test/integration/testdata/shop_schema.golden.json` after an intended fixture change — review the diff |
 
@@ -68,7 +74,7 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `QB_API_KEYS_FILE` | unset | JSON key file (hashes only). Unset ⇒ every `/v1` request is 401; invalid ⇒ startup aborts |
 | `QB_ENGINE` | `unavailable` | `unavailable` (503 `engine_unavailable`), `fake` (deterministic, `simulated: true`) or `model` (LLM pipeline, below) |
 | `QB_LLM_PROVIDER` | unset | `model` engine only, required: `anthropic` or `fake` |
-| `QB_LLM_ALLOW_EXTERNAL` | `false` | must be `true` for `anthropic`: every request sends the effective schema and the question to Anthropic |
+| `QB_LLM_ALLOW_EXTERNAL` | `false` | must be `true` for `anthropic`: every request sends the question and the effective schema, or the part that matches the question, to Anthropic |
 | `QB_LLM_MODEL` | `claude-opus-5-5` | provider model ID |
 | `QB_LLM_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
 | `QB_LLM_MAX_TOKENS` | `16000` | per response, 256–128000 |
@@ -76,15 +82,28 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `QB_LLM_ATTEMPT_TIMEOUT` | `45s` | one provider call; ≤ `QB_LLM_TIMEOUT` |
 | `QB_LLM_MAX_REPAIRS` | `2` | rejected answers sent back for repair, 0–5 |
 | `QB_LLM_MAX_RETRIES` | `2` | retries per call after rate limits, outages or attempt timeouts, 0–5 |
-| `QB_LLM_MAX_PROMPT_BYTES` | `262144` | system prompt budget (16 KiB–4 MiB); larger schemas get 422 `prompt_budget_exceeded` |
+| `QB_LLM_MAX_PROMPT_BYTES` | `262144` | system prompt budget (16 KiB–4 MiB); schemas over it are searched for the relevant part, or get 422 `prompt_budget_exceeded` with `QB_RETRIEVAL=off` |
 | `QB_LLM_BASE_URL` | unset | provider endpoint override; https only (http for loopback) |
 | `QB_LLM_FAKE_SCRIPT` | unset | absolute path of a scripted reply file for the `fake` provider (example: `test/integration/testdata/fake_model_script.json`) |
 | `ANTHROPIC_API_KEY` | unset | read by the Anthropic SDK itself (or use an `ant auth login` profile); never logged |
+| `QB_RETRIEVAL` | `auto` | `model` engine: `auto` (whole schema when small, otherwise the matching part), `always` (always select) or `off` (always whole) |
+| `QB_RETRIEVAL_FULL_SCHEMA_BYTES` | `65536` | largest rendered schema `auto` sends whole |
+| `QB_RETRIEVAL_MAX_RESOURCES` | `8` | tables and views selected per question |
+| `QB_EMBED_PROVIDER` | `none` | `none` (lexical search only), `local` (offline; compares spelling, not meaning; for tests) or `openai` (any OpenAI-compatible `/embeddings` endpoint) |
+| `QB_EMBED_BASE_URL` | unset | `openai` only, required; https, or http on loopback |
+| `QB_EMBED_ALLOW_EXTERNAL` | `false` | must be `true` for any non-loopback URL: metadata, vocabulary and questions are sent there |
+| `QB_EMBED_MODEL`, `QB_EMBED_DIMENSIONS` | unset | `openai` only, required; answers with another vector size are rejected |
+| `QB_EMBED_API_KEY` | unset | `openai` only; never logged |
+| `QB_EMBED_QUERY_TIMEOUT` | `3s` | embedding and searching one question; on failure the search is lexical |
+| `QB_EMBED_REFRESH_TIMEOUT` | `2m` | one index refresh |
 | `QB_CREDENTIALS_DIR` | unset | absolute directory for `file:<tenant>/<name>` introspection DSNs |
 | `QB_INTROSPECTION_TIMEOUT` | `30s` | bound for one gateway-side discovery (≤ 5m) |
 | `QB_DSN_<TENANT>__<NAME>` | unset | operator-provided introspection DSNs referenced as `env:QB_DSN_…`; compose sets `QB_DSN_ALPHA_OUTFITTERS__SHOP` (read-only fixture role) |
 
 Durations must be positive and ≤ 5m. Invalid values abort startup with every error listed.
+
+### pgvector and existing local databases
+Migration 0004 stores embeddings in pgvector columns, so the metadata role needs the extension and `USAGE` on its schema. New databases get both from `fixtures/postgres/sql/02_metadata.sql`. For a dev volume created before phase 07, run `make reset-db` (destroys local data), or once as superuser on `querybridge_meta`: `GRANT USAGE ON SCHEMA public TO qb_meta;`.
 
 ## HTTP endpoints
 `/v1` endpoints, authentication and errors: see [docs/api/README.md](api/README.md) and `api/openapi.yaml`.
