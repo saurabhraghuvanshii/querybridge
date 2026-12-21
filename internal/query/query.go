@@ -91,6 +91,9 @@ type Retrieval struct {
 	// Resources lists the selected resources, best match first; empty when
 	// the scope is full.
 	Resources []string `json:"resources"`
+	// Joined lists the members of Resources that did not match the question
+	// themselves: they connect the others or are what those refer to.
+	Joined []string `json:"joined"`
 	// Vocabulary lists the values offered to the model.
 	Vocabulary []VocabularyMatch `json:"vocabulary"`
 }

@@ -33,6 +33,7 @@ import (
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
+	"github.com/saurabhraghuvanshii/querybridge/internal/graph"
 	"github.com/saurabhraghuvanshii/querybridge/internal/ir"
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
@@ -201,7 +202,7 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 	defer cancel()
 
 	r := &run{model: e.p.Model()}
-	system, vocabulary, err := e.prepare(ctx, in, r, started)
+	pr, err := e.prepare(ctx, in, r, started)
 	if err != nil {
 		return query.GenerateResponse{}, err
 	}
@@ -209,7 +210,7 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 	if o := in.Request.Options; o != nil && o.MaxRows != nil {
 		maxRows = *o.MaxRows
 	}
-	req := llm.Request{System: system, Messages: []llm.Message{questionMessage(in.Request.Question, maxRows, vocabulary)},
+	req := llm.Request{System: pr.system, Messages: []llm.Message{questionMessage(in.Request.Question, maxRows, pr.vocabulary, pr.joins)},
 		OutputSchema: outputSchema, MaxTokens: e.c.MaxTokens}
 
 	for {
@@ -243,6 +244,7 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 				e.log(in, r, started, "ok")
 				out := e.response(in, r)
 				out.Status, out.IR = query.StatusOK, plan.IR
+				out.Warnings = append(out.Warnings, joinWarnings(pr.graph, pr.evidence, plan.IR)...)
 				return out, nil
 			}
 			issues = plan.Issues
@@ -261,13 +263,22 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 	}
 }
 
-// prepare builds the system prompt and picks vocabulary for the question.
+// prepared is what one question needs before the first model call.
+type prepared struct {
+	system     string
+	vocabulary []retrieval.VocabularyHit
+	joins      []retrieval.Connection
+	graph      *graph.Graph
+	evidence   graph.Evidence
+}
+
+// prepare builds the system prompt and picks vocabulary and joins.
 // It records in r what the model will be shown.
-func (e *Engine) prepare(ctx context.Context, in query.GenerateInput, r *run, started time.Time) (string, []retrieval.VocabularyHit, error) {
+func (e *Engine) prepare(ctx context.Context, in query.GenerateInput, r *run, started time.Time) (prepared, error) {
 	c := e.c.Retrieval
 	full, err := RenderSchema(in.Schema, in.Datasource.TenantColumn)
 	if err != nil {
-		return "", nil, err
+		return prepared{}, err
 	}
 	system, fullErr := promptFor(full, e.c.MaxPromptBytes)
 	selected := c.Mode == RetrievalAlways || c.Mode == RetrievalAuto && (len(full) > c.FullSchemaBytes || fullErr != nil)
@@ -280,9 +291,11 @@ func (e *Engine) prepare(ctx context.Context, in query.GenerateInput, r *run, st
 	res, err := rt.Retrieve(ctx, retrieval.Request{Scope: retrieval.Scope{Tenant: in.Principal.Tenant, DatasourceID: in.Datasource.ID},
 		Schema: in.Schema, Entries: in.Vocabulary, TenantColumn: in.Datasource.TenantColumn, Question: in.Request.Question})
 	if err != nil {
-		return "", nil, e.fail(in, r, started, err)
+		return prepared{}, e.fail(in, r, started, err)
 	}
-	r.retrieval = query.Retrieval{SchemaScope: query.SchemaScopeFull, Method: res.Method, Resources: []string{},
+	g := graph.New(in.Schema, in.Datasource.TenantColumn)
+	out := prepared{graph: g, evidence: res.Evidence(in.Request.Question, in.Datasource.TenantColumn)}
+	r.retrieval = query.Retrieval{SchemaScope: query.SchemaScopeFull, Method: res.Method, Resources: []string{}, Joined: []string{},
 		Vocabulary: []query.VocabularyMatch{}}
 	for _, w := range res.Warnings {
 		msg := "the search index is out of date for this datasource; recent metadata was matched by words only"
@@ -293,18 +306,21 @@ func (e *Engine) prepare(ctx context.Context, in query.GenerateInput, r *run, st
 	}
 	if !selected {
 		if fullErr != nil {
-			return "", nil, e.overBudget(in, fullErr)
+			return prepared{}, e.overBudget(in, fullErr)
 		}
 		// Merely similar values add nothing to a complete schema.
 		exact := slices.DeleteFunc(res.Vocabulary, func(v retrieval.VocabularyHit) bool { return v.Match == retrieval.MatchSimilar })
-		return system, r.offer(exact, in.Schema), nil
+		out.system, out.vocabulary = system, r.offer(exact, in.Schema)
+		out.joins = retrieval.Connections(g, res, out.evidence, func(string) bool { return true })
+		return out, nil
 	}
 	if len(res.Resources) == 0 {
 		e.log(in, r, started, "no_matching_schema")
-		return "", nil, apierror.New(http.StatusUnprocessableEntity, apierror.CodeQuestionUnsupported,
+		return prepared{}, apierror.New(http.StatusUnprocessableEntity, apierror.CodeQuestionUnsupported,
 			"nothing in this datasource matches the question; try naming the data you are looking for")
 	}
 	r.retrieval.SchemaScope = query.SchemaScopeSelected
+	res = retrieval.Expand(g, res, out.evidence)
 	// Drop the weakest matches until the prompt fits.
 	for n := min(c.MaxResources, len(res.Resources)); ; n-- {
 		sub := retrieval.Subset(in.Schema, res, n, maxSelectedColumns)
@@ -312,11 +328,17 @@ func (e *Engine) prepare(ctx context.Context, in query.GenerateInput, r *run, st
 		if err == nil {
 			for _, rs := range res.Resources[:n] {
 				r.retrieval.Resources = append(r.retrieval.Resources, rs.ID)
+				if rs.Joined {
+					r.retrieval.Joined = append(r.retrieval.Joined, rs.ID)
+				}
 			}
-			return system, r.offer(res.Vocabulary, sub), nil
+			out.system, out.vocabulary = system, r.offer(res.Vocabulary, sub)
+			out.joins = retrieval.Connections(g, res, out.evidence,
+				func(id string) bool { return slices.Contains(r.retrieval.Resources, id) })
+			return out, nil
 		}
 		if _, ok := errors.AsType[*BudgetError](err); !ok || n == 1 {
-			return "", nil, e.overBudget(in, err)
+			return prepared{}, e.overBudget(in, err)
 		}
 	}
 }
@@ -457,7 +479,7 @@ func (e *Engine) log(in query.GenerateInput, r *run, started time.Time, outcome 
 		"provider", e.p.Name(), "model", r.model, "prompt_version", PromptVersion, "outcome", outcome,
 		"calls", r.calls, "repairs", r.repairs, "last_issues", r.issues,
 		"schema_scope", r.retrieval.SchemaScope, "retrieval_method", r.retrieval.Method,
-		"resources_selected", len(r.retrieval.Resources), "vocabulary_offered", len(r.retrieval.Vocabulary),
+		"resources_selected", len(r.retrieval.Resources), "resources_joined", len(r.retrieval.Joined), "vocabulary_offered", len(r.retrieval.Vocabulary),
 		"input_tokens", r.usage.InputTokens, "output_tokens", r.usage.OutputTokens,
 		"cache_read_tokens", r.usage.CacheReadTokens, "duration_ms", time.Since(started).Milliseconds())
 }

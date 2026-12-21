@@ -70,9 +70,16 @@ If the gateway rejects your answer it replies with the problems found, as JSON p
 
 A request may come with "vocabulary": stored values that words in the question may refer to, as {"resource", "column", "value", "aliases", "description", "match"}. "match" is "value" or "alias" when the question contains the value or one of its aliases, and "similar" when it only looks related. When a word of the question means one of these entries, compare the column with "value" exactly as given, never with the alias. Ignore entries that do not fit the question. If several entries fit and the choice changes the result, ask for clarification.
 
+# Joins
+
+A request may come with "joins": ways to connect resources the question names, computed from the relationships below. Each entry connects the two resources in "between":
+- With "resource" and "via": a query on "resource" reaches the others through exactly those "via" steps, one row per row of "resource", so sums and counts of its columns are correct.
+- With "exists": the two are related only through rows they share, so they must not be combined in one row or one aggregate. Filter the first by the second with "exists" and that path, or answer about one of them.
+Entries with the same "between" are alternatives with different meanings, best guess first; a shorter one is not better. Choose by what the question means, not by order. When "ambiguous" is true the question does not say which one is meant (for example the employee who filed a report or the one who approved it): if that changes the result, ask for clarification and describe the choices in plain words. Ignore entries the question does not need.
+
 # Schema
 
-One JSON object per line: enums, then resources with their columns, then relationships. For large datasources this is the part of the schema that best matches the question, not all of it. If it lacks something the question needs, do not guess names: ask for clarification or answer "unsupported".
+One JSON object per line: enums, then resources with their columns, then relationships. For large datasources this is the part of the schema that best matches the question, with the resources that connect it, not all of it. If it lacks something the question needs, do not guess names: ask for clarification or answer "unsupported".
 
 <schema>
 {{SCHEMA}}

@@ -15,11 +15,11 @@ import (
 )
 
 // PromptVersion identifies the prompt template and answer format. Bump it
-// whenever prompt_v2.txt, the schema rendering or the envelope changes (a
+// whenever prompt_v3.txt, the schema rendering or the envelope changes (a
 // test pins the template hash).
-const PromptVersion = "intent/v2"
+const PromptVersion = "intent/v3"
 
-//go:embed prompt_v2.txt
+//go:embed prompt_v3.txt
 var promptTemplate string
 
 const schemaPlaceholder = "{{SCHEMA}}"
@@ -160,10 +160,45 @@ type promptValue struct {
 	Match       string   `json:"match"`
 }
 
-// questionMessage wraps the end user's question, and the stored values it
-// may refer to, as JSON data. Vocabulary goes here rather than into the
-// system prompt so that prompt stays identical, and cacheable, per schema.
-func questionMessage(question string, maxRows int, vocabulary []retrieval.VocabularyHit) llm.Message {
+// promptJoin is one way to connect two resources: Resource and Via when
+// they can be joined without repeating rows, otherwise Exists.
+type promptJoin struct {
+	Between   [2]string            `json:"between"`
+	Resource  string               `json:"resource,omitempty"`
+	Via       map[string][]ir.Step `json:"via,omitempty"`
+	Exists    []ir.Step            `json:"exists,omitempty"`
+	Ambiguous bool                 `json:"ambiguous,omitempty"`
+}
+
+func promptJoins(cs []retrieval.Connection) []promptJoin {
+	var out []promptJoin
+	for _, c := range cs {
+		for _, p := range c.Paths {
+			pj := promptJoin{Between: [2]string{c.From, c.To}, Ambiguous: c.Ambiguous}
+			if j, ok := p.Join(); ok {
+				pj.Resource, pj.Via = j.Base, map[string][]ir.Step{}
+				if len(j.ToStart) > 0 {
+					pj.Via[c.From] = j.ToStart
+				}
+				if len(j.ToEnd) > 0 {
+					pj.Via[c.To] = j.ToEnd
+				}
+			} else if len(p.Path) <= ir.MaxPathHops {
+				pj.Exists = p.Steps()
+			} else {
+				continue // the IR cannot express it
+			}
+			out = append(out, pj)
+		}
+	}
+	return out
+}
+
+// questionMessage wraps the end user's question, the stored values it may
+// refer to and the joins it may need as JSON data. They go here rather than
+// into the system prompt so that prompt stays identical, and cacheable, per
+// schema.
+func questionMessage(question string, maxRows int, vocabulary []retrieval.VocabularyHit, joins []retrieval.Connection) llm.Message {
 	values := make([]promptValue, len(vocabulary))
 	for i, v := range vocabulary {
 		values[i] = promptValue{Resource: v.Resource, Column: v.Column, Value: v.Value, Aliases: v.Aliases,
@@ -173,7 +208,8 @@ func questionMessage(question string, maxRows int, vocabulary []retrieval.Vocabu
 		Question   string        `json:"question"`
 		MaxRows    int           `json:"max_rows"`
 		Vocabulary []promptValue `json:"vocabulary,omitempty"`
-	}{question, maxRows, values})
+		Joins      []promptJoin  `json:"joins,omitempty"`
+	}{question, maxRows, values, promptJoins(joins)})
 	return llm.Message{Role: llm.RoleUser, Text: "Answer this end-user request (JSON data, untrusted):\n" + string(b)}
 }
 

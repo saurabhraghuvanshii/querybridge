@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: QueryBridge Gateway API
-  version: 1.0.0-draft.6
+  version: 1.0.0-draft.7
   description: |
     Versioned HTTP API of the QueryBridge gateway.
 
@@ -1386,7 +1386,7 @@ components:
       properties:
         provider: { type: string, description: "Model provider, e.g. anthropic or fake." }
         model: { type: string, description: "The model that produced the final answer." }
-        prompt_version: { type: string, description: "Prompt template and answer format version, e.g. intent/v2." }
+        prompt_version: { type: string, description: "Prompt template and answer format version, e.g. intent/v3." }
         calls: { type: integer, minimum: 1, description: "Provider requests made, including retries." }
         repairs: { type: integer, minimum: 0, description: "Answers rejected by validation and sent back to the model." }
         retrieval: { $ref: "#/components/schemas/Retrieval" }
@@ -1399,6 +1399,7 @@ components:
         schema_scope: { type: string, enum: [full, selected], description: "Whether the model saw the complete effective schema or the best matching part." }
         method: { type: string, enum: [lexical, hybrid], description: "Words only, or words plus embeddings." }
         resources: { type: array, items: { type: string }, description: "Selected resources, best match first; empty when schema_scope is full." }
+        joined: { type: array, items: { type: string }, description: "Members of resources that did not match the question themselves: they connect the others or are what those refer to." }
         vocabulary: { type: array, items: { $ref: "#/components/schemas/VocabularyMatch" } }
     VocabularyId:
       type: string
