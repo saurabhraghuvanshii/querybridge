@@ -110,6 +110,10 @@ func dsID(name string) string {
 	return "ds_" + hex.EncodeToString(s[:16])
 }
 
+// groupOf puts about 20 chunks in a group: a table with its columns. The
+// datasources overlap, as those of tenants with the same application do.
+func groupOf(ds string, i int) int { return i/20 + int(ds[3]) }
+
 func shaOf(ds string, i int) string {
 	s := sha256.Sum256([]byte(ds + "/" + strconv.Itoa(i)))
 	return hex.EncodeToString(s[:])
@@ -145,18 +149,19 @@ func (b *bench) vectors() (any, []string, error) {
 	defer meta.Close()
 	store := retrieval.NewPGStore(meta)
 
-	// Questions about random groups. The exact answers are the reference.
-	questions := make([][]float32, queries)
-	for i := range questions {
-		questions[i] = c.near(c.rng.IntN(len(c.centers)))
-	}
+	// Questions about something the datasource has. The exact answers are the
+	// reference.
+	questions := map[string][][]float32{}
 	allowed := map[string][]string{}
 	truth := map[string][][]string{}
 	for _, ds := range measured {
 		for i := range sizes[ds] {
 			allowed[ds] = append(allowed[ds], shaOf(ds, i))
 		}
-		for _, q := range questions {
+		for range queries {
+			questions[ds] = append(questions[ds], c.near(groupOf(ds, c.rng.IntN(sizes[ds]))))
+		}
+		for _, q := range questions[ds] {
 			hits, _, err := store.Search(b.ctx, retrieval.Scope{Tenant: benchTenant, DatasourceID: dsID(ds)}, embedderID, q, allowed[ds], topK)
 			if err != nil {
 				return nil, nil, err
@@ -171,8 +176,8 @@ func (b *bench) vectors() (any, []string, error) {
 
 	run := func(method, ds string, n int, search func(q []float32) ([]string, error), plan string) error {
 		var got [][]string
-		d, err := timed(len(questions), func(i int) error {
-			ids, err := search(questions[i])
+		d, err := timed(queries, func(i int) error {
+			ids, err := search(questions[ds][i])
 			got = append(got, ids)
 			return err
 		})
@@ -217,8 +222,8 @@ func (b *bench) vectors() (any, []string, error) {
 				{"exact as of phase 07", perRowQuery},
 				{"exact without the allowed list", noListQuery},
 			} {
-				if v.method == "exact as of phase 07" && sizes[ds] > 10_000 {
-					continue // seconds per query; the smaller ones show it
+				if v.sql == perRowQuery && (sizes[ds] > 10_000 || sizes[ds] == 10_000 && n > 1) {
+					continue // half a second and more per question
 				}
 				if err := run(v.method, ds, n, func(q []float32) ([]string, error) {
 					args := []any{benchTenant, dsID(ds), embedderID, literal(q)}
@@ -277,7 +282,7 @@ func (b *bench) vectors() (any, []string, error) {
 					if ix.only != "" && ds != ix.only {
 						continue
 					}
-					if err := b.ann(cfg.settings, dsID(ds), questions[0], allowed[ds], func(search func([]float32) ([]string, error), plan string) error {
+					if err := b.ann(cfg.settings, dsID(ds), questions[ds][0], allowed[ds], func(search func([]float32) ([]string, error), plan string) error {
 						return run(cfg.method, ds, n, search, plan)
 					}); err != nil {
 						return nil, nil, err
@@ -293,7 +298,7 @@ func (b *bench) vectors() (any, []string, error) {
 		return nil, nil, err
 	}
 	return res, []string{
-		"vectors are synthetic: 2000 random directions, each chunk near one of them. Recall on real embeddings can differ",
+		"vectors are synthetic: 2000 random directions, 20 chunks near each, and every question is near one that its datasource has. Recall on real embeddings can differ",
 		"one client, one query at a time; latency is measured at the client and includes sending the parameters",
 		"every method gets the same list of allowed chunks, which the gateway needs for permissions and freshness",
 		"approximate methods were forced to use their index (sorting switched off); plan names the scan that was used",
@@ -324,8 +329,7 @@ func (b *bench) loadVectors(c *corpus, sizes map[string]int) error {
 		r, w := io.Pipe()
 		go func() {
 			for i := range sizes[ds] {
-				// About 20 chunks per group: a table with its columns.
-				if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", benchTenant, dsID(ds), embedderID, shaOf(ds, i), literal(c.near(i/20+len(ds)*int(ds[3])))); err != nil {
+				if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", benchTenant, dsID(ds), embedderID, shaOf(ds, i), literal(c.near(groupOf(ds, i)))); err != nil {
 					return
 				}
 			}
