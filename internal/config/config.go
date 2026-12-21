@@ -40,12 +40,34 @@ const (
 	EnvLLMMaxRetries     = "QB_LLM_MAX_RETRIES"
 	EnvLLMMaxPromptBytes = "QB_LLM_MAX_PROMPT_BYTES"
 	EnvLLMFakeScript     = "QB_LLM_FAKE_SCRIPT"
+
+	// Schema retrieval for the model engine.
+	EnvRetrieval                = "QB_RETRIEVAL"
+	EnvRetrievalFullSchemaBytes = "QB_RETRIEVAL_FULL_SCHEMA_BYTES"
+	EnvRetrievalMaxResources    = "QB_RETRIEVAL_MAX_RESOURCES"
+
+	// Embeddings for the search index.
+	EnvEmbedProvider       = "QB_EMBED_PROVIDER"
+	EnvEmbedModel          = "QB_EMBED_MODEL"
+	EnvEmbedDimensions     = "QB_EMBED_DIMENSIONS"
+	EnvEmbedBaseURL        = "QB_EMBED_BASE_URL"
+	EnvEmbedAPIKey         = "QB_EMBED_API_KEY"
+	EnvEmbedAllowExternal  = "QB_EMBED_ALLOW_EXTERNAL"
+	EnvEmbedQueryTimeout   = "QB_EMBED_QUERY_TIMEOUT"
+	EnvEmbedRefreshTimeout = "QB_EMBED_REFRESH_TIMEOUT"
 )
 
 // Model providers (QB_LLM_PROVIDER).
 const (
 	LLMProviderAnthropic = "anthropic"
 	LLMProviderFake      = "fake"
+)
+
+// Embedding providers (QB_EMBED_PROVIDER).
+const (
+	EmbedProviderNone   = "none"
+	EmbedProviderLocal  = "local"
+	EmbedProviderOpenAI = "openai"
 )
 
 // Engine names (mirrors package query; duplicated to keep config dependency-free).
@@ -73,6 +95,13 @@ const (
 	DefaultLLMMaxRepairs     = 2
 	DefaultLLMMaxRetries     = 2
 	DefaultLLMMaxPromptBytes = 256 << 10
+
+	DefaultRetrieval                = "auto"
+	DefaultRetrievalFullSchemaBytes = 64 << 10
+	DefaultRetrievalMaxResources    = 8
+	DefaultEmbedQueryTimeout        = 3 * time.Second
+	DefaultEmbedRefreshTimeout      = 2 * time.Minute
+	maxEmbedDimensions              = 4096
 )
 
 // ErrInvalid is the sentinel wrapped by every configuration validation error.
@@ -106,6 +135,23 @@ type Config struct {
 	IntrospectionTimeout time.Duration
 	// LLM configures the model engine; only read when Engine is model.
 	LLM LLMConfig
+	// Embed configures the search index.
+	Embed EmbedConfig
+}
+
+// EmbedConfig configures the embedding provider.
+type EmbedConfig struct {
+	Provider   string
+	Model      string
+	Dimensions int
+	BaseURL    string
+	APIKey     string // secret: never logged
+	// External is true when BaseURL is not a loopback address. It needs the
+	// operator's explicit approval (QB_EMBED_ALLOW_EXTERNAL), because schema
+	// metadata, vocabulary and questions are sent there.
+	External       bool
+	QueryTimeout   time.Duration
+	RefreshTimeout time.Duration
 }
 
 // LLMConfig configures the model engine and its provider. Provider
@@ -126,6 +172,10 @@ type LLMConfig struct {
 	MaxRetries     int
 	MaxPromptBytes int
 	FakeScript     string
+
+	Retrieval                string // auto, always or off
+	RetrievalFullSchemaBytes int
+	RetrievalMaxResources    int
 }
 
 // Lookup abstracts os.LookupEnv so tests can inject environments.
@@ -165,6 +215,10 @@ func Load(lookup Lookup) (Config, error) {
 		errs = append(errs, &FieldError{EnvEngine, "must be unavailable, fake or model"})
 	}
 
+	var embedErrs []error
+	cfg.Embed, embedErrs = loadEmbed(get)
+	errs = append(errs, embedErrs...)
+
 	if _, port, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {
 		errs = append(errs, &FieldError{EnvHTTPAddr, "must be host:port"})
 	} else if p, err := strconv.Atoi(port); err != nil || p < 0 || p > 65535 {
@@ -183,29 +237,12 @@ func Load(lookup Lookup) (Config, error) {
 		errs = append(errs, &FieldError{EnvLogLevel, "must be one of debug, info, warn, error"})
 	}
 
-	durations := []struct {
-		key string
-		def time.Duration
-		dst *time.Duration
-	}{
+	errs = append(errs, loadDurations(get, []durationSetting{
 		{EnvShutdownTimeout, DefaultShutdownTimeout, &cfg.ShutdownTimeout},
 		{EnvReadinessTimeout, DefaultReadinessTimeout, &cfg.ReadinessTimeout},
 		{EnvReadHeaderTimeout, DefaultReadHeaderTimeout, &cfg.ReadHeaderTimeout},
 		{EnvIntrospectTimeout, DefaultIntrospectionTimeout, &cfg.IntrospectionTimeout},
-	}
-	for _, d := range durations {
-		raw := get(d.key, "")
-		if raw == "" {
-			*d.dst = d.def
-			continue
-		}
-		v, err := time.ParseDuration(raw)
-		if err != nil || v <= 0 || v > maxTimeout {
-			errs = append(errs, &FieldError{d.key, "must be a positive duration no greater than 5m"})
-			continue
-		}
-		*d.dst = v
-	}
+	})...)
 
 	if len(errs) > 0 {
 		return Config{}, errors.Join(errs...)
@@ -221,13 +258,16 @@ func loadLLM(get func(key, def string) string) (LLMConfig, []error) {
 		Effort:     strings.ToLower(get(EnvLLMEffort, DefaultLLMEffort)),
 		BaseURL:    get(EnvLLMBaseURL, ""),
 		FakeScript: get(EnvLLMFakeScript, ""),
+		Retrieval:  strings.ToLower(get(EnvRetrieval, DefaultRetrieval)),
 	}
-	switch strings.ToLower(get(EnvLLMAllowExternal, "false")) {
-	case "true", "1", "yes":
-		c.AllowExternal = true
-	case "false", "0", "no":
+	switch c.Retrieval {
+	case "auto", "always", "off":
 	default:
-		errs = append(errs, &FieldError{EnvLLMAllowExternal, "must be true or false"})
+		errs = append(errs, &FieldError{EnvRetrieval, "must be auto, always or off"})
+	}
+	var err error
+	if c.AllowExternal, err = parseBool(get(EnvLLMAllowExternal, "false")); err != nil {
+		errs = append(errs, &FieldError{EnvLLMAllowExternal, err.Error()})
 	}
 	switch c.Provider {
 	case LLMProviderAnthropic:
@@ -266,6 +306,8 @@ func loadLLM(get func(key, def string) string) (LLMConfig, []error) {
 		{EnvLLMMaxRepairs, DefaultLLMMaxRepairs, 0, 5, &c.MaxRepairs},
 		{EnvLLMMaxRetries, DefaultLLMMaxRetries, 0, 5, &c.MaxRetries},
 		{EnvLLMMaxPromptBytes, DefaultLLMMaxPromptBytes, 16 << 10, 4 << 20, &c.MaxPromptBytes},
+		{EnvRetrievalFullSchemaBytes, DefaultRetrievalFullSchemaBytes, 1, 4 << 20, &c.RetrievalFullSchemaBytes},
+		{EnvRetrievalMaxResources, DefaultRetrievalMaxResources, 1, 100, &c.RetrievalMaxResources},
 	}
 	for _, n := range ints {
 		raw := get(n.key, "")
@@ -280,15 +322,25 @@ func loadLLM(get func(key, def string) string) (LLMConfig, []error) {
 		}
 		*n.dst = v
 	}
-	durs := []struct {
-		key string
-		def time.Duration
-		dst *time.Duration
-	}{
+	errs = append(errs, loadDurations(get, []durationSetting{
 		{EnvLLMTimeout, DefaultLLMTimeout, &c.Timeout},
 		{EnvLLMAttemptTimeout, DefaultLLMAttemptTimeout, &c.AttemptTimeout},
+	})...)
+	if c.AttemptTimeout > c.Timeout {
+		errs = append(errs, &FieldError{EnvLLMAttemptTimeout, "must not exceed " + EnvLLMTimeout})
 	}
-	for _, d := range durs {
+	return c, errs
+}
+
+type durationSetting struct {
+	key string
+	def time.Duration
+	dst *time.Duration
+}
+
+func loadDurations(get func(key, def string) string, settings []durationSetting) []error {
+	var errs []error
+	for _, d := range settings {
 		raw := get(d.key, "")
 		if raw == "" {
 			*d.dst = d.def
@@ -301,10 +353,67 @@ func loadLLM(get func(key, def string) string) (LLMConfig, []error) {
 		}
 		*d.dst = v
 	}
-	if c.AttemptTimeout > c.Timeout {
-		errs = append(errs, &FieldError{EnvLLMAttemptTimeout, "must not exceed " + EnvLLMTimeout})
+	return errs
+}
+
+func parseBool(raw string) (bool, error) {
+	switch strings.ToLower(raw) {
+	case "true", "1", "yes":
+		return true, nil
+	case "false", "0", "no":
+		return false, nil
+	}
+	return false, errors.New("must be true or false")
+}
+
+func loadEmbed(get func(key, def string) string) (EmbedConfig, []error) {
+	c := EmbedConfig{Provider: strings.ToLower(get(EnvEmbedProvider, EmbedProviderNone))}
+	errs := loadDurations(get, []durationSetting{
+		{EnvEmbedQueryTimeout, DefaultEmbedQueryTimeout, &c.QueryTimeout},
+		{EnvEmbedRefreshTimeout, DefaultEmbedRefreshTimeout, &c.RefreshTimeout},
+	})
+	allow, err := parseBool(get(EnvEmbedAllowExternal, "false"))
+	if err != nil {
+		errs = append(errs, &FieldError{EnvEmbedAllowExternal, err.Error()})
+	}
+	switch c.Provider {
+	case EmbedProviderNone, EmbedProviderLocal:
+		return c, errs
+	case EmbedProviderOpenAI:
+	default:
+		return c, append(errs, &FieldError{EnvEmbedProvider, "must be none, local or openai"})
+	}
+	c.Model, c.BaseURL, c.APIKey = get(EnvEmbedModel, ""), get(EnvEmbedBaseURL, ""), get(EnvEmbedAPIKey, "")
+	if !validEmbedModel(c.Model) {
+		errs = append(errs, &FieldError{EnvEmbedModel, "is required: 1-100 characters of letters, digits, '.', '-', '_', ':', '@' or '/'"})
+	}
+	if c.Dimensions, err = strconv.Atoi(get(EnvEmbedDimensions, "")); err != nil || c.Dimensions < 1 || c.Dimensions > maxEmbedDimensions {
+		errs = append(errs, &FieldError{EnvEmbedDimensions,
+			fmt.Sprintf("is required: the model's vector size, an integer between 1 and %d", maxEmbedDimensions)})
+	}
+	if strings.ContainsFunc(c.APIKey, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		errs = append(errs, &FieldError{EnvEmbedAPIKey, "must be printable ASCII without spaces"})
+	}
+	if c.BaseURL == "" {
+		return c, append(errs, &FieldError{EnvEmbedBaseURL, "is required, e.g. http://127.0.0.1:11434/v1"})
+	}
+	if err := validateBaseURL(c.BaseURL); err != nil {
+		return c, append(errs, &FieldError{EnvEmbedBaseURL, err.Error()})
+	}
+	u, _ := url.Parse(c.BaseURL) // validated above
+	c.External = !isLoopback(u.Hostname())
+	if c.External && !allow {
+		errs = append(errs, &FieldError{EnvEmbedAllowExternal,
+			"must be true for an embedding server that is not on this host: schema metadata, vocabulary and end-user questions are sent to it"})
 	}
 	return c, errs
+}
+
+// validEmbedModel also accepts "/", as in Hugging Face model names.
+func validEmbedModel(s string) bool { return s != "" && validModelID(strings.ReplaceAll(s, "/", "-")) }
+
+func isLoopback(host string) bool {
+	return host == "localhost" || net.ParseIP(host) != nil && net.ParseIP(host).IsLoopback()
 }
 
 func validModelID(s string) bool {
@@ -330,7 +439,7 @@ func validateBaseURL(raw string) error {
 	case "https":
 		return nil
 	case "http":
-		if h := u.Hostname(); h == "localhost" || net.ParseIP(h) != nil && net.ParseIP(h).IsLoopback() {
+		if isLoopback(u.Hostname()) {
 			return nil
 		}
 		return errors.New("http is only allowed for loopback hosts; use https")

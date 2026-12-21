@@ -31,6 +31,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/config"
 	"github.com/saurabhraghuvanshii/querybridge/internal/credentials"
 	"github.com/saurabhraghuvanshii/querybridge/internal/datasource"
+	"github.com/saurabhraghuvanshii/querybridge/internal/embed"
 	"github.com/saurabhraghuvanshii/querybridge/internal/health"
 	"github.com/saurabhraghuvanshii/querybridge/internal/httpserver"
 	"github.com/saurabhraghuvanshii/querybridge/internal/intent"
@@ -39,7 +40,9 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/llm/claude"
 	"github.com/saurabhraghuvanshii/querybridge/internal/metastore"
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
+	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/vocab"
 )
 
 func main() {
@@ -94,16 +97,12 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 	if err != nil {
 		return err
 	}
-	engine, err := buildEngine(cfg, logger)
-	if err != nil {
-		return err
-	}
-
-	deps := api.Deps{Auth: authenticator, Engine: engine, Logger: logger}
+	deps := api.Deps{Auth: authenticator, Logger: logger}
 	if cfg.Engine == config.EngineModel {
 		// Room for the whole model budget plus validation and encoding.
 		deps.GenerateWriteTimeout = cfg.LLM.Timeout + generateWriteSlack
 	}
+	retriever := retrieval.Retriever{QueryTimeout: cfg.Embed.QueryTimeout, Logger: logger}
 	var check health.Check = metastore.NotConfiguredCheck{}
 	if cfg.MetadataDSN != "" {
 		store, err := metastore.Open(ctx, cfg.MetadataDSN)
@@ -114,12 +113,24 @@ func run(ctx context.Context, args []string, lookup config.Lookup, stdout, stder
 		check = store
 		deps.Datasources = datasource.NewPGStore(store.Pool())
 		deps.Schemas = schema.NewPGRegistry(store.Pool())
+		deps.Vocabulary = vocab.NewPGStore(store.Pool())
+		if embedder := buildEmbedder(cfg.Embed, logger); embedder != nil {
+			index := retrieval.NewPGStore(store.Pool())
+			deps.Indexer = retrieval.NewIndexer(embedder, index, cfg.Embed.RefreshTimeout, logger)
+			retriever.Embedder, retriever.Store = embedder, index
+		}
 		deps.Discoverer = introspect.NewGatewayDiscoverer(
 			credentials.Resolver{Dir: cfg.CredentialsDir}, maxConcurrentIntrospections, cfg.IntrospectionTimeout)
 	} else {
 		logger.Warn("metadata store not configured; /readyz will report not_ready and datasource APIs return 503",
 			"env", config.EnvMetadataDSN)
 	}
+
+	engine, err := buildEngine(cfg, retriever, logger)
+	if err != nil {
+		return err
+	}
+	deps.Engine = engine
 
 	hh := health.NewHandler(buildinfo.ServiceName, buildinfo.Version, cfg.ReadinessTimeout, logger, check)
 	srv := httpserver.NewServer(cfg.HTTPAddr, httpserver.NewHandler(hh, api.NewHandler(deps), logger),
@@ -224,7 +235,7 @@ const generateWriteSlack = 10 * time.Second
 // buildEngine returns the configured query engine. The model engine needs a
 // provider; external providers were approved by QB_LLM_ALLOW_EXTERNAL
 // (enforced by config.Load).
-func buildEngine(cfg config.Config, logger *slog.Logger) (query.Engine, error) {
+func buildEngine(cfg config.Config, retriever retrieval.Retriever, logger *slog.Logger) (query.Engine, error) {
 	switch cfg.Engine {
 	case config.EngineModel:
 		var p llm.Provider
@@ -249,6 +260,8 @@ func buildEngine(cfg config.Config, logger *slog.Logger) (query.Engine, error) {
 		c.Timeout, c.AttemptTimeout = cfg.LLM.Timeout, cfg.LLM.AttemptTimeout
 		c.MaxRepairs, c.MaxRetries = cfg.LLM.MaxRepairs, cfg.LLM.MaxRetries
 		c.MaxPromptBytes, c.MaxTokens = cfg.LLM.MaxPromptBytes, cfg.LLM.MaxTokens
+		c.Retrieval = intent.RetrievalConfig{Mode: intent.RetrievalMode(cfg.LLM.Retrieval),
+			FullSchemaBytes: cfg.LLM.RetrievalFullSchemaBytes, MaxResources: cfg.LLM.RetrievalMaxResources, Retriever: retriever}
 		c.Logger = logger
 		return intent.New(p, c), nil
 	case config.EngineFake:
@@ -256,4 +269,22 @@ func buildEngine(cfg config.Config, logger *slog.Logger) (query.Engine, error) {
 			"env", config.EnvEngine)
 	}
 	return query.NewEngine(cfg.Engine)
+}
+
+// buildEmbedder returns the configured embedder, nil for none. Servers
+// beyond this host were approved by QB_EMBED_ALLOW_EXTERNAL (enforced by
+// config.Load).
+func buildEmbedder(c config.EmbedConfig, logger *slog.Logger) embed.Embedder {
+	switch c.Provider {
+	case config.EmbedProviderLocal:
+		return embed.Local{}
+	case config.EmbedProviderOpenAI:
+		if c.External {
+			logger.Warn("search index sends schema metadata, vocabulary and end-user questions to an external embedding server",
+				"model", c.Model, "env", config.EnvEmbedAllowExternal)
+		}
+		return embed.NewOpenAI(embed.OpenAIConfig{BaseURL: c.BaseURL, Model: c.Model, Dimensions: c.Dimensions,
+			APIKey: c.APIKey, External: c.External})
+	}
+	return nil
 }

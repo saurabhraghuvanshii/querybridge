@@ -25,6 +25,7 @@ func TestLoadDefaults(t *testing.T) {
 		Engine:            EngineUnavailable,
 
 		IntrospectionTimeout: DefaultIntrospectionTimeout,
+		Embed:                EmbedConfig{Provider: "none", QueryTimeout: DefaultEmbedQueryTimeout, RefreshTimeout: DefaultEmbedRefreshTimeout},
 	}
 	if cfg != want {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -140,7 +141,8 @@ func TestLoadModelEngineDefaults(t *testing.T) {
 	}
 	want := LLMConfig{Provider: "anthropic", Model: DefaultLLMModel, Effort: DefaultLLMEffort, AllowExternal: true,
 		MaxTokens: DefaultLLMMaxTokens, Timeout: DefaultLLMTimeout, AttemptTimeout: DefaultLLMAttemptTimeout,
-		MaxRepairs: DefaultLLMMaxRepairs, MaxRetries: DefaultLLMMaxRetries, MaxPromptBytes: DefaultLLMMaxPromptBytes}
+		MaxRepairs: DefaultLLMMaxRepairs, MaxRetries: DefaultLLMMaxRetries, MaxPromptBytes: DefaultLLMMaxPromptBytes,
+		Retrieval: "auto", RetrievalFullSchemaBytes: DefaultRetrievalFullSchemaBytes, RetrievalMaxResources: DefaultRetrievalMaxResources}
 	if cfg.Engine != EngineModel || cfg.LLM != want {
 		t.Fatalf("LLM = %+v", cfg.LLM)
 	}
@@ -189,6 +191,9 @@ func TestLoadModelEngineErrors(t *testing.T) {
 		{"retries", modelEnv(map[string]string{EnvLLMMaxRetries: "-1"}), EnvLLMMaxRetries},
 		{"prompt bytes", modelEnv(map[string]string{EnvLLMMaxPromptBytes: "lots"}), EnvLLMMaxPromptBytes},
 		{"timeout", modelEnv(map[string]string{EnvLLMTimeout: "1h"}), EnvLLMTimeout},
+		{"retrieval mode", modelEnv(map[string]string{EnvRetrieval: "maybe"}), EnvRetrieval},
+		{"full schema bytes", modelEnv(map[string]string{EnvRetrievalFullSchemaBytes: "0"}), EnvRetrievalFullSchemaBytes},
+		{"max resources", modelEnv(map[string]string{EnvRetrievalMaxResources: "101"}), EnvRetrievalMaxResources},
 		{"attempt over total", modelEnv(map[string]string{EnvLLMTimeout: "10s", EnvLLMAttemptTimeout: "20s"}), EnvLLMAttemptTimeout},
 	}
 	for _, tc := range tests {
@@ -209,5 +214,59 @@ func TestLLMSettingsIgnoredForOtherEngines(t *testing.T) {
 	cfg, err := Load(env(map[string]string{EnvEngine: "fake", EnvLLMProvider: "bogus"}))
 	if err != nil || cfg.LLM != (LLMConfig{}) {
 		t.Fatalf("cfg = %+v, err = %v", cfg.LLM, err)
+	}
+}
+
+func embedEnv(extra map[string]string) map[string]string {
+	m := map[string]string{EnvEmbedProvider: "openai", EnvEmbedModel: "org/embed-small:v1", EnvEmbedDimensions: "768",
+		EnvEmbedBaseURL: "http://127.0.0.1:11434/v1"}
+	for k, v := range extra {
+		m[k] = v
+	}
+	return m
+}
+
+func TestLoadEmbed(t *testing.T) {
+	cfg, err := Load(env(nil))
+	want := EmbedConfig{Provider: "none", QueryTimeout: DefaultEmbedQueryTimeout, RefreshTimeout: DefaultEmbedRefreshTimeout}
+	if err != nil || cfg.Embed != want {
+		t.Fatalf("defaults: %+v %v", cfg.Embed, err)
+	}
+	if cfg, err = Load(env(map[string]string{EnvEmbedProvider: "LOCAL", EnvEmbedQueryTimeout: "1s"})); err != nil ||
+		cfg.Embed.Provider != "local" || cfg.Embed.QueryTimeout != time.Second {
+		t.Fatalf("local: %+v %v", cfg.Embed, err)
+	}
+	if cfg, err = Load(env(embedEnv(nil))); err != nil || cfg.Embed.External || cfg.Embed.Dimensions != 768 || cfg.Embed.Model != "org/embed-small:v1" {
+		t.Fatalf("loopback needs no approval: %+v %v", cfg.Embed, err)
+	}
+	remote := map[string]string{EnvEmbedBaseURL: "https://embeddings.example.com/v1", EnvEmbedAllowExternal: "true", EnvEmbedAPIKey: "k"}
+	if cfg, err = Load(env(embedEnv(remote))); err != nil || !cfg.Embed.External || cfg.Embed.APIKey != "k" {
+		t.Fatalf("approved remote: %v", err)
+	}
+}
+
+func TestLoadEmbedErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		extra map[string]string
+		key   string
+	}{
+		"unknown provider":   {map[string]string{EnvEmbedProvider: "voyage"}, EnvEmbedProvider},
+		"no model":           {map[string]string{EnvEmbedModel: ""}, EnvEmbedModel},
+		"bad model":          {map[string]string{EnvEmbedModel: "a b"}, EnvEmbedModel},
+		"no dimensions":      {map[string]string{EnvEmbedDimensions: ""}, EnvEmbedDimensions},
+		"too many":           {map[string]string{EnvEmbedDimensions: "5000"}, EnvEmbedDimensions},
+		"no url":             {map[string]string{EnvEmbedBaseURL: ""}, EnvEmbedBaseURL},
+		"remote not allowed": {map[string]string{EnvEmbedBaseURL: "https://embeddings.example.com/v1"}, EnvEmbedAllowExternal},
+		"private not local":  {map[string]string{EnvEmbedBaseURL: "https://10.0.0.5/v1"}, EnvEmbedAllowExternal},
+		"remote plain http":  {map[string]string{EnvEmbedBaseURL: "http://embeddings.example.com/v1", EnvEmbedAllowExternal: "true"}, EnvEmbedBaseURL},
+		"not boolean":        {map[string]string{EnvEmbedAllowExternal: "sure"}, EnvEmbedAllowExternal},
+		"key with newline":   {map[string]string{EnvEmbedAPIKey: "s3cr3t-value\nX-Evil: 1"}, EnvEmbedAPIKey},
+		"timeout":            {map[string]string{EnvEmbedRefreshTimeout: "1h"}, EnvEmbedRefreshTimeout},
+	} {
+		_, err := Load(env(embedEnv(tc.extra)))
+		var fe *FieldError
+		if !errors.As(err, &fe) || fe.Key != tc.key || strings.Contains(err.Error(), "s3cr3t-value") {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
