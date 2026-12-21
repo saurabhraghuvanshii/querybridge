@@ -420,7 +420,7 @@ func sampleBody(route api.Route, dsID string) any {
 		if route.Method == "POST" {
 			return map[string]any{"name": "spoof_test", "kind": "postgresql"}
 		}
-	case "/v1/queries/generate":
+	case "/v1/queries/generate", "/v1/analyses":
 		return map[string]any{"datasource_id": dsID, "question": "recent orders"}
 	case "/v1/queries/validate", "/v1/queries/execute":
 		return map[string]any{"datasource_id": dsID, "ir": ir}

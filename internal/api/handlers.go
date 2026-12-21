@@ -29,6 +29,7 @@ type WhoAmIResponse struct {
 	APIVersion       string   `json:"api_version"`
 	Engine           string   `json:"engine"`
 	ExecutionEnabled bool     `json:"execution_enabled"`
+	AnalysisEnabled  bool     `json:"analysis_enabled"`
 }
 
 func (s *server) whoami(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +41,7 @@ func (s *server) whoami(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, WhoAmIResponse{
 		ApplicationID: p.ApplicationID, KeyID: p.KeyID, Tenant: p.Tenant, Subject: p.Subject,
 		Roles: p.Roles, Scopes: scopes, APIVersion: CurrentVersion,
-		Engine: s.Engine.Name(), ExecutionEnabled: s.ExecutionEnabled,
+		Engine: s.Engine.Name(), ExecutionEnabled: s.ExecutionEnabled, AnalysisEnabled: s.Agent != nil,
 	})
 }
 
@@ -401,23 +402,31 @@ func (s *server) validate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if apiErr := requireIR(req.IR); apiErr != nil {
-		s.fail(w, r, apiErr)
+	resp, err := s.check(r, req)
+	if err != nil {
+		s.fail(w, r, err)
 		return
 	}
-	ds, ok := s.requestDatasource(w, r, req.DatasourceID)
-	if !ok {
-		return
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// check validates, authorizes and compiles IR for the caller.
+func (s *server) check(r *http.Request, req query.ValidateRequest) (query.ValidateResponse, error) {
+	var none query.ValidateResponse
+	if apiErr := requireIR(req.IR); apiErr != nil {
+		return none, apiErr
+	}
+	ds, err := s.namedDatasource(r, req.DatasourceID)
+	if err != nil {
+		return none, err
 	}
 	sc, err := s.loadSchema(r, ds)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return none, err
 	}
 	plan, err := s.planner.Plan(r.Context(), sc, req.IR)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return none, err
 	}
 	s.logDenied(r, ds, sc.Policy, plan.Issues)
 	resp := query.ValidateResponse{Valid: plan.Valid, DatasourceID: ds.ID, Issues: plan.Issues,
@@ -425,7 +434,7 @@ func (s *server) validate(w http.ResponseWriter, r *http.Request) {
 	if resp.Issues == nil {
 		resp.Issues = []ir.Issue{}
 	}
-	writeJSON(w, http.StatusOK, resp)
+	return resp, nil
 }
 
 func requireIR(raw json.RawMessage) *apierror.Error {

@@ -51,6 +51,148 @@ Aggregation = max
 Aggregation = min
 Aggregation = sum
 Aggregation: string
+AnalysisAnswer.computed: array
+AnalysisAnswer.computed[].fn = difference
+AnalysisAnswer.computed[].fn = percent_change
+AnalysisAnswer.computed[].fn = ratio
+AnalysisAnswer.computed[].fn = sum
+AnalysisAnswer.computed[].fn: string
+AnalysisAnswer.computed[].id: string
+AnalysisAnswer.computed[].label: string
+AnalysisAnswer.computed[].of: array
+AnalysisAnswer.computed[].of[]: string
+AnalysisAnswer.computed[].value: string
+AnalysisAnswer.computed[]: object
+AnalysisAnswer.facts: array
+AnalysisAnswer.facts[].category is TypeCategory
+AnalysisAnswer.facts[].column: string
+AnalysisAnswer.facts[].id: string
+AnalysisAnswer.facts[].label: string
+AnalysisAnswer.facts[].plan_id is PlanId
+AnalysisAnswer.facts[].query: string
+AnalysisAnswer.facts[].row: integer
+AnalysisAnswer.facts[].step: integer
+AnalysisAnswer.facts[].value is Cell
+AnalysisAnswer.facts[]: object
+AnalysisAnswer.inferences: array
+AnalysisAnswer.inferences[].basis: array
+AnalysisAnswer.inferences[].basis[]: string
+AnalysisAnswer.inferences[].check = no_numbers
+AnalysisAnswer.inferences[].check = supported
+AnalysisAnswer.inferences[].check = unsupported
+AnalysisAnswer.inferences[].check: string
+AnalysisAnswer.inferences[].numbers: array
+AnalysisAnswer.inferences[].numbers[].ref: string
+AnalysisAnswer.inferences[].numbers[].status = computed
+AnalysisAnswer.inferences[].numbers[].status = given
+AnalysisAnswer.inferences[].numbers[].status = observed
+AnalysisAnswer.inferences[].numbers[].status = unsupported
+AnalysisAnswer.inferences[].numbers[].status: string
+AnalysisAnswer.inferences[].numbers[].text: string
+AnalysisAnswer.inferences[].numbers[]: object
+AnalysisAnswer.inferences[].text: string
+AnalysisAnswer.inferences[]: object
+AnalysisAnswer: object
+AnalysisLimits.queries: integer
+AnalysisLimits.rows: integer
+AnalysisLimits.steps: integer
+AnalysisLimits.timeout_ms: integer
+AnalysisLimits.tokens: integer
+AnalysisLimits.tool_calls: integer
+AnalysisLimits: object
+AnalysisQuery.generation is Generation
+AnalysisQuery.id: string
+AnalysisQuery.ir is IRv1Query
+AnalysisQuery.plan_id is PlanId
+AnalysisQuery.policy is PolicyRef
+AnalysisQuery.query is CompiledQuery
+AnalysisQuery.question: string
+AnalysisQuery.result is ResultSet
+AnalysisQuery.schema is SchemaRef
+AnalysisQuery.step: integer
+AnalysisQuery.warnings: array
+AnalysisQuery.warnings[] is Warning
+AnalysisQuery: object
+AnalysisStep.duration_ms: number
+AnalysisStep.outcome = answer
+AnalysisStep.outcome = clarification
+AnalysisStep.outcome = failed
+AnalysisStep.outcome = rejected
+AnalysisStep.outcome = tools
+AnalysisStep.outcome = unsupported
+AnalysisStep.outcome: string
+AnalysisStep.step: integer
+AnalysisStep.tokens: integer
+AnalysisStep.tool_calls: array
+AnalysisStep.tool_calls[].arguments: string
+AnalysisStep.tool_calls[].duration_ms: number
+AnalysisStep.tool_calls[].error.code: string
+AnalysisStep.tool_calls[].error.details: array
+AnalysisStep.tool_calls[].error.details[].field: string
+AnalysisStep.tool_calls[].error.details[].reason: string
+AnalysisStep.tool_calls[].error.details[]: object
+AnalysisStep.tool_calls[].error.message: string
+AnalysisStep.tool_calls[].error: object
+AnalysisStep.tool_calls[].plan: string
+AnalysisStep.tool_calls[].plan_id is PlanId
+AnalysisStep.tool_calls[].query: string
+AnalysisStep.tool_calls[].status = error
+AnalysisStep.tool_calls[].status = ok
+AnalysisStep.tool_calls[].status = refused
+AnalysisStep.tool_calls[].status: string
+AnalysisStep.tool_calls[].tool: string
+AnalysisStep.tool_calls[]: object
+AnalysisStep: object
+AnalyzeRequest.datasource_id is DatasourceId
+AnalyzeRequest.limits.queries: integer
+AnalyzeRequest.limits.rows: integer
+AnalyzeRequest.limits.steps: integer
+AnalyzeRequest.limits.timeout_ms: integer
+AnalyzeRequest.limits.tokens: integer
+AnalyzeRequest.limits.tool_calls: integer
+AnalyzeRequest.limits: object
+AnalyzeRequest.question: string
+AnalyzeRequest: object
+AnalyzeResponse.answer is AnalysisAnswer
+AnalyzeResponse.clarification is Clarification
+AnalyzeResponse.datasource_id is DatasourceId
+AnalyzeResponse.incomplete.message: string
+AnalyzeResponse.incomplete.reason = canceled
+AnalyzeResponse.incomplete.reason = invalid_output
+AnalyzeResponse.incomplete.reason = model_refused
+AnalyzeResponse.incomplete.reason = model_unavailable
+AnalyzeResponse.incomplete.reason = query_limit
+AnalyzeResponse.incomplete.reason = row_limit
+AnalyzeResponse.incomplete.reason = step_limit
+AnalyzeResponse.incomplete.reason = time_limit
+AnalyzeResponse.incomplete.reason = token_limit
+AnalyzeResponse.incomplete.reason = tool_call_limit
+AnalyzeResponse.incomplete.reason = unanswerable
+AnalyzeResponse.incomplete.reason: string
+AnalyzeResponse.incomplete: object
+AnalyzeResponse.limits is AnalysisLimits
+AnalyzeResponse.model.model: string
+AnalyzeResponse.model.prompt_version: string
+AnalyzeResponse.model.provider: string
+AnalyzeResponse.model.rows_shown: boolean
+AnalyzeResponse.model: object
+AnalyzeResponse.queries: array
+AnalyzeResponse.queries[] is AnalysisQuery
+AnalyzeResponse.simulated: boolean
+AnalyzeResponse.status = clarification_needed
+AnalyzeResponse.status = completed
+AnalyzeResponse.status = incomplete
+AnalyzeResponse.status: string
+AnalyzeResponse.steps: array
+AnalyzeResponse.steps[] is AnalysisStep
+AnalyzeResponse.usage.duration_ms: integer
+AnalyzeResponse.usage.queries: integer
+AnalyzeResponse.usage.rows: integer
+AnalyzeResponse.usage.steps: integer
+AnalyzeResponse.usage.tokens: integer
+AnalyzeResponse.usage.tool_calls: integer
+AnalyzeResponse.usage: object
+AnalyzeResponse: object
 Capabilities.aggregations: array
 Capabilities.aggregations[] is Aggregation
 Capabilities.filter: boolean
@@ -190,6 +332,7 @@ Error.error.message: string
 Error.error.request_id: string
 Error.error: object
 Error: object
+ErrorCode = analysis_disabled
 ErrorCode = conflict
 ErrorCode = embedding_failed
 ErrorCode = engine_unavailable
@@ -623,6 +766,21 @@ PATCH /v1/datasources/{id} header QB-Subject
 PATCH /v1/datasources/{id} header QB-Tenant
 PATCH /v1/datasources/{id} path id
 PATCH /v1/datasources/{id} request is DatasourceUpdate
+POST /v1/analyses
+POST /v1/analyses 200 is AnalyzeResponse
+POST /v1/analyses 400 is Error
+POST /v1/analyses 401 is Error
+POST /v1/analyses 403 is Error
+POST /v1/analyses 404 is Error
+POST /v1/analyses 409 is Error
+POST /v1/analyses 413 is Error
+POST /v1/analyses 415 is Error
+POST /v1/analyses 503 is Error
+POST /v1/analyses header QB-API-Version
+POST /v1/analyses header QB-Roles
+POST /v1/analyses header QB-Subject
+POST /v1/analyses header QB-Tenant
+POST /v1/analyses request is AnalyzeRequest
 POST /v1/datasources
 POST /v1/datasources 201 is Datasource
 POST /v1/datasources 400 is Error
@@ -1032,6 +1190,7 @@ SchemaSnapshot.source: object
 SchemaSnapshot.warnings: array
 SchemaSnapshot.warnings[]: string
 SchemaSnapshot: object
+Scope = analysis:run
 Scope = datasources:read
 Scope = datasources:write
 Scope = policy:read
@@ -1183,6 +1342,7 @@ Warning.code: string
 Warning.message: string
 Warning.path: string
 Warning: object
+WhoAmI.analysis_enabled: boolean
 WhoAmI.api_version = 1
 WhoAmI.api_version: string
 WhoAmI.application_id: string

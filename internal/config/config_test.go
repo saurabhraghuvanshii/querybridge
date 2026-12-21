@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -311,5 +312,48 @@ func TestLoadExecution(t *testing.T) {
 		if !errors.As(err, &fe) || fe.Key != tc.key {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestLoadAgent(t *testing.T) {
+	on := func(extra map[string]string) map[string]string {
+		m := modelEnv(map[string]string{EnvAgent: "enabled", EnvExecution: "enabled", EnvMetadataDSN: "postgres://u:p@db/meta"})
+		maps.Copy(m, extra)
+		return m
+	}
+	c, err := Load(env(on(nil)))
+	want := AgentConfig{Enabled: true, MaxSteps: 12, MaxToolCalls: 24, MaxQueries: 6, MaxRows: 200, MaxTokens: 200_000, Timeout: 2 * time.Minute}
+	if err != nil || c.Agent != want {
+		t.Fatalf("%+v %v", c.Agent, err)
+	}
+	c, err = Load(env(on(map[string]string{EnvAgentSendRows: "true", EnvAgentMaxSteps: "3", EnvAgentTimeout: "30s"})))
+	if err != nil || !c.Agent.SendRows || c.Agent.MaxSteps != 3 || c.Agent.Timeout != 30*time.Second {
+		t.Fatalf("%+v %v", c.Agent, err)
+	}
+	// Off by default, and then nothing about it is read.
+	off := on(map[string]string{EnvAgentMaxSteps: "junk"})
+	delete(off, EnvAgent)
+	if c, err = Load(env(off)); err != nil || c.Agent != (AgentConfig{}) {
+		t.Fatalf("%+v %v", c.Agent, err)
+	}
+	for key, extra := range map[string]map[string]string{
+		EnvAgent:             {EnvExecution: "disabled"},
+		EnvAgentSendRows:     {EnvAgentSendRows: "maybe"},
+		EnvAgentMaxSteps:     {EnvAgentMaxSteps: "0"},
+		EnvAgentMaxToolCalls: {EnvAgentMaxToolCalls: "201"},
+		EnvAgentMaxQueries:   {EnvAgentMaxQueries: "-1"},
+		EnvAgentMaxRows:      {EnvAgentMaxRows: "1001"},
+		EnvAgentMaxTokens:    {EnvAgentMaxTokens: "999"},
+		EnvAgentTimeout:      {EnvAgentTimeout: "6m"},
+	} {
+		if _, err := Load(env(on(extra))); err == nil || !strings.Contains(err.Error(), key+": ") {
+			t.Errorf("%v: %v", extra, err)
+		}
+	}
+	if _, err := Load(env(map[string]string{EnvAgent: "enabled", EnvEngine: "fake"})); err == nil {
+		t.Error("enabled without a model engine")
+	}
+	if _, err := Load(env(on(map[string]string{EnvAgent: "yes please"}))); err == nil {
+		t.Error("unknown value accepted")
 	}
 }

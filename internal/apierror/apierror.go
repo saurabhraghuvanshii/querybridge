@@ -55,6 +55,8 @@ const (
 	CodeExecutionBusy    Code = "execution_busy"
 	CodeExecutionTimeout Code = "execution_timeout"
 	CodeExecutionFailed  Code = "execution_failed"
+	// Phase 13: analysis.
+	CodeAnalysisDisabled Code = "analysis_disabled"
 )
 
 // AllCodes lists every code the gateway can emit.
@@ -67,7 +69,7 @@ func AllCodes() []Code {
 		CodeIntrospectionNotConfigured, CodeIntrospectionFailed, CodeSchemaNotRegistered, CodeGenerationFailed,
 		CodeGenerationTimeout, CodeQuestionUnsupported, CodePromptBudgetExceeded,
 		CodeEmbeddingFailed, CodePolicyRequired, CodeTenantScopeRequired, CodeInvalidQuery, CodePlanChanged,
-		CodeExecutionBusy, CodeExecutionTimeout, CodeExecutionFailed,
+		CodeExecutionBusy, CodeExecutionTimeout, CodeExecutionFailed, CodeAnalysisDisabled,
 	}
 }
 

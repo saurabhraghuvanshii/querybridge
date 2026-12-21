@@ -12,6 +12,7 @@ import (
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
 	"github.com/saurabhraghuvanshii/querybridge/internal/adapter/builtin"
+	"github.com/saurabhraghuvanshii/querybridge/internal/agent"
 	"github.com/saurabhraghuvanshii/querybridge/internal/api"
 	"github.com/saurabhraghuvanshii/querybridge/internal/audit"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
@@ -119,7 +120,16 @@ func New(ctx context.Context, cfg config.Config, lookup config.Lookup, logger *s
 	if deps.Adapters, err = builtin.New(discoverer, executor, extra...); err != nil {
 		return nil, err
 	}
-	if deps.Engine, err = buildEngine(cfg, retriever, logger); err != nil {
+	provider, err := buildProvider(cfg, logger)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Agent.Enabled {
+		provider = llm.Metered(provider) // also counts what the engine uses for it
+		deps.Agent = buildAgent(cfg, provider, retriever, logger)
+		deps.AnalysisWriteTimeout = cfg.Agent.Timeout + writeSlack
+	}
+	if deps.Engine, err = buildEngine(cfg, provider, retriever, logger); err != nil {
 		return nil, err
 	}
 	hh := health.NewHandler(buildinfo.ServiceName, buildinfo.Version, cfg.ReadinessTimeout, logger, check)
@@ -132,6 +142,7 @@ func New(ctx context.Context, cfg config.Config, lookup config.Lookup, logger *s
 		"api_keys", authenticator.KeyCount(),
 		"policy_required", cfg.RequirePolicy,
 		"execution_enabled", cfg.Execution.Enabled,
+		"analysis_enabled", cfg.Agent.Enabled,
 	}
 	return g, nil
 }
@@ -165,30 +176,51 @@ func loadAuthenticator(cfg config.Config, logger *slog.Logger) (*auth.Authentica
 	return auth.NewAuthenticator(kf, nil), nil
 }
 
-// buildEngine returns the configured query engine. The model engine needs a
-// provider; external providers were approved by QB_LLM_ALLOW_EXTERNAL
-// (enforced by config.Load).
-func buildEngine(cfg config.Config, retriever retrieval.Retriever, logger *slog.Logger) (query.Engine, error) {
+// buildProvider returns the model engine's provider, nil for other engines.
+// External providers were approved by QB_LLM_ALLOW_EXTERNAL (enforced by
+// config.Load).
+func buildProvider(cfg config.Config, logger *slog.Logger) (llm.Provider, error) {
+	if cfg.Engine != config.EngineModel {
+		return nil, nil
+	}
+	switch cfg.LLM.Provider {
+	case config.LLMProviderAnthropic:
+		p := claude.New(claude.Config{Model: cfg.LLM.Model, MaxTokens: cfg.LLM.MaxTokens, Effort: cfg.LLM.Effort,
+			BaseURL: cfg.LLM.BaseURL})
+		logger.Warn("model engine sends each datasource's effective schema and end-user questions to an external provider",
+			"provider", p.Name(), "model", p.Model(), "env", config.EnvLLMAllowExternal)
+		return p, nil
+	case config.LLMProviderFake:
+		p, err := llm.LoadScript(cfg.LLM.FakeScript)
+		if err != nil {
+			return nil, err
+		}
+		logger.Warn("FAKE model provider enabled: answers are scripted and must not be used as real query plans",
+			"env", config.EnvLLMProvider)
+		return p, nil
+	}
+	return nil, fmt.Errorf("unknown model provider %q", cfg.LLM.Provider)
+}
+
+// buildAgent returns the agent. It shows rows to the model only if they stay
+// on this host or the operator approved sending them. The embedding server
+// counts too: it gets the questions the model writes after reading rows.
+func buildAgent(cfg config.Config, p llm.Provider, retriever retrieval.Retriever, logger *slog.Logger) *agent.Agent {
+	c := cfg.Agent
+	external := p.External() || cfg.Embed.External
+	if external && c.SendRows {
+		logger.Warn("analysis sends rows of query results to an external provider", "provider", p.Name(), "env", config.EnvAgentSendRows)
+	}
+	return agent.New(agent.Config{Provider: p, MaxTokens: cfg.LLM.MaxTokens, AttemptTimeout: cfg.LLM.AttemptTimeout,
+		Max: agent.Limits{Steps: c.MaxSteps, ToolCalls: c.MaxToolCalls, Queries: c.MaxQueries, Rows: c.MaxRows,
+			Tokens: c.MaxTokens, TimeoutMS: int(c.Timeout.Milliseconds())},
+		ShowRows: !external || c.SendRows, Retriever: retriever, Logger: logger})
+}
+
+// buildEngine returns the configured query engine; p is for the model engine.
+func buildEngine(cfg config.Config, p llm.Provider, retriever retrieval.Retriever, logger *slog.Logger) (query.Engine, error) {
 	switch cfg.Engine {
 	case config.EngineModel:
-		var p llm.Provider
-		switch cfg.LLM.Provider {
-		case config.LLMProviderAnthropic:
-			p = claude.New(claude.Config{Model: cfg.LLM.Model, MaxTokens: cfg.LLM.MaxTokens, Effort: cfg.LLM.Effort,
-				BaseURL: cfg.LLM.BaseURL})
-			logger.Warn("model engine sends each datasource's effective schema and end-user questions to an external provider",
-				"provider", p.Name(), "model", p.Model(), "env", config.EnvLLMAllowExternal)
-		case config.LLMProviderFake:
-			f, err := llm.LoadScript(cfg.LLM.FakeScript)
-			if err != nil {
-				return nil, err
-			}
-			p = f
-			logger.Warn("FAKE model provider enabled: answers are scripted and must not be used as real query plans",
-				"env", config.EnvLLMProvider)
-		default:
-			return nil, fmt.Errorf("unknown model provider %q", cfg.LLM.Provider)
-		}
 		c := intent.DefaultConfig()
 		c.Timeout, c.AttemptTimeout = cfg.LLM.Timeout, cfg.LLM.AttemptTimeout
 		c.MaxRepairs, c.MaxRetries = cfg.LLM.MaxRepairs, cfg.LLM.MaxRetries

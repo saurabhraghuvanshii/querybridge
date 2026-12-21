@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: QueryBridge Gateway API
-  version: 1.0.0-draft.11
+  version: 1.0.0-draft.12
   description: |
     Versioned HTTP API of the QueryBridge gateway.
 
@@ -27,6 +27,10 @@ info:
     `execution` mode and have an access policy. Otherwise `execute` returns
     `execution_disabled`.
 
+    **Query mode and analysis.** `/v1/queries/*` is a fixed pipeline for one
+    query. `/v1/analyses` lets a model choose several queries, within limits;
+    it is off unless the operator enables it (`analysis_enabled`).
+
     **Access policies.** A datasource can have a policy
     (`/v1/datasources/{id}/policy`) that says which roles may read which
     resources, columns and rows. The gateway applies it to the schema a caller
@@ -47,6 +51,7 @@ tags:
   - name: identity
   - name: datasources
   - name: queries
+  - name: analyses
   - name: schema
   - name: policy
 paths:
@@ -899,6 +904,54 @@ paths:
         "502": { $ref: "#/components/responses/ExecutionFailed" }
         "503": { $ref: "#/components/responses/ExecutionUnavailable" }
         "504": { $ref: "#/components/responses/ExecutionTimeout" }
+  /v1/analyses:
+    post:
+      tags: [analyses]
+      summary: Answer a question that takes several queries
+      operationId: analyze
+      description: |
+        Requires the scopes `analysis:run`, `query:generate` and
+        `query:execute`. 403 `analysis_disabled` unless the operator enabled
+        it. The datasource must be one the gateway executes on, with an access
+        policy.
+
+        A model chooses among fixed tools (discover, retrieve, resolve, paths,
+        generate, validate, explain, execute) until it has an answer or a
+        limit is reached. Every tool runs for the caller, with the checks of
+        the other endpoints; every query is authorized and recorded like one
+        of `POST /v1/queries/execute`. Nobody reviews the queries before they
+        run; the answer contains them.
+
+        What goes wrong after the analysis has started is part of a 200
+        response: `status` is `incomplete` and `incomplete.reason` says why.
+        The queries that ran are there with their rows. The analysis and its
+        running query stop when the client disconnects.
+      parameters:
+        - $ref: "#/components/parameters/Tenant"
+        - $ref: "#/components/parameters/Subject"
+        - $ref: "#/components/parameters/Roles"
+        - $ref: "#/components/parameters/ApiVersion"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnalyzeRequest" }
+      responses:
+        "200":
+          description: An answer, a question back, or how far the analysis got.
+          headers:
+            QB-API-Version: { $ref: "#/components/headers/ApiVersion" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnalyzeResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/NotQueryable" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "503": { $ref: "#/components/responses/ExecutionUnavailable" }
 components:
   securitySchemes:
     apiKey:
@@ -955,7 +1008,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
-      description: "tenant_not_allowed, insufficient_scope, policy_required or execution_disabled."
+      description: "tenant_not_allowed, insufficient_scope, policy_required, execution_disabled or analysis_disabled."
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -1100,6 +1153,7 @@ components:
         - execution_busy
         - execution_timeout
         - execution_failed
+        - analysis_disabled
     Error:
       type: object
       additionalProperties: false
@@ -1124,11 +1178,11 @@ components:
                   reason: { type: string }
     Scope:
       type: string
-      enum: ["datasources:read", "datasources:write", "query:generate", "query:execute", "schema:read", "schema:write", "policy:read", "policy:write"]
+      enum: ["datasources:read", "datasources:write", "query:generate", "query:execute", "schema:read", "schema:write", "policy:read", "policy:write", "analysis:run"]
     WhoAmI:
       type: object
       additionalProperties: false
-      required: [application_id, key_id, tenant, subject, roles, scopes, api_version, engine, execution_enabled]
+      required: [application_id, key_id, tenant, subject, roles, scopes, api_version, engine, execution_enabled, analysis_enabled]
       properties:
         application_id: { type: string }
         key_id: { type: string }
@@ -1139,6 +1193,7 @@ components:
         api_version: { type: string, enum: ["1"] }
         engine: { type: string, description: "Engine name, e.g. unavailable or fake." }
         execution_enabled: { type: boolean, description: Whether this gateway runs queries itself. }
+        analysis_enabled: { type: boolean, description: Whether `POST /v1/analyses` works. }
     DatasourceId:
       type: string
       pattern: "^ds_[0-9a-f]{32}$"
@@ -2012,6 +2067,219 @@ components:
         warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }
         schema: { $ref: "#/components/schemas/SchemaRef" }
         policy: { $ref: "#/components/schemas/PolicyRef" }
+    AnalyzeRequest:
+      type: object
+      additionalProperties: false
+      required: [datasource_id, question]
+      properties:
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        question: { type: string, minLength: 1, maxLength: 2000 }
+        limits:
+          type: object
+          additionalProperties: false
+          description: |
+            Lower limits for this analysis. A value above the gateway's
+            maximum is refused (400); the error names the maximum. What is
+            left out is the maximum.
+          properties:
+            steps: { type: integer, minimum: 1 }
+            tool_calls: { type: integer, minimum: 1 }
+            queries: { type: integer, minimum: 1 }
+            rows: { type: integer, minimum: 1 }
+            tokens: { type: integer, minimum: 1 }
+            timeout_ms: { type: integer, minimum: 1 }
+    AnalyzeResponse:
+      type: object
+      additionalProperties: false
+      description: |
+        `answer`, `clarification` and `incomplete` go with the three statuses.
+        `queries` and `steps` are there in any case.
+      required: [status, datasource_id, simulated, queries, steps, model, limits, usage]
+      properties:
+        status: { type: string, enum: [completed, clarification_needed, incomplete] }
+        datasource_id: { $ref: "#/components/schemas/DatasourceId" }
+        simulated: { type: boolean, description: "True when the scripted fake model provider made the decisions; such output must not be treated as real." }
+        answer: { $ref: "#/components/schemas/AnalysisAnswer" }
+        clarification: { $ref: "#/components/schemas/Clarification" }
+        incomplete:
+          type: object
+          additionalProperties: false
+          required: [reason, message]
+          properties:
+            reason:
+              type: string
+              enum: [step_limit, tool_call_limit, query_limit, row_limit, token_limit, time_limit, invalid_output, model_unavailable, model_refused, unanswerable, canceled]
+            message: { type: string }
+        queries: { type: array, items: { $ref: "#/components/schemas/AnalysisQuery" } }
+        steps: { type: array, items: { $ref: "#/components/schemas/AnalysisStep" }, description: "What the model did, in order." }
+        model:
+          type: object
+          additionalProperties: false
+          required: [provider, model, prompt_version, rows_shown]
+          properties:
+            provider: { type: string }
+            model: { type: string }
+            prompt_version: { type: string, description: "e.g. agent/v1" }
+            rows_shown: { type: boolean, description: "Whether the model could read row values, or only columns and the number of rows." }
+        limits: { $ref: "#/components/schemas/AnalysisLimits" }
+        usage:
+          type: object
+          additionalProperties: false
+          description: What the analysis used, in the units of `limits`.
+          required: [steps, tool_calls, queries, rows, tokens, duration_ms]
+          properties:
+            steps: { type: integer, minimum: 0 }
+            tool_calls: { type: integer, minimum: 0 }
+            queries: { type: integer, minimum: 0 }
+            rows: { type: integer, minimum: 0 }
+            tokens: { type: integer, minimum: 0 }
+            duration_ms: { type: integer, minimum: 0 }
+    AnalysisLimits:
+      type: object
+      additionalProperties: false
+      required: [steps, tool_calls, queries, rows, tokens, timeout_ms]
+      properties:
+        steps: { type: integer, description: Calls to the model to decide what to do next. }
+        tool_calls: { type: integer }
+        queries: { type: integer, description: "Attempts to execute a query." }
+        rows: { type: integer, description: "Rows kept over all queries, for the model and the answer." }
+        tokens: { type: integer, description: "Input and output of all model calls, those that generate queries included. Estimated from the length for a provider that does not report it." }
+        timeout_ms: { type: integer }
+    AnalysisAnswer:
+      type: object
+      additionalProperties: false
+      description: |
+        `facts` and `computed` hold values from the gateway, `inferences` what
+        the model says about them. All `label` and `text` is written by the
+        model: show it as plain text.
+      required: [facts, computed, inferences]
+      properties:
+        facts:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            description: One value of one row. The model chose it; the value comes from the row.
+            required: [id, label, value, category, query, step, plan_id, row, column]
+            properties:
+              id: { type: string, pattern: "^f[1-9][0-9]{0,2}$" }
+              label: { type: string }
+              value: { $ref: "#/components/schemas/Cell" }
+              category: { $ref: "#/components/schemas/TypeCategory" }
+              query: { type: string, description: "ID in `queries`." }
+              step: { type: integer, minimum: 1 }
+              plan_id: { $ref: "#/components/schemas/PlanId" }
+              row: { type: integer, minimum: 0, description: "Index in the query's rows, from 0." }
+              column: { type: string }
+        computed:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            description: Calculated by the gateway.
+            required: [id, label, fn, of, value]
+            properties:
+              id: { type: string, pattern: "^c[1-9][0-9]{0,2}$" }
+              label: { type: string }
+              fn:
+                type: string
+                enum: [difference, percent_change, ratio, sum]
+                description: "`difference`: second minus first; `percent_change`: from first to second; `ratio`: second divided by first."
+              of: { type: array, items: { type: string }, description: IDs of facts and earlier computed values. }
+              value:
+                type: string
+                nullable: true
+                description: Decimal, rounded to 4 places if it has no short exact form; null if a value is NULL or the divisor is 0.
+        inferences:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [text, basis, check, numbers]
+            properties:
+              text: { type: string }
+              basis: { type: array, items: { type: string }, description: IDs of facts and computed values it relies on. }
+              check:
+                type: string
+                enum: [supported, unsupported, no_numbers]
+                description: |
+                  Whether each number in `text` was found. Only numbers are
+                  checked, not whether the sentence is true.
+              numbers:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [text, status]
+                  properties:
+                    text: { type: string }
+                    status:
+                      type: string
+                      enum: [observed, computed, given, unsupported]
+                      description: |
+                        `observed` and `computed`: equals the value `ref`,
+                        rounded as written and without its sign. `given`: from
+                        the question, or a date a query was restricted to.
+                    ref: { type: string }
+    AnalysisQuery:
+      type: object
+      additionalProperties: false
+      description: One query that ran.
+      required: [id, step, plan_id, ir, query, result, warnings, schema, policy]
+      properties:
+        id: { type: string, pattern: "^q[1-9][0-9]*$" }
+        step: { type: integer, minimum: 1 }
+        question: { type: string, description: What the model asked to generate the query from. }
+        plan_id: { $ref: "#/components/schemas/PlanId" }
+        ir: { $ref: "#/components/schemas/IRv1Query" }
+        query: { $ref: "#/components/schemas/CompiledQuery" }
+        result: { $ref: "#/components/schemas/ResultSet" }
+        warnings: { type: array, items: { $ref: "#/components/schemas/Warning" } }
+        schema: { $ref: "#/components/schemas/SchemaRef" }
+        policy: { $ref: "#/components/schemas/PolicyRef" }
+        generation: { $ref: "#/components/schemas/Generation" }
+    AnalysisStep:
+      type: object
+      additionalProperties: false
+      required: [step, outcome, tool_calls, tokens, duration_ms]
+      properties:
+        step: { type: integer, minimum: 1 }
+        outcome:
+          type: string
+          enum: [tools, answer, clarification, unsupported, rejected, failed]
+          description: "`rejected`: malformed and sent back to the model. `failed`: the provider did not answer."
+        tool_calls:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [tool, arguments, status, duration_ms]
+            properties:
+              tool: { type: string, description: "As the model wrote it; may be no real tool." }
+              arguments: { type: string, description: "As the model wrote them, shortened." }
+              status: { type: string, enum: [ok, error, refused], description: "`refused`: no such tool, wrong arguments, or a limit." }
+              error:
+                type: object
+                additionalProperties: false
+                required: [code, message]
+                properties:
+                  code: { type: string, description: "An `ErrorCode`, or `tool_refused`." }
+                  message: { type: string }
+                  details:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [field, reason]
+                      properties:
+                        field: { type: string }
+                        reason: { type: string }
+              plan: { type: string, description: "The model's name for a plan." }
+              plan_id: { $ref: "#/components/schemas/PlanId" }
+              query: { type: string, description: "ID in `queries`." }
+              duration_ms: { type: number, minimum: 0 }
+        tokens: { type: integer, minimum: 0 }
+        duration_ms: { type: number, minimum: 0 }
     Cell:
       nullable: true
       description: |

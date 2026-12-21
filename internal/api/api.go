@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
+	"github.com/saurabhraghuvanshii/querybridge/internal/agent"
 	"github.com/saurabhraghuvanshii/querybridge/internal/apierror"
 	"github.com/saurabhraghuvanshii/querybridge/internal/audit"
 	"github.com/saurabhraghuvanshii/querybridge/internal/auth"
@@ -84,6 +85,11 @@ type Deps struct {
 	GenerateWriteTimeout time.Duration
 	// ExecuteWriteTimeout is the same for /v1/queries/execute.
 	ExecuteWriteTimeout time.Duration
+	// Agent answers /v1/analyses; nil disables it. It needs ExecutionEnabled
+	// and a model engine.
+	Agent *agent.Agent
+	// AnalysisWriteTimeout is the write timeout for its responses.
+	AnalysisWriteTimeout time.Duration
 }
 
 type server struct {
@@ -127,6 +133,7 @@ func (s *server) routes() []route {
 		{http.MethodPost, "/v1/queries/generate", auth.ScopeQueryGenerate, s.generate},
 		{http.MethodPost, "/v1/queries/validate", auth.ScopeQueryGenerate, s.validate},
 		{http.MethodPost, "/v1/queries/execute", auth.ScopeQueryExecute, s.execute},
+		{http.MethodPost, "/v1/analyses", auth.ScopeAnalysisRun, s.analyze},
 	}
 }
 

@@ -1,3 +1,5 @@
+AnalyzeRequest.datasource_id
+AnalyzeRequest.question
 Capabilities.aggregations
 Capabilities.filter
 Capabilities.sort
@@ -48,6 +50,8 @@ GenerateRequest.question
 PATCH /v1/datasources/{id} QB-Subject
 PATCH /v1/datasources/{id} QB-Tenant
 PATCH /v1/datasources/{id} id
+POST /v1/analyses QB-Subject
+POST /v1/analyses QB-Tenant
 POST /v1/datasources QB-Subject
 POST /v1/datasources QB-Tenant
 POST /v1/datasources/{id}/schema/discover QB-Subject

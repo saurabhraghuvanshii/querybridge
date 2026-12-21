@@ -40,6 +40,16 @@ const (
 	EnvExecutionMaxRows           = "QB_EXECUTION_MAX_ROWS"
 	EnvExecutionMaxBytes          = "QB_EXECUTION_MAX_BYTES"
 
+	// Analysis (the agent). The others are only read when it is enabled.
+	EnvAgent             = "QB_AGENT"
+	EnvAgentSendRows     = "QB_AGENT_SEND_ROWS"
+	EnvAgentMaxSteps     = "QB_AGENT_MAX_STEPS"
+	EnvAgentMaxToolCalls = "QB_AGENT_MAX_TOOL_CALLS"
+	EnvAgentMaxQueries   = "QB_AGENT_MAX_QUERIES"
+	EnvAgentMaxRows      = "QB_AGENT_MAX_ROWS"
+	EnvAgentMaxTokens    = "QB_AGENT_MAX_TOKENS"
+	EnvAgentTimeout      = "QB_AGENT_TIMEOUT"
+
 	// Model engine (QB_ENGINE=model).
 	EnvLLMProvider       = "QB_LLM_PROVIDER"
 	EnvLLMModel          = "QB_LLM_MODEL"
@@ -126,6 +136,13 @@ const (
 	// only the byte cap truncates.
 	DefaultExecutionMaxRows  = 1000
 	DefaultExecutionMaxBytes = 2 << 20
+
+	DefaultAgentMaxSteps     = 12
+	DefaultAgentMaxToolCalls = 24
+	DefaultAgentMaxQueries   = 6
+	DefaultAgentMaxRows      = 200
+	DefaultAgentMaxTokens    = 200_000
+	DefaultAgentTimeout      = 2 * time.Minute
 )
 
 // ErrInvalid is the sentinel wrapped by every configuration validation error.
@@ -165,6 +182,18 @@ type Config struct {
 	Embed EmbedConfig
 	// Execution configures running queries; all zero when disabled.
 	Execution ExecutionConfig
+	// Agent configures analyses; all zero when disabled.
+	Agent AgentConfig
+}
+
+// AgentConfig switches analyses on and bounds each of them.
+type AgentConfig struct {
+	Enabled bool
+	// SendRows is the operator's explicit approval to send row values to a
+	// model provider or embedding server that is not on this host.
+	SendRows                                               bool
+	MaxSteps, MaxToolCalls, MaxQueries, MaxRows, MaxTokens int
+	Timeout                                                time.Duration
 }
 
 // ExecutionConfig switches query execution on and bounds it.
@@ -280,6 +309,19 @@ func Load(lookup Lookup) (Config, error) {
 		}
 	default:
 		errs = append(errs, &FieldError{EnvExecution, "must be disabled or enabled"})
+	}
+
+	switch strings.ToLower(get(EnvAgent, "disabled")) {
+	case "disabled":
+	case "enabled":
+		var agentErrs []error
+		cfg.Agent, agentErrs = loadAgent(get)
+		errs = append(errs, agentErrs...)
+		if cfg.Engine != EngineModel || !cfg.Execution.Enabled {
+			errs = append(errs, &FieldError{EnvAgent, "needs " + EnvEngine + "=model and " + EnvExecution + "=enabled"})
+		}
+	default:
+		errs = append(errs, &FieldError{EnvAgent, "must be disabled or enabled"})
 	}
 
 	if _, port, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {
@@ -411,6 +453,23 @@ func loadExecution(get func(key, def string) string) (ExecutionConfig, []error) 
 		errs = append(errs, &FieldError{EnvExecutionTenantConcurrency, "must not exceed " + EnvExecutionConcurrency})
 	}
 	return c, errs
+}
+
+func loadAgent(get func(key, def string) string) (AgentConfig, []error) {
+	c := AgentConfig{Enabled: true}
+	var errs []error
+	var err error
+	if c.SendRows, err = parseBool(get(EnvAgentSendRows, "false")); err != nil {
+		errs = append(errs, &FieldError{EnvAgentSendRows, err.Error()})
+	}
+	errs = append(errs, loadInts(get, []intSetting{
+		{EnvAgentMaxSteps, DefaultAgentMaxSteps, 1, 100, &c.MaxSteps},
+		{EnvAgentMaxToolCalls, DefaultAgentMaxToolCalls, 1, 200, &c.MaxToolCalls},
+		{EnvAgentMaxQueries, DefaultAgentMaxQueries, 1, 50, &c.MaxQueries},
+		{EnvAgentMaxRows, DefaultAgentMaxRows, 1, 1000, &c.MaxRows},
+		{EnvAgentMaxTokens, DefaultAgentMaxTokens, 1000, 5_000_000, &c.MaxTokens},
+	})...)
+	return c, append(errs, loadDurations(get, []durationSetting{{EnvAgentTimeout, DefaultAgentTimeout, &c.Timeout}})...)
 }
 
 type intSetting struct {
