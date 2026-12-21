@@ -18,6 +18,7 @@ export type Scope =
   | "datasources:write"
   | "query:generate"
   | "query:execute"
+  | "analysis:run"
   | "schema:read"
   | "schema:write"
   | "policy:read"
@@ -33,6 +34,8 @@ export interface WhoAmI {
   api_version: "1";
   engine: string;
   execution_enabled: boolean;
+  /** Whether this gateway runs analyses (`analyze()`). */
+  analysis_enabled: boolean;
 }
 
 export type DatasourceMode = "generation_only" | "execution";
@@ -449,6 +452,153 @@ export interface ExecuteResponse extends ResultSet {
   policy: PolicyRef;
 }
 
+/** Limits of one analysis. `rows` counts over all its queries. */
+export interface AnalysisLimits {
+  /** Turns of the model. */
+  steps: number;
+  tool_calls: number;
+  queries: number;
+  rows: number;
+  /** Input and output of every model call. */
+  tokens: number;
+  timeout_ms: number;
+}
+
+export interface AnalyzeRequest {
+  datasource_id: string;
+  question: string;
+  /** Lower than the gateway's maximums; higher values are refused. */
+  limits?: Partial<AnalysisLimits>;
+}
+
+/**
+ * A finished analysis, complete or not. `queries` and `steps` show what was
+ * done in each case.
+ */
+export type AnalyzeResponse = AnalysisRecord &
+  (
+    | { status: "completed"; answer: AnalysisAnswer }
+    | { status: "clarification_needed"; clarification: Clarification }
+    | { status: "incomplete"; incomplete: { reason: AnalysisStopReason; message: string } }
+  );
+
+export interface AnalysisRecord {
+  datasource_id: string;
+  /** True for the scripted fake model provider. */
+  simulated: boolean;
+  queries: AnalysisQuery[];
+  steps: AnalysisStep[];
+  model: {
+    provider: string;
+    model: string;
+    prompt_version: string;
+    /** Whether the model could read row values. */
+    rows_shown: boolean;
+  };
+  limits: AnalysisLimits;
+  usage: Omit<AnalysisLimits, "timeout_ms"> & { duration_ms: number };
+}
+
+export type AnalysisStopReason =
+  | "step_limit"
+  | "tool_call_limit"
+  | "query_limit"
+  | "row_limit"
+  | "token_limit"
+  | "time_limit"
+  | "invalid_output"
+  | "model_unavailable"
+  | "model_refused"
+  | "unanswerable"
+  | "canceled";
+
+/** What was observed and calculated, apart from what the model concludes. */
+export interface AnalysisAnswer {
+  facts: AnalysisFact[];
+  computed: AnalysisComputed[];
+  /** Text of the model. Show `check` with it. */
+  inferences: AnalysisInference[];
+}
+
+/** A value of a row. The model chose it and wrote `label`. */
+export interface AnalysisFact {
+  id: string;
+  label: string;
+  value: Cell;
+  category: TypeCategory;
+  /** ID in `queries`. */
+  query: string;
+  step: number;
+  plan_id: string;
+  /** Index into the rows of the query, from 0. */
+  row: number;
+  column: string;
+}
+
+/** Calculated by the gateway from facts and earlier computed values. */
+export interface AnalysisComputed {
+  id: string;
+  label: string;
+  /** `difference` is second minus first, `ratio` second divided by first. */
+  fn: "difference" | "percent_change" | "ratio" | "sum";
+  of: string[];
+  /** A decimal; null when a value is NULL or the divisor is 0. */
+  value: string | null;
+}
+
+export interface AnalysisInference {
+  text: string;
+  /** IDs of facts and computed values. */
+  basis: string[];
+  /**
+   * Whether every number of `text` was found in `basis`, the question or the
+   * dates the queries were restricted to. Nothing else is checked.
+   */
+  check: "supported" | "unsupported" | "no_numbers";
+  numbers: {
+    text: string;
+    status: "observed" | "computed" | "given" | "unsupported";
+    ref?: string;
+  }[];
+}
+
+/** One executed query with the rows that were kept. */
+export interface AnalysisQuery {
+  id: string;
+  step: number;
+  /** What the model asked to generate the query from. */
+  question?: string;
+  plan_id: string;
+  ir: IR;
+  query: CompiledQuery;
+  result: ResultSet;
+  warnings: Warning[];
+  schema: SchemaRef;
+  policy: PolicyRef;
+  generation?: Generation;
+}
+
+/** One turn of the model. */
+export interface AnalysisStep {
+  step: number;
+  outcome: "tools" | "answer" | "clarification" | "unsupported" | "rejected" | "failed";
+  tool_calls: AnalysisToolCall[];
+  tokens: number;
+  duration_ms: number;
+}
+
+/** `tool` and `arguments` are the model's text. */
+export interface AnalysisToolCall {
+  tool: string;
+  arguments: string;
+  status: "ok" | "error" | "refused";
+  error?: { code: ApiErrorCode | "tool_refused"; message: string; details?: ApiErrorDetail[] };
+  plan?: string;
+  plan_id?: string;
+  query?: string;
+  duration_ms: number;
+}
+
 export type ApiErrorCode =
   | "invalid_request"
   | "forbidden_field"
@@ -463,6 +613,7 @@ export type ApiErrorCode =
   | "unsupported_media_type"
   | "unsupported_api_version"
   | "execution_disabled"
+  | "analysis_disabled"
   | "policy_required"
   | "tenant_scope_required"
   | "invalid_query"

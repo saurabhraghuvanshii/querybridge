@@ -10,6 +10,8 @@ import {
 } from "./errors.js";
 import type {
   Adapter,
+  AnalyzeRequest,
+  AnalyzeResponse,
   ApiErrorCode,
   ApiErrorDetail,
   Datasource,
@@ -67,6 +69,11 @@ export interface QueryBridgeClientOptions {
    * plus headroom); range 1..300000.
    */
   executeTimeoutMs?: number;
+  /**
+   * Deadline for `analyze()`. Default 135000 (the gateway's default of 2
+   * minutes plus headroom); range 1..300000.
+   */
+  analyzeTimeoutMs?: number;
   /** Custom fetch (for tests, proxies or instrumentation). Defaults to globalThis.fetch. */
   fetch?: FetchLike;
 }
@@ -98,6 +105,7 @@ export const API_VERSION = "1";
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_GENERATE_TIMEOUT_MS = 75_000;
 const DEFAULT_EXECUTE_TIMEOUT_MS = 35_000;
+const DEFAULT_ANALYZE_TIMEOUT_MS = 135_000;
 /** The gateway's default refresh budget of 2 minutes plus headroom. */
 const DEFAULT_REFRESH_TIMEOUT_MS = 135_000;
 const MAX_TIMEOUT_MS = 300_000;
@@ -132,6 +140,7 @@ export class QueryBridgeClient {
   readonly timeoutMs: number;
   readonly generateTimeoutMs: number;
   readonly executeTimeoutMs: number;
+  readonly analyzeTimeoutMs: number;
   readonly principal: Readonly<Principal> | undefined;
   readonly #fetch: FetchLike;
   readonly #apiKey: string | undefined;
@@ -147,6 +156,10 @@ export class QueryBridgeClient {
     this.executeTimeoutMs = checkTimeout(
       "executeTimeoutMs",
       options.executeTimeoutMs ?? DEFAULT_EXECUTE_TIMEOUT_MS,
+    );
+    this.analyzeTimeoutMs = checkTimeout(
+      "analyzeTimeoutMs",
+      options.analyzeTimeoutMs ?? DEFAULT_ANALYZE_TIMEOUT_MS,
     );
     const f = options.fetch ?? globalThis.fetch;
     if (typeof f !== "function") {
@@ -330,6 +343,27 @@ export class QueryBridgeClient {
     );
     if (!Array.isArray(res.rows) || typeof res.truncated !== "boolean") {
       throw new InvalidResponseError("unexpected execute response shape");
+    }
+    return res;
+  }
+
+  /**
+   * Lets a model answer a question in several steps and queries, within the
+   * gateway's limits. Running out of a limit is not an error: check `status`.
+   * Only `answer.facts` and `answer.computed` come from the gateway;
+   * inferences are the model's. Aborting stops the running query.
+   *
+   * Rejects with ApiError `analysis_disabled` unless the operator turned
+   * analyses on; see `whoami().analysis_enabled`.
+   */
+  async analyze(req: AnalyzeRequest, options: RequestOptions = {}): Promise<AnalyzeResponse> {
+    const body = await this.#api("POST", "/v1/analyses", req, 200, {
+      ...options,
+      timeoutMs: options.timeoutMs ?? this.analyzeTimeoutMs,
+    });
+    const res = expectShape<AnalyzeResponse>(body, ["status", "queries", "steps"], "analyze");
+    if (!isAnalysis(res)) {
+      throw new InvalidResponseError("unexpected analyze response shape");
     }
     return res;
   }
@@ -693,6 +727,25 @@ function classifyFetchError(
     return new TimeoutError(timeoutMs);
   }
   return new NetworkError("failed to reach the QueryBridge gateway", err);
+}
+
+/** Whether the outcome that `status` announces is there. */
+function isAnalysis(res: AnalyzeResponse): boolean {
+  switch (res.status) {
+    case "completed":
+      return (
+        isRecord(res.answer) &&
+        Array.isArray(res.answer.facts) &&
+        Array.isArray(res.answer.computed) &&
+        Array.isArray(res.answer.inferences)
+      );
+    case "clarification_needed":
+      return isRecord(res.clarification);
+    case "incomplete":
+      return isRecord(res.incomplete);
+    default:
+      return false;
+  }
 }
 
 function isExecution(v: unknown): v is Execution {

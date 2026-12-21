@@ -4,6 +4,18 @@ Adapter
 AdapterCapabilities
 AdapterTypeSupport
 Aggregation
+AnalysisAnswer
+AnalysisComputed
+AnalysisFact
+AnalysisInference
+AnalysisLimits
+AnalysisQuery
+AnalysisRecord
+AnalysisStep
+AnalysisStopReason
+AnalysisToolCall
+AnalyzeRequest
+AnalyzeResponse
 ApiError
 ApiErrorCode
 ApiErrorDetail
@@ -103,6 +115,7 @@ VocabularyResponse
 VocabularyTerm
 Warning
 WhoAmI
+client method analyze
 client method createDatasource
 client method diffSchema
 client method discoverSchema
