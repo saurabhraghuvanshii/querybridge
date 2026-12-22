@@ -1,6 +1,7 @@
 package retrieval
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -87,6 +88,62 @@ func content(ts []string) []string {
 		}
 	}
 	return out
+}
+
+// root is stem without the ending of someone who does it, so that "approved"
+// and "approver" are the same. Only for comparing a question with the words
+// of one key: for searching it would confuse too much.
+func root(stemmed string) string {
+	for _, suffix := range []string{"er", "or"} {
+		if s, ok := strings.CutSuffix(stemmed, suffix); ok && len(s) > 3 {
+			return stem(s)
+		}
+	}
+	return stemmed
+}
+
+func roots(ts []string) []string {
+	out := make([]string, len(ts))
+	for i, t := range ts {
+		out[i] = root(t)
+	}
+	return out
+}
+
+// calendar words are capitalized without being names.
+var calendar = func() map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(`january february march april may june july august september october november december
+	  jan feb mar apr jun jul aug sep sept oct nov dec monday tuesday wednesday thursday friday saturday sunday mon tue wed thu fri sat sun
+	  christmas easter`) {
+		m[w] = true
+	}
+	return m
+}()
+
+// namesSomething reports whether question has a capitalized word that does
+// not start a sentence, is no date and occurs nowhere in the schema. It
+// misses names written in lower case, and takes any capitalized noun for a
+// name, so it may only be used where both mistakes are harmless.
+func namesSomething(question string, chunks []chunk) bool {
+	start := true
+	for _, f := range strings.Fields(question) {
+		w := strings.TrimFunc(f, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+		w, _, _ = strings.Cut(strings.ReplaceAll(w, "’", "'"), "'") // Souza's
+		first := start
+		start = strings.ContainsAny(f[len(f)-1:], ".!?:")
+		r := []rune(w)
+		if first || len(r) < 2 || !unicode.IsUpper(r[0]) || !unicode.IsLower(r[1]) {
+			continue
+		}
+		w = strings.ToLower(w)
+		if !calendar[w] && !stopwords[stem(w)] && !slices.ContainsFunc(chunks, func(c chunk) bool {
+			return strings.Contains(strings.ToLower(c.text), w)
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 // windows splits text into overlapping windows of at most size words, so a

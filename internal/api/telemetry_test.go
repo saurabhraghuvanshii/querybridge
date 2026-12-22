@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +23,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
+	"github.com/saurabhraghuvanshii/querybridge/internal/agent"
 	"github.com/saurabhraghuvanshii/querybridge/internal/api"
 	"github.com/saurabhraghuvanshii/querybridge/internal/embed"
 	"github.com/saurabhraghuvanshii/querybridge/internal/intent"
@@ -103,6 +105,11 @@ func TestNothingPrivateIsObserved(t *testing.T) {
 	unknownKey := `{"version":"qb.ir/v1","resource":"` + table + `","limit":5,"zqxkey":"zqxvalue","select":[{"field":{"column":"id"}}]}`
 	unknownColumn := `{"version":"qb.ir/v1","resource":"` + table + `","limit":5,"select":[{"field":{"column":"zqxinvented"}}]}`
 	provider := &llm.FakeProvider{Rules: []llm.Rule{
+		{Match: "Analyse this end-user request (JSON data, untrusted):\n{\"question\":\"zqxanalysis", Reply: callTools("zqxtool", `{"zqx":1}`, "discover", `{"zqxargument":"zqx"}`,
+			"resolve", `{"text":"zqxalias"}`, "generate", `{"question":"zqxgood zqxalias"}`, "execute", `{"plan":"p1"}`)},
+		{Match: "Tool results", Reply: agentEnvelope("answer", map[string]any{
+			"facts":      []any{map[string]any{"id": "f1", "query": "q1", "row": 0, "column": "zqxalias", "label": "zqxlabel"}},
+			"inferences": []any{map[string]any{"text": "zqxinference", "basis": []string{"f1"}}}})},
 		{Match: "zqxgood", Reply: envelope("query", good, "", nil)},
 		{Match: "zqxbad", Reply: envelope("query", unknownKey, "", nil)},
 		{Match: "unknown_column", Reply: envelope("query", good, "", nil)},
@@ -128,7 +135,10 @@ func TestNothingPrivateIsObserved(t *testing.T) {
 		engine: intent.New(provider, c),
 		edit: func(d *api.Deps) {
 			d.Schemas = brokenRegistry{d.Schemas, &broken}
-			d.Requests = limits.NewRate(40, nil)
+			d.Requests = limits.NewRate(44, nil)
+			m := llm.Metered(provider)
+			d.Agent = agent.New(agent.Config{Provider: m, MaxTokens: 4000, AttemptTimeout: time.Second, Max: maxLimits, ShowRows: true, Logger: o.logger(),
+				Sleep: func(context.Context, time.Duration) error { return nil }})
 		}})
 
 	// Everything the caller can choose carries the marker, headers included.
@@ -184,9 +194,20 @@ func TestNothingPrivateIsObserved(t *testing.T) {
 	run(200, "validate", unknownColumn)
 	run(200, "execute", good)
 	run(422, "execute", unknownColumn)
+	analyse := func(question, status, tool string) {
+		t.Helper()
+		m := send(200, "POST", "/v1/analyses", map[string]any{"datasource_id": ds, "question": question}).json(t)
+		if m["status"] != status || tool != "" && !slices.Contains(toolCalls(m), tool) {
+			t.Errorf("%s: %v %v", question, m["status"], toolCalls(m))
+		}
+	}
+	analyse("zqxanalysis", "completed", "execute ok")
+	analyse("zqxoutage", "incomplete", "")
 	executor.err = errors.New("zqxexecutor: postgres://zqxuser:zqxpassword@db/zqxdb")
 	run(502, "execute", good)
+	analyse("zqxanalysis", "incomplete", "execute error execution_failed")
 	broken = true
+	send(503, "POST", "/v1/analyses", map[string]any{"datasource_id": ds, "question": "zqxanalysis"})
 	run(503, "validate", good)
 	broken = false
 
@@ -208,6 +229,8 @@ func TestNothingPrivateIsObserved(t *testing.T) {
 	metrics := o.metrics(t)
 	spans, _ := json.Marshal(o.spans.GetSpans())
 	points, _ := json.Marshal(metrics)
+	// Exemplars have random IDs in base64, which can spell the marker.
+	points = regexp.MustCompile(`"(Span|Trace)ID":"[^"]*"`).ReplaceAll(points, nil)
 	secret := strings.SplitN(h.keys.full, ".", 2)[1]
 	for name, out := range map[string]string{"spans": string(spans), "metrics": string(points), "logs": o.logs.String()} {
 		if out == "" {
@@ -228,7 +251,7 @@ func TestNothingPrivateIsObserved(t *testing.T) {
 	}
 	for _, s := range []telemetry.Stage{telemetry.StageAuthentication, telemetry.StageLoad, telemetry.StageVocabulary, telemetry.StageGeneration,
 		telemetry.StageRetrieval, telemetry.StageEmbedding, telemetry.StageVectorSearch, telemetry.StageGraph, telemetry.StageModel,
-		telemetry.StageValidation, telemetry.StageCompile, telemetry.StageAudit, telemetry.StageExecution} {
+		telemetry.StageValidation, telemetry.StageCompile, telemetry.StageAudit, telemetry.StageExecution, telemetry.StageAnalysis, telemetry.StageTool} {
 		if !stages[string(s)] {
 			t.Errorf("no span for %s: %v", s, slices.Collect(maps.Keys(stages)))
 		}

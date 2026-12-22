@@ -157,11 +157,14 @@ type Generation struct {
 const (
 	SchemaScopeFull     = "full"
 	SchemaScopeSelected = "selected"
+	// SchemaScopeOverview: nothing matched, so only names and descriptions.
+	SchemaScopeOverview = "overview"
 )
 
 // Retrieval describes which metadata the model was given for a question.
 type Retrieval struct {
-	// SchemaScope is "full" (the complete effective schema) or "selected".
+	// SchemaScope is "full" (the complete effective schema), "selected" or
+	// "overview" (only names and descriptions of resources).
 	SchemaScope string `json:"schema_scope"`
 	// Method is how metadata was searched: "lexical" or "hybrid".
 	Method string `json:"method"`
@@ -307,6 +310,9 @@ type GenerateInput struct {
 	// restricted to Schema.
 	Vocabulary []vocab.Entry
 	Request    GenerateRequest
+	// Now is the time Check resolves relative values with. Engines may tell
+	// a model the date; the zero value means unknown.
+	Now time.Time
 	// Restricted: Schema leaves out something because of the policy.
 	Restricted bool
 	// Check validates and compiles candidate IR exactly as the gateway will

@@ -214,7 +214,7 @@ func (e *Engine) Generate(ctx context.Context, in query.GenerateInput) (query.Ge
 	if o := in.Request.Options; o != nil && o.MaxRows != nil {
 		maxRows = *o.MaxRows
 	}
-	req := llm.Request{System: pr.system, Messages: []llm.Message{questionMessage(in.Request.Question, maxRows, pr.vocabulary, pr.joins)},
+	req := llm.Request{System: pr.system, Messages: []llm.Message{questionMessage(in.Request.Question, maxRows, in.Now, pr)},
 		OutputSchema: outputSchema, MaxTokens: e.c.MaxTokens}
 
 	for {
@@ -277,6 +277,7 @@ type prepared struct {
 	system     string
 	vocabulary []retrieval.VocabularyHit
 	joins      []retrieval.Connection
+	overview   bool // the prompt lists names only
 	graph      *graph.Graph
 	evidence   graph.Evidence
 }
@@ -307,7 +308,7 @@ func (e *Engine) prepare(ctx context.Context, in query.GenerateInput, r *run, st
 	var out prepared
 	graphStage(ctx, func() {
 		g = graph.New(in.Schema, in.Datasource.TenantColumn)
-		out = prepared{graph: g, evidence: res.Evidence(in.Request.Question, in.Datasource.TenantColumn)}
+		out = prepared{graph: g, evidence: res.Evidence(in.Schema, in.Request.Question, in.Datasource.TenantColumn)}
 	})
 	r.retrieval = query.Retrieval{SchemaScope: query.SchemaScopeFull, Method: res.Method, Resources: []string{}, Joined: []string{},
 		Vocabulary: []query.VocabularyMatch{}}
@@ -329,9 +330,24 @@ func (e *Engine) prepare(ctx context.Context, in query.GenerateInput, r *run, st
 		return out, nil
 	}
 	if len(res.Resources) == 0 {
-		e.log(ctx, in, r, started, "no_matching_schema")
-		return prepared{}, apierror.New(http.StatusUnprocessableEntity, apierror.CodeQuestionUnsupported,
-			"nothing in this datasource matches the question; try naming the data you are looking for")
+		// "What is late?" has no word of the schema, and still a person who
+		// knows the tables could ask back. So can the model.
+		room := maxOverviewBytes
+		if e.c.MaxPromptBytes > 0 {
+			room = min(room, e.c.MaxPromptBytes-len(promptTemplate))
+		}
+		text, ids := overview(in.Schema, room)
+		if len(ids) == 0 {
+			e.log(ctx, in, r, started, "no_matching_schema")
+			return prepared{}, apierror.New(http.StatusUnprocessableEntity, apierror.CodeQuestionUnsupported,
+				"nothing in this datasource matches the question; try naming the data you are looking for")
+		}
+		if out.system, err = promptFor(text, e.c.MaxPromptBytes); err != nil {
+			return prepared{}, e.overBudget(ctx, in, err)
+		}
+		out.overview = true
+		r.retrieval.SchemaScope, r.retrieval.Resources = query.SchemaScopeOverview, ids
+		return out, nil
 	}
 	r.retrieval.SchemaScope = query.SchemaScopeSelected
 	graphStage(ctx, func() { res = retrieval.Expand(g, res, out.evidence) })

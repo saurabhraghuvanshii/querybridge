@@ -30,6 +30,12 @@ func TestSelectionIsTheEngines(t *testing.T) {
 			}
 			continue
 		}
+		if len(sel.resources) == 0 { // no word matched: the engine lists names, the SQL prompts are empty
+			if !strings.Contains(req.Messages[0].Text, `"overview":true`) || strings.Contains(req.System, `"columns":[{"name"`) {
+				t.Errorf("%s: the engine shows more than an overview", c.ID)
+			}
+			continue
+		}
 		text, err := intent.RenderSchema(sel.schema, e.callers[c.Principal].ds.TenantColumn)
 		if err != nil {
 			t.Fatal(err)

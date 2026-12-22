@@ -79,6 +79,9 @@ type Result struct {
 	Resources  []Resource // best first
 	Vocabulary []VocabularyHit
 	Warnings   []string // Warn* codes
+	// Names: the question contains what looks like the name of a person or
+	// thing that the schema does not know, such as "Ben Okafor".
+	Names bool
 }
 
 // Resource is one ranked resource and its matching columns, best first.
@@ -115,7 +118,7 @@ func (r *Retriever) Retrieve(ctx context.Context, req Request) (_ Result, err er
 	ctx, span := telemetry.Start(ctx, telemetry.StageRetrieval)
 	defer func() { span.End(err) }()
 	chunks := buildChunks(req.Schema, req.Entries, req.TenantColumn)
-	res := Result{Method: MethodLexical}
+	res := Result{Method: MethodLexical, Names: namesSomething(req.Question, chunks)}
 	if len(chunks) == 0 {
 		return res, ctx.Err()
 	}

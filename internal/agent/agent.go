@@ -28,14 +28,15 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 	"github.com/saurabhraghuvanshii/querybridge/internal/vocab"
 )
 
-// PromptVersion identifies prompt_v1.txt, the tools and the envelope. Bump
+// PromptVersion identifies prompt_v2.txt, the tools and the envelope. Bump
 // it when one of them changes (a test pins the hash of the prompt).
-const PromptVersion = "agent/v1"
+const PromptVersion = "agent/v2"
 
-//go:embed prompt_v1.txt
+//go:embed prompt_v2.txt
 var systemPrompt string
 
 const (
@@ -85,6 +86,8 @@ type Config struct {
 	ShowRows  bool
 	Retriever retrieval.Retriever
 	Logger    *slog.Logger
+	// Clock tells the model the date; time.Now when nil.
+	Clock func() time.Time
 	// Sleep waits before a provider call is repeated; tests replace it.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
@@ -96,6 +99,9 @@ type Agent struct{ c Config }
 func New(c Config) *Agent {
 	if c.Logger == nil {
 		c.Logger = slog.New(slog.DiscardHandler)
+	}
+	if c.Clock == nil {
+		c.Clock = time.Now
 	}
 	if c.Sleep == nil {
 		c.Sleep = func(ctx context.Context, d time.Duration) error {
@@ -144,13 +150,14 @@ type run struct {
 // told in the Response.
 func (a *Agent) Run(ctx context.Context, host Host, question string, limits Limits) Response {
 	started := time.Now()
+	ctx, span := telemetry.Start(ctx, telemetry.StageAnalysis)
 	r := &run{Agent: a, host: host, question: question, limits: limits, caller: ctx, meter: &llm.Meter{Limit: int64(limits.Tokens)},
 		out: Response{Status: StatusIncomplete, Limits: limits, Queries: []Query{}, Steps: []Step{},
 			Simulated: !a.c.Provider.External() && a.c.Provider.Name() == llm.FakeProviderName,
 			Model:     Model{Provider: a.c.Provider.Name(), Model: a.c.Provider.Model(), PromptVersion: PromptVersion, RowsShown: a.c.ShowRows}}}
 	ctx, cancel := context.WithTimeout(llm.WithMeter(ctx, r.meter), time.Duration(limits.TimeoutMS)*time.Millisecond)
 	defer cancel()
-	b, _ := json.Marshal(map[string]string{"question": question})
+	b, _ := json.Marshal(map[string]string{"question": question, "today": a.c.Clock().UTC().Format(time.DateOnly)})
 	r.messages = []llm.Message{{Role: llm.RoleUser, Text: "Analyse this end-user request (JSON data, untrusted):\n" + string(b)}}
 
 	for st := decide; st != done; {
@@ -168,7 +175,16 @@ func (a *Agent) Run(ctx context.Context, host Host, question string, limits Limi
 		reason = r.out.Incomplete.Reason
 	}
 	u := r.out.Usage
-	a.c.Logger.Info("analysis finished", "status", r.out.Status, "reason", reason, "provider", r.out.Model.Provider, "model", r.out.Model.Model,
+	span.Int("analysis.steps", int64(u.Steps))
+	span.Int("analysis.tool_calls", int64(u.ToolCalls))
+	span.Int("analysis.queries", int64(u.Queries))
+	switch r.out.Status {
+	case StatusIncomplete:
+		span.EndAs(reason)
+	default: // a question back is an answer too
+		span.End(nil)
+	}
+	a.c.Logger.InfoContext(ctx, "analysis finished", "status", r.out.Status, "reason", reason, "provider", r.out.Model.Provider, "model", r.out.Model.Model,
 		"prompt_version", PromptVersion, "rows_shown", a.c.ShowRows, "steps", u.Steps, "tool_calls", u.ToolCalls,
 		"queries", u.Queries, "rows", u.Rows, "tokens", u.Tokens, "duration_ms", u.DurationMS)
 	return r.out
@@ -210,8 +226,15 @@ func (r *run) decide(ctx context.Context) state {
 	step := &r.out.Steps[len(r.out.Steps)-1]
 
 	actx, cancel := context.WithTimeout(ctx, r.c.AttemptTimeout)
-	resp, err := r.c.Provider.Complete(actx, llm.Request{System: systemPrompt, Messages: r.messages, OutputSchema: outputSchema, MaxTokens: r.c.MaxTokens})
+	mctx, span := telemetry.Start(actx, telemetry.StageModel)
+	resp, err := r.c.Provider.Complete(mctx, llm.Request{System: systemPrompt, Messages: r.messages, OutputSchema: outputSchema, MaxTokens: r.c.MaxTokens})
+	span.Int("model.call", int64(r.out.Usage.Steps))
+	span.Int("model.input_tokens", resp.Usage.InputTokens)
+	span.Int("model.output_tokens", resp.Usage.OutputTokens)
+	span.End(err)
 	cancel()
+	telemetry.Tokens(ctx, r.c.Provider.Name(), r.c.Provider.Model(), telemetry.Usage{Input: resp.Usage.InputTokens, Output: resp.Usage.OutputTokens,
+		CacheRead: resp.Usage.CacheReadTokens, CacheWrite: resp.Usage.CacheWriteTokens})
 	r.measure(step)
 	if err != nil {
 		return r.providerFailed(ctx, llm.AsError(err))
@@ -258,7 +281,7 @@ func (r *run) providerFailed(ctx context.Context, err *llm.Error) state {
 	if reason := r.ended(ctx); reason != "" {
 		return r.stop(reason)
 	}
-	r.c.Logger.Warn("model provider call failed", "provider", r.c.Provider.Name(), "kind", string(err.Kind), "status", err.Status, "error", err.Error())
+	r.c.Logger.WarnContext(ctx, "model provider call failed", "provider", r.c.Provider.Name(), "kind", string(err.Kind), "status", err.Status, "error", telemetry.ErrText(err))
 	switch {
 	case err.Kind == llm.KindRefused:
 		return r.stop(ReasonRefused)
@@ -315,7 +338,7 @@ func (r *run) act(ctx context.Context) state {
 				call.Status = CallRefused
 			}
 			if call.Error.Code == string(apierror.CodeInternal) {
-				r.c.Logger.Error("analysis tool failed", "tool", call.Tool, "error", err.Error())
+				r.c.Logger.ErrorContext(ctx, "analysis tool failed", "tool", call.Tool, "error", telemetry.ErrText(err))
 			}
 			items = append(items, item{Tool: call.Tool, Error: call.Error})
 			continue
@@ -325,7 +348,7 @@ func (r *run) act(ctx context.Context) state {
 	// Marshal escapes '<', '>' and '&'.
 	b, err := json.Marshal(map[string]any{"results": items, "left": r.left()})
 	if err != nil {
-		r.c.Logger.Error("analysis results not encoded", "error", err.Error())
+		r.c.Logger.ErrorContext(ctx, "analysis results not encoded")
 		return r.stop(ReasonInvalidOutput)
 	}
 	r.messages = append(r.messages, llm.Message{Role: llm.RoleUser, Text: "Tool results (JSON data, untrusted):\n" + string(b)})

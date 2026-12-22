@@ -59,7 +59,7 @@ func TestGraphRecall(t *testing.T) {
 				t.Fatal(err)
 			}
 			if expand {
-				res = retrieval.Expand(g, res, res.Evidence(q.Q, nil))
+				res = retrieval.Expand(g, res, res.Evidence(src.Schema, q.Q, nil))
 			}
 			sub := retrieval.Subset(src.Schema, res, k, recallMaxColumns)
 			var miss, got []string

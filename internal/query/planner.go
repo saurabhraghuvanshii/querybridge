@@ -248,7 +248,7 @@ func (p *Planner) plan(ctx context.Context, sc *SchemaContext, raw json.RawMessa
 		span.EndAs("invalid")
 		return out, nil
 	}
-	req := adapter.Request{Query: q, Schema: sc.compile, Now: p.now()}
+	req := adapter.Request{Query: q, Schema: sc.compile, Now: p.Clock()}
 	if tenantColumn != nil {
 		req.Tenant = &adapter.TenantScope{Column: *tenantColumn, Value: sc.principal.Tenant}
 	} else {
@@ -396,7 +396,8 @@ func (sc *SchemaContext) planID(plan Plan) (string, error) {
 	return "plan_" + hex.EncodeToString(sum[:]), nil
 }
 
-func (p *Planner) now() time.Time {
+// Clock returns the time relative values are resolved with.
+func (p *Planner) Clock() time.Time {
 	if p.Now != nil {
 		return p.Now()
 	}

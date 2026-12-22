@@ -325,7 +325,7 @@ func (s *server) generateFor(r *http.Request, ds datasource.Datasource, req quer
 	ctx, span := telemetry.Start(r.Context(), telemetry.StageGeneration)
 	check := func(raw json.RawMessage) (query.Plan, error) { return s.planner.Plan(ctx, sc, raw) }
 	resp, err := s.Engine.Generate(ctx, query.GenerateInput{Principal: p, Datasource: ds, Schema: &sc.Effective,
-		Vocabulary: entries, Request: capRows(req, sc.MaxRows()), Restricted: sc.Restricted, Check: check})
+		Vocabulary: entries, Request: capRows(req, sc.MaxRows()), Now: s.planner.Clock(), Restricted: sc.Restricted, Check: check})
 	span.End(err)
 	if err != nil {
 		return query.GenerateResponse{}, err

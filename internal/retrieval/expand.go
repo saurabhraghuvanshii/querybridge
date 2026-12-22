@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/graph"
+	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
 )
 
 // Graph expansion. Search finds tables whose words match the question; the
@@ -29,9 +30,11 @@ type Connection struct {
 
 // Evidence returns how the question supports resources and relationships.
 // A resource counts by its search score; a relationship by the share of its
-// key's words ("approved_by") that occur in the question. The tenant column
+// key's words ("approved_by") that occur in the question; the descriptions
+// of the relationship and of its key count as well. The tenant column
 // says nothing about meaning and is ignored.
-func (res *Result) Evidence(question string, tenantColumn *string) graph.Evidence {
+func (res *Result) Evidence(eff *schema.Effective, question string, tenantColumn *string) graph.Evidence {
+	described := keyDescriptions(eff)
 	var best float64
 	for _, r := range res.Resources {
 		best = max(best, r.Score)
@@ -43,28 +46,31 @@ func (res *Result) Evidence(question string, tenantColumn *string) graph.Evidenc
 			scores[r.ID] = 1
 		}
 	}
-	asked := map[string]bool{}
+	asked := map[string]bool{} // stems and roots
 	for _, t := range content(tokens(question)) {
-		asked[t] = true
+		asked[t], asked[root(t)] = true, true
 	}
 	return graph.Evidence{
 		Resource: func(id string) float64 { return scores[id] },
 		Edge: func(e graph.Edge) float64 {
-			label := map[string]bool{}
+			// Naming the two tables is not evidence for one link between
+			// them: "performance reviews" does not mean the reviewer.
+			ends := roots(tokens(lastPart(e.From) + " " + lastPart(e.To)))
+			label := map[string]bool{} // whether the question has it
+			about := e.Rel.Description
 			for _, c := range e.Rel.From.Columns {
 				if tenantColumn != nil && c == *tenantColumn {
 					continue
 				}
+				about += " " + described[[2]string{e.Rel.From.Resource, c}]
 				for _, t := range content(tokens(c)) {
 					if t != "id" {
-						label[t] = true
+						label[t] = asked[t] || asked[root(t)] && !slices.Contains(ends, root(t))
 					}
 				}
 			}
-			// Descriptions add evidence but never dilute it, and naming the
-			// two tables is not evidence for one link between them.
-			ends := tokens(lastPart(e.From) + " " + lastPart(e.To))
-			for _, t := range content(tokens(e.Rel.Description)) {
+			// Descriptions add evidence but never dilute it.
+			for _, t := range roots(content(tokens(about))) {
 				if asked[t] && !slices.Contains(ends, t) {
 					label[t] = true
 				}
@@ -73,14 +79,34 @@ func (res *Result) Evidence(question string, tenantColumn *string) graph.Evidenc
 				return 0
 			}
 			hit := 0
-			for t := range label {
-				if asked[t] {
-					hit++
-				}
+			for _, ok := range label {
+				hit += btoi(ok)
 			}
 			return float64(hit) / float64(len(label))
 		},
 	}
+}
+
+// keyDescriptions returns the descriptions of the columns that refer to
+// other resources.
+func keyDescriptions(eff *schema.Effective) map[[2]string]string {
+	out := map[[2]string]string{}
+	if eff == nil {
+		return out
+	}
+	for _, rel := range eff.Relationships {
+		for _, c := range rel.From.Columns {
+			out[[2]string{rel.From.Resource, c}] = ""
+		}
+	}
+	for _, r := range eff.Resources {
+		for _, c := range r.Columns {
+			if _, key := out[[2]string{r.ID, c.Name}]; key {
+				out[[2]string{r.ID, c.Name}] = c.Description
+			}
+		}
+	}
+	return out
 }
 
 func connect(g *graph.Graph, from, to string, ev graph.Evidence) (Connection, bool) {
@@ -175,7 +201,11 @@ func Expand(g *graph.Graph, res Result, ev graph.Evidence) Result {
 }
 
 // Connections reports how the resources the question names are joined,
-// among those shown. It is empty when the question names fewer than two.
+// among those shown.
+//
+// A question may also name one resource and a person or thing: "performance
+// reviews with Ben Okafor". If that resource refers to another one in
+// several ways and the question fits them equally, that is reported too.
 func Connections(g *graph.Graph, res Result, ev graph.Evidence, shown func(id string) bool) []Connection {
 	var anchors []string
 	for _, r := range res.Resources {
@@ -195,6 +225,21 @@ func Connections(g *graph.Graph, res Result, ev graph.Evidence, shown func(id st
 			})
 			if len(c.Paths) > 0 {
 				c.Ambiguous = c.Ambiguous && len(c.Paths) > 1
+				out = append(out, c)
+			}
+		}
+	}
+	if !res.Names {
+		return out
+	}
+	for _, a := range anchors {
+		done := map[string]bool{}
+		for _, e := range g.Edges(a) {
+			if !e.ToOne || done[e.To] || e.To == a || slices.Contains(anchors, e.To) || !shown(e.To) {
+				continue
+			}
+			done[e.To] = true
+			if c, ok := connect(g, a, e.To, ev); ok && c.Ambiguous && len(c.Paths[0].Path) == 1 && len(c.Paths[1].Path) == 1 {
 				out = append(out, c)
 			}
 		}

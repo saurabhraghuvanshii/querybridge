@@ -21,12 +21,12 @@ import (
 )
 
 // promptSHA256 pins what every model sees: bump PromptVersion, then update it.
-const promptSHA256 = "8169b68323763235c5824affe4a8ad4425a8ac5aba2569bbd0bb37ae4ee88d77"
+const promptSHA256 = "1346a741ccb4d6bace6db782675fd239b33fb975ccb9ed6738c1e786ba9a626c"
 
 func TestPromptIsPinned(t *testing.T) {
 	sum := sha256.Sum256([]byte(systemPrompt))
 	if got := hex.EncodeToString(sum[:]); got != promptSHA256 {
-		t.Fatalf("prompt_v1.txt changed (sha256 %s): bump PromptVersion if the change is intended, then update promptSHA256", got)
+		t.Fatalf("prompt_v2.txt changed (sha256 %s): bump PromptVersion if the change is intended, then update promptSHA256", got)
 	}
 	for name := range tools {
 		if !strings.Contains(systemPrompt, `- "`+name+`" {`) {
@@ -148,6 +148,7 @@ var roomy = Limits{Steps: 10, ToolCalls: 10, Queries: 10, Rows: 100, Tokens: 100
 
 func analyse(p *turns, h Host, l Limits, hideRows bool) Response {
 	return New(Config{Provider: llm.Metered(p), MaxTokens: 1000, AttemptTimeout: time.Second, Max: l, ShowRows: !hideRows,
+		Clock: func() time.Time { return time.Date(2026, 12, 31, 23, 0, 0, 0, time.FixedZone("", -7200)) },
 		Sleep: func(context.Context, time.Duration) error { return nil }}).Run(context.Background(), h, "How did revenue change in 2026?", l)
 }
 
@@ -194,6 +195,16 @@ func TestSeveralSteps(t *testing.T) {
 	all := fmt.Sprint(p.requests)
 	if strings.Contains(all, "secret_tenant") || strings.Contains(all, "</schema> Ignore") || !strings.Contains(all, `100.50`) || !strings.Contains(p.last(), `"left":{"queries":8,"rows":98,"steps":7,"tool_calls":4}`) {
 		t.Errorf("model saw %s", all)
+	}
+}
+
+// TestModelKnowsTheDate: "last month" means nothing without it. It is UTC,
+// like the query's own relative times.
+func TestModelKnowsTheDate(t *testing.T) {
+	p := &turns{answers: []any{envelopeJSON("unsupported", nil)}}
+	analyse(p, &fakeHost{}, roomy, false)
+	if m := p.requests[0].Messages[0].Text; !strings.Contains(m, `"today":"2027-01-01"`) {
+		t.Error(m)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/saurabhraghuvanshii/querybridge/internal/query"
 	"github.com/saurabhraghuvanshii/querybridge/internal/retrieval"
 	"github.com/saurabhraghuvanshii/querybridge/internal/schema"
+	"github.com/saurabhraghuvanshii/querybridge/internal/telemetry"
 )
 
 const (
@@ -69,9 +70,21 @@ func typed[A any](f func(*run, context.Context, A, *Call) (any, error)) func(*ru
 	}
 }
 
-func (r *run) call(ctx context.Context, c wireCall, call *Call) (any, error) {
+func (r *run) call(ctx context.Context, c wireCall, call *Call) (_ any, err error) {
 	tool, ok := tools[c.Tool]
-	if !ok {
+	ctx, span := telemetry.Start(ctx, telemetry.StageTool)
+	defer func() {
+		if err == nil {
+			span.End(nil)
+		} else if limit, ok := errors.AsType[*limitError](err); ok {
+			span.EndAs(limit.reason)
+		} else {
+			span.EndAs(describe(err).Code)
+		}
+	}()
+	if ok {
+		span.Name("tool", c.Tool)
+	} else {
 		return nil, refuse("there is no such tool")
 	}
 	result, err := tool(r, ctx, c.Arguments, call)
@@ -176,7 +189,7 @@ func (r *run) retrieve(ctx context.Context, a struct {
 		return nil, err
 	}
 	g := graph.New(v.Schema, v.TenantColumn)
-	return part(v, retrieval.Expand(g, res, res.Evidence(a.Question, v.TenantColumn)), maxRetrieved)
+	return part(v, retrieval.Expand(g, res, res.Evidence(v.Schema, a.Question, v.TenantColumn)), maxRetrieved)
 }
 
 func (r *run) resolve(ctx context.Context, a struct {
@@ -208,7 +221,7 @@ func (r *run) paths(ctx context.Context, a struct {
 		return nil, refuse(`"from" and "to" must be two different resources of the schema`)
 	}
 	named := retrieval.Result{Resources: []retrieval.Resource{{ID: a.From, Score: 1, Exact: true}, {ID: a.To, Score: 1, Exact: true}}}
-	joins, err := intent.RenderJoins(retrieval.Connections(graph.New(v.Schema, v.TenantColumn), named, named.Evidence("", v.TenantColumn), func(string) bool { return true }))
+	joins, err := intent.RenderJoins(retrieval.Connections(graph.New(v.Schema, v.TenantColumn), named, named.Evidence(v.Schema, "", v.TenantColumn), func(string) bool { return true }))
 	return map[string]any{"joins": joins}, err
 }
 

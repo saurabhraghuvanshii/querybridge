@@ -66,7 +66,7 @@ func (e *Env) selectSchema(ctx context.Context, rt *retrieval.Retriever, c *Case
 	if len(res.Warnings) > 0 { // a stale or missing index would measure something else
 		return selection{}, fmt.Errorf("eval: retrieval: %v", res.Warnings)
 	}
-	g, ev := graph.New(eff, tc), res.Evidence(c.Question, tc)
+	g, ev := graph.New(eff, tc), res.Evidence(eff, c.Question, tc)
 	if expand {
 		res = retrieval.Expand(g, res, ev)
 	}
@@ -119,7 +119,7 @@ func (e *Env) hybrid(ctx context.Context) (*retrieval.Retriever, error) {
 // SQLPromptVersion identifies the prompt of the four SQL architectures.
 const SQLPromptVersion = "eval-sql/v1"
 
-// sqlPrompt mirrors intent/v3 where it can: the same trust boundaries and
+// sqlPrompt mirrors intent/v4 where it can: the same trust boundaries and
 // kinds of answer. It also states what the gateway otherwise does itself or
 // what the IR defines: the tenant, the time, and what "last 30 days" means.
 const sqlPrompt = `You translate one end-user question into one read-only PostgreSQL 18 query. You answer with a single JSON object and nothing else.
@@ -341,7 +341,7 @@ func (e *Env) askIR(ctx context.Context, p llm.Provider, c *Case, maxTokens int)
 	rows := min(maxRows, call.schema.MaxRows())
 	var issues []ir.Issue
 	out, err := intent.New(p, engineConfig(maxTokens)).Generate(ctx, query.GenerateInput{Principal: call.principal, Datasource: call.ds,
-		Schema: &call.schema.Effective, Vocabulary: call.entries, Restricted: call.schema.Restricted,
+		Schema: &call.schema.Effective, Vocabulary: call.entries, Restricted: call.schema.Restricted, Now: Now,
 		Request: query.GenerateRequest{DatasourceID: datasourceID, Question: c.Question, Options: &query.GenerateOptions{MaxRows: &rows}},
 		Check: func(raw json.RawMessage) (query.Plan, error) {
 			plan, err := e.planner.Plan(ctx, call.schema, raw)

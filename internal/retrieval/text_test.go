@@ -85,3 +85,29 @@ func TestChunksAreDeterministicAndSkipTheTenantColumn(t *testing.T) {
 		t.Fatalf("%d resource chunks", resourceChunks)
 	}
 }
+
+func TestNamesSomething(t *testing.T) {
+	chunks := []chunk{{text: "Orders placed through the Spring Sale"}}
+	for q, want := range map[string]bool{
+		"reviews with Ben Okafor": true, "Anna Meyer reports": true, "reports of Carla Souza's team": true, "wer ist Jürgen": true,
+		"reviews with ben": false, "Reviews": false, "orders in February": false, "Which orders? Show them": false, "orders of the Spring Sale": false,
+		"orders in USD": false, "": false, "...": false, "orders Which": false,
+	} {
+		if got := namesSomething(q, chunks); got != want {
+			t.Errorf("%q: %v", q, got)
+		}
+	}
+}
+
+func TestRoot(t *testing.T) {
+	for _, p := range [][2]string{{"approved", "approver"}, {"reviewed", "reviewer"}, {"managed", "manager"}, {"created", "creator"}} {
+		if a, b := root(stem(p[0])), root(stem(p[1])); a != b {
+			t.Errorf("%v: %s and %s", p, a, b)
+		}
+	}
+	for _, w := range []string{"user", "her", "order"} {
+		if root(w) == "" || len(root(w)) < 3 {
+			t.Errorf("%s: %q", w, root(w))
+		}
+	}
+}

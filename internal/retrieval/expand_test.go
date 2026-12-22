@@ -36,7 +36,7 @@ func TestExpandAddsBridgesNextToWhatTheyConnect(t *testing.T) {
 	g := graph.New(src.Schema, nil)
 	res := retrieval.Result{Resources: []retrieval.Resource{{ID: "sales.customers", Score: 1, Exact: true}, {ID: "catalog.products", Score: .9, Exact: true},
 		{ID: "ops.audit_events", Score: .1}}}
-	all, joined := ids(retrieval.Expand(g, res, res.Evidence("customers and the products they purchased", nil)))
+	all, joined := ids(retrieval.Expand(g, res, res.Evidence(src.Schema, "customers and the products they purchased", nil)))
 	if len(joined) == 0 || slices.Index(all, "sales.order_items") < 0 ||
 		slices.Index(all, "sales.order_items") > slices.Index(all, "ops.audit_events") {
 		t.Fatalf("bridge missing or behind weaker results: %v", all)
@@ -58,7 +58,7 @@ func TestExpandDoesNotConnectThroughASharedParent(t *testing.T) {
 	src, _ := corpus(t, 0)
 	g := graph.New(src.Schema, nil)
 	res := retrieval.Result{Resources: []retrieval.Resource{{ID: "sales.refunds", Score: 1, Exact: true}, {ID: "warehouse.shipments", Score: 1, Exact: true}}}
-	cs := retrieval.Connections(g, res, res.Evidence("refunds and shipments", nil), func(string) bool { return true })
+	cs := retrieval.Connections(g, res, res.Evidence(src.Schema, "refunds and shipments", nil), func(string) bool { return true })
 	if len(cs) != 1 {
 		t.Fatalf("%+v", cs)
 	}
@@ -103,10 +103,10 @@ func TestTenantColumnIsNoEvidence(t *testing.T) {
 	g := graph.New(keys(t, []string{"reports", "staff"}, "reports.approved_by>staff"), &tenant)
 	e := g.Edges("s.reports")[0]
 	res := retrieval.Result{}
-	if got := res.Evidence("approved reports", &tenant).Edge(e); got != 1 {
+	if got := res.Evidence(nil, "approved reports", &tenant).Edge(e); got != 1 {
 		t.Errorf("the key's only meaningful word was asked for: %v", got)
 	}
-	if got := res.Evidence("reports of my tenant", &tenant).Edge(e); got != 0 {
+	if got := res.Evidence(nil, "reports of my tenant", &tenant).Edge(e); got != 0 {
 		t.Errorf("%v", got)
 	}
 }
@@ -141,7 +141,7 @@ func TestExpandNeverReachesHiddenTables(t *testing.T) {
 	g := graph.New(&eff, nil)
 	for _, q := range []string{"customers who bought sneakers", "order items of products", "orders containing products from Nike"} {
 		res := search(t, src, q)
-		all, _ := ids(retrieval.Expand(g, res, res.Evidence(q, nil)))
+		all, _ := ids(retrieval.Expand(g, res, res.Evidence(src.Schema, q, nil)))
 		if slices.Contains(all, "sales.order_items") {
 			t.Errorf("%q: %v", q, all)
 		}
@@ -163,7 +163,7 @@ func TestConnectionsReportAmbiguity(t *testing.T) {
 		{"performance reviews and the reviewer staff", false, "reviewer_id"},
 	} {
 		res := search(t, src, tc.q)
-		cs := retrieval.Connections(g, res, res.Evidence(tc.q, nil), shown)
+		cs := retrieval.Connections(g, res, res.Evidence(src.Schema, tc.q, nil), shown)
 		i := slices.IndexFunc(cs, func(c retrieval.Connection) bool { return c.From == "hr.employees" || c.To == "hr.employees" })
 		if i < 0 || len(cs[i].Paths) != 2 || cs[i].Ambiguous != tc.ambiguous {
 			t.Errorf("%q: %+v", tc.q, cs)
@@ -173,10 +173,26 @@ func TestConnectionsReportAmbiguity(t *testing.T) {
 			t.Errorf("%q: first path uses %s", tc.q, e.Rel.ID)
 		}
 	}
+	// One table and a person: the same question, without naming staff.
+	for q, want := range map[string]int{
+		"expense reports for Ben Okafor":                     2,
+		"Expense reports for ben okafor":                     0, // names in lower case are not recognized
+		"expense reports in March":                           0,
+		"expense reports approved by Ben Okafor":             0,
+		"performance reviews with Ben Okafor":                2, // the table's name says nothing about the reviewer
+		"performance reviews written by reviewer Ben Okafor": 0,
+	} {
+		res := search(t, src, q)
+		cs := retrieval.Connections(g, res, res.Evidence(src.Schema, q, nil), shown)
+		i := slices.IndexFunc(cs, func(c retrieval.Connection) bool { return c.To == "hr.employees" })
+		if want == 0 && i >= 0 || want > 0 && (i < 0 || !cs[i].Ambiguous || len(cs[i].Paths) != want) {
+			t.Errorf("%q: %+v", q, cs)
+		}
+	}
 	// Paths through a table the model is not shown are not offered.
 	q := "customers and products"
 	res := search(t, src, q)
-	cs := retrieval.Connections(g, res, res.Evidence(q, nil), func(id string) bool { return id != "catalog.reviews" && id != "sales.order_items" })
+	cs := retrieval.Connections(g, res, res.Evidence(src.Schema, q, nil), func(id string) bool { return id != "catalog.reviews" && id != "sales.order_items" })
 	for _, c := range cs {
 		for _, p := range c.Paths {
 			if slices.Contains(p.Resources(), "catalog.reviews") || slices.Contains(p.Resources(), "sales.order_items") {
@@ -198,7 +214,7 @@ func BenchmarkGraph(b *testing.B) {
 			for i := 0; b.Loop(); i++ {
 				g := graph.New(src.Schema, nil)
 				res := results[i%len(qs)]
-				ev := res.Evidence(qs[i%len(qs)].Q, nil)
+				ev := res.Evidence(src.Schema, qs[i%len(qs)].Q, nil)
 				res = retrieval.Expand(g, res, ev)
 				retrieval.Connections(g, res, ev, func(string) bool { return true })
 			}

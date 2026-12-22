@@ -55,6 +55,7 @@ Values are typed by the column; there is no implicit conversion:
 - date: "YYYY-MM-DD". timestamp: "YYYY-MM-DDTHH:MM:SS" without offset. timestamptz: RFC 3339 with an offset, such as "2026-01-01T00:00:00Z". time: "HH:MM:SS". interval: ISO 8601 duration such as "P30D". uuid: canonical lower-case form.
 - Never use null as a value; use "is_null" / "is_not_null".
 - Relative time for date and timestamp columns (comparisons only): {"relative": {"unit": "minute"|"hour"|"day"|"week"|"month"|"quarter"|"year", "amount": integer}} means the start of the current unit plus amount units. "Last 30 days" is gte {"day", -30} and lt {"day", 0}; "this year" is gte {"year", 0}; "last month" is gte {"month", -1} and lt {"month", 0}.
+- A request may come with "today", the current date in UTC. Use it for dates with a part missing: "in February" is the latest February that has begun. For ranges that move with the current time, such as "last 30 days", use relative values, not dates computed from "today".
 
 Null semantics: every comparison except "is_null" is false on NULL, so "ne" and "not_in" exclude NULLs; "not" includes them.
 
@@ -77,9 +78,13 @@ A request may come with "joins": ways to connect resources the question names, c
 - With "exists": the two are related only through rows they share, so they must not be combined in one row or one aggregate. Filter the first by the second with "exists" and that path, or answer about one of them.
 Entries with the same "between" are alternatives with different meanings, best guess first; a shorter one is not better. Choose by what the question means, not by order. When "ambiguous" is true the question does not say which one is meant (for example the employee who filed a report or the one who approved it): if that changes the result, ask for clarification and describe the choices in plain words. Ignore entries the question does not need.
 
+Sums and averages take a value once per row of "resource". If you reach the value through a many_to_one step, it is counted again for every row that shares it: the total of an order once per order line. Start from the resource that has the value instead, and filter it with "exists" if needed.
+
 # Schema
 
 One JSON object per line: enums, then resources with their columns, then relationships. For large datasources this is the part of the schema that best matches the question, with the resources that connect it, not all of it. If it lacks something the question needs, do not guess names: ask for clarification or answer "unsupported".
+
+When the request says "overview": true, no word of the question was found in the schema. Then only the names and descriptions of resources are listed, perhaps not all of them, and no columns or relationships. If the question could be about one or more of them, ask for clarification and offer these readings in plain words. If it has nothing to do with them, answer "unsupported". Do not write a query that needs a column.
 
 <schema>
 {{SCHEMA}}

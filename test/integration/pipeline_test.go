@@ -136,7 +136,7 @@ func TestQuestionToRows(t *testing.T) {
 			t.Errorf("%s: stages %s", tc.name, got)
 		}
 		if field(m, "policy", "revision") != 1.0 || field(m, "schema", "snapshot_version") != 1.0 ||
-			field(m, "generation", "prompt_version") != "intent/v3" || field(m, "generation", "model") != "scripted" {
+			field(m, "generation", "prompt_version") != "intent/v4" || field(m, "generation", "model") != "scripted" {
 			t.Errorf("%s: provenance %v %v %v", tc.name, m["policy"], m["schema"], m["generation"])
 		}
 	}
@@ -201,13 +201,16 @@ func TestPipelineFailures(t *testing.T) {
 		return s
 	}())
 	empty := g.must(201, "POST", "/v1/datasources", `{"name":"`+uniqueName("empty")+`","kind":"postgresql"}`)["id"].(string)
+	// Nothing of this one is for the caller, so there is nothing to select.
+	hidden := g.shop("execution")
+	g.must(200, "PUT", "/v1/datasources/"+hidden+"/policy", `{"revision":1,"policy":{"format":"qb.policy/v1","rules":[{"id":"others","roles":["nobody"],"resources":{"*":{"columns":["*"]}}}]}}`)
 	for _, tc := range []struct {
 		stage, url, ds, question string
 		status                   int
 		code                     string
 	}{
 		{"schema", g.url, empty, "shipped orders", 409, "schema_not_registered"},
-		{"retrieval", selecting, ds, "zebras", 422, "question_unsupported"},
+		{"retrieval", selecting, hidden, "shipped orders", 422, "question_unsupported"},
 		{"generation", g.url, ds, "outage", 503, "engine_unavailable"},
 		{"generation", g.url, ds, "refused", 422, "question_unsupported"},
 		{"generation", g.url, ds, "hangs", 504, "generation_timeout"},

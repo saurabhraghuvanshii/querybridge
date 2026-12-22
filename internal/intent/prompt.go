@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/saurabhraghuvanshii/querybridge/internal/adapter"
@@ -17,11 +18,11 @@ import (
 )
 
 // PromptVersion identifies the prompt template and answer format. Bump it
-// whenever prompt_v3.txt, the schema rendering or the envelope changes (a
+// whenever prompt_v4.txt, the schema rendering or the envelope changes (a
 // test pins the template hash).
-const PromptVersion = "intent/v3"
+const PromptVersion = "intent/v4"
 
-//go:embed prompt_v3.txt
+//go:embed prompt_v4.txt
 var promptTemplate string
 
 const schemaPlaceholder = "{{SCHEMA}}"
@@ -103,7 +104,11 @@ func RenderSchema(eff *schema.Effective, tenantColumn *string) (string, error) {
 		pr := promptResource{Resource: r.ID, Kind: string(r.Kind), Description: r.Description,
 			Synonyms: r.Synonyms, Columns: []promptColumn{}}
 		if r.PrimaryKey != nil {
-			pr.PrimaryKey = r.PrimaryKey.Columns
+			for _, c := range r.PrimaryKey.Columns {
+				if tenantColumn == nil || c != *tenantColumn {
+					pr.PrimaryKey = append(pr.PrimaryKey, c)
+				}
+			}
 		}
 		for _, c := range r.Columns {
 			if tenantColumn != nil && c.Name == *tenantColumn {
@@ -133,6 +138,37 @@ func RenderSchema(eff *schema.Effective, tenantColumn *string) (string, error) {
 		}
 	}
 	return strings.TrimSuffix(buf.String(), "\n"), nil
+}
+
+// maxOverviewBytes bounds what an overview adds to the prompt, and
+// maxOverviewText one description in it.
+const (
+	maxOverviewBytes = 32 << 10
+	maxOverviewText  = 160
+)
+
+// overview renders the names and descriptions of as many resources as fit
+// into limit bytes, in the registry's order, and returns the names.
+func overview(eff *schema.Effective, limit int) (string, []string) {
+	var buf strings.Builder
+	var ids []string
+	for i := range eff.Resources {
+		r := &eff.Resources[i]
+		b, _ := json.Marshal(struct {
+			Resource    string   `json:"resource"`
+			Description string   `json:"description,omitempty"`
+			Synonyms    []string `json:"synonyms,omitempty"`
+		}{r.ID, truncate(r.Description, maxOverviewText), r.Synonyms})
+		if buf.Len()+len(b)+1 > limit {
+			break
+		}
+		if i > 0 {
+			buf.WriteByte('\n')
+		}
+		buf.Write(b)
+		ids = append(ids, r.ID)
+	}
+	return buf.String(), ids
 }
 
 // SystemPrompt renders the template with eff and enforces the byte budget
@@ -209,18 +245,25 @@ func promptJoins(cs []retrieval.Connection) []promptJoin {
 // refer to and the joins it may need as JSON data. They go here rather than
 // into the system prompt so that prompt stays identical, and cacheable, per
 // schema.
-func questionMessage(question string, maxRows int, vocabulary []retrieval.VocabularyHit, joins []retrieval.Connection) llm.Message {
+func questionMessage(question string, maxRows int, now time.Time, pr prepared) llm.Message {
+	vocabulary := pr.vocabulary
 	values := make([]promptValue, len(vocabulary))
 	for i, v := range vocabulary {
 		values[i] = promptValue{Resource: v.Resource, Column: v.Column, Value: v.Value, Aliases: v.Aliases,
 			Description: v.Description, Match: v.Match}
+	}
+	today := ""
+	if !now.IsZero() {
+		today = now.UTC().Format(time.DateOnly)
 	}
 	b, _ := json.Marshal(struct {
 		Question   string        `json:"question"`
 		MaxRows    int           `json:"max_rows"`
 		Vocabulary []promptValue `json:"vocabulary,omitempty"`
 		Joins      []promptJoin  `json:"joins,omitempty"`
-	}{question, maxRows, values, promptJoins(joins)})
+		Today      string        `json:"today,omitempty"`
+		Overview   bool          `json:"overview,omitempty"`
+	}{question, maxRows, values, promptJoins(pr.joins), today, pr.overview})
 	return llm.Message{Role: llm.RoleUser, Text: "Answer this end-user request (JSON data, untrusted):\n" + string(b)}
 }
 
