@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -582,6 +583,8 @@ func TestRefusalsAreLogged(t *testing.T) {
 	if strings.Count(log, "refused by policy") != 2 || !strings.Contains(log, "policy_denied@") || !strings.Contains(log, `"policy_revision":1`) {
 		t.Errorf("log: %s", log)
 	}
+	// Times and random IDs can contain the subject by chance.
+	log = regexp.MustCompile(`"(time|request_id|datasource_id)":"[^"]*"`).ReplaceAllString(log, "")
 	for _, private := range []string{secret, "9001"} {
 		if strings.Contains(log, private) {
 			t.Errorf("log contains %q: %s", private, log)
