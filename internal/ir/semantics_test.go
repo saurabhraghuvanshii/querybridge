@@ -214,7 +214,7 @@ func TestDocsMatchCapabilities(t *testing.T) {
 			t.Errorf("docs/ir/README.md lacks capability row:\n%s", line)
 		}
 	}
-	for _, code := range append(IssueCodes(), WarnUnstablePagination, WarnFloatEquality) {
+	for _, code := range append(IssueCodes(), WarnUnstablePagination, WarnFloatEquality, WarnRepeatedValues) {
 		if !strings.Contains(doc, "`"+code+"`") {
 			t.Errorf("docs/ir/README.md does not document issue code %s", code)
 		}
@@ -323,6 +323,12 @@ func TestSyntheticSchemaSemantics(t *testing.T) {
 		{"many_to_one reverse projection", row("app.accounts", `"select":[{"field":{"via":[{"relationship":"`+notesRel+`","direction":"reverse"}],"column":"body"}}]`), "/select/0/field/via/0 " + CodeInvalidPath, ""},
 		{"declared relationship forward", row("app.notes", `"select":[{"field":{"via":[{"relationship":"`+notesRel+`"}],"column":"handle"}}]`), "", ""},
 		{"hidden column", row("app.notes", `"select":[{"field":{"column":"secret"}}]`), "/select/0/field/column " + CodeUnknownColumn, ""},
+		{"sum through many_to_one", row("app.notes", `"aggregates":[{"fn":"sum","field":{"via":[{"relationship":"`+notesRel+`"}],"column":"balance"},"as":"n"}]`), "", "/aggregates/0 " + WarnRepeatedValues},
+		{"avg through many_to_one", row("app.notes", `"aggregates":[{"fn":"avg","field":{"via":[{"relationship":"`+notesRel+`"}],"column":"score"},"as":"n"}]`), "", "/aggregates/0 " + WarnRepeatedValues},
+		{"max through many_to_one", row("app.notes", `"aggregates":[{"fn":"max","field":{"via":[{"relationship":"`+notesRel+`"}],"column":"balance"},"as":"n"}]`), "", ""},
+		{"count through many_to_one", row("app.notes", `"aggregates":[{"fn":"count","field":{"via":[{"relationship":"`+notesRel+`"}],"column":"balance"},"as":"n"}]`), "", ""},
+		{"count_distinct through many_to_one", row("app.notes", `"aggregates":[{"fn":"count_distinct","field":{"via":[{"relationship":"`+notesRel+`"}],"column":"handle"},"as":"n"}]`), "", ""},
+		{"sum through one_to_one", row("app.profiles", `"aggregates":[{"fn":"sum","field":{"via":[{"relationship":"`+profileRel+`"}],"column":"balance"},"as":"n"}]`), "", ""},
 		{"array eq", row("app.accounts", sel+`,"where":{"op":"eq","field":{"column":"tags"},"value":"x"}`), "/where/op " + CodeOpNotSupported, ""},
 		{"array is_null", row("app.accounts", sel+`,"where":{"op":"is_not_null","field":{"column":"tags"}}`), "", ""},
 		{"array count", row("app.accounts", `"aggregates":[{"fn":"count","field":{"column":"tags"},"as":"n"}]`), "", ""},

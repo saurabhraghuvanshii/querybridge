@@ -251,7 +251,10 @@ The compiler can refuse valid IR with three more codes: `unsupported_by_adapter`
 `tenant_scope_unavailable` and `unsafe_join`.
 
 Warnings (valid IR): `unstable_pagination`, `float_equality` (equality on a
-float column is inexact; prefer a range).
+float column is inexact; prefer a range), `repeated_values` (`sum` or `avg` of
+a field reached through a `many_to_one` step: a value shared by several rows of
+`resource` counts once for each of them, such as the total of an order summed
+over its lines).
 
 ## Limits
 

@@ -225,8 +225,28 @@ func (v *validator) aggregates() {
 				continue
 			}
 			res = AggregateType(a.Fn, t)
+			v.repeats(a, p)
 		}
 		v.addOutput(p, a.As, output{typ: res})
+	}
+}
+
+// repeats warns when a sum or an average takes the same value several times:
+// many rows of the query's resource can refer to one row that has it.
+// min, max and count_distinct do not change with repetition, and counting a
+// related field counts the query's own rows.
+func (v *validator) repeats(a *Aggregate, path string) {
+	if a.Fn != FuncSum && a.Fn != FuncAvg {
+		return
+	}
+	for _, st := range a.Field.Via {
+		rel := v.cat.rels[st.Relationship]
+		if st.Direction != Forward || rel.Cardinality == schema.OneToOne {
+			continue
+		}
+		v.warn.add(path, WarnRepeatedValues, string(a.Fn)+" takes "+a.Field.res.Resource+"."+a.Field.res.Column+" once for every row of "+
+			v.q.Resource+", so a value that several rows share counts several times; start from "+a.Field.res.Resource+" to count it once")
+		return
 	}
 }
 

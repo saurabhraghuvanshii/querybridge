@@ -331,6 +331,7 @@ const (
 	// Warning codes.
 	WarnUnstablePagination = "unstable_pagination"
 	WarnFloatEquality      = "float_equality"
+	WarnRepeatedValues     = "repeated_values"
 )
 
 // IssueCodes lists every error code (not warnings), for documentation and
