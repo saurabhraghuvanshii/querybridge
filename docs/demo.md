@@ -1,5 +1,9 @@
 # Demo walkthrough
 
+**[Watch the video](assets/demo.mp4)** (3 minutes, no sound, captions in the picture). It was recorded on 2026-12-22 on the synthetic shop, and a real model (Claude Opus 5.5) answers in it. The model answers differently each time, so do not expect the same plans.
+
+To do it yourself without a key:
+
 About ten minutes on one machine. Everything is synthetic: shop data made by a script, and answers of a **fake engine or a scripted model**. The demo shows what the gateway checks, not how good a model is; say so when you show it.
 
 ## Prepare
@@ -48,7 +52,7 @@ Stop the playground, then `make down`, or `docker compose down -v` to delete the
 ## Questions that come up
 | Question | Short answer |
 |---|---|
-| Is it better than text-to-SQL? | Unknown. The comparison is built and has not been run with a model |
+| Is it better than text-to-SQL? | Not shown. On 40 questions the gateway was right on 35, plain SQL on 37; that is no measurable difference ([run](evaluation.md#first-run-with-a-model)). What it adds is enforcement, not accuracy |
 | Can the model read other tenants? | It never sees them, and the compiler adds the tenant. The host application must say correctly who the user is |
 | What if the plan is wrong but valid? | It runs, and is wrong. That is why it is shown |
 | Which databases? | Runs on PostgreSQL. Compiles for MongoDB and EFL |

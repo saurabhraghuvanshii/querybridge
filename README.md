@@ -2,7 +2,7 @@
 
 Lets an application answer questions like "orders over 100 from last week" about its own data, without letting a language model write the query. The model fills in a small typed plan; ordinary code checks it against the schema and the user's rights, and compiles it to a parameterized query.
 
-**Status: pre-release.** All planned parts exist and are tested on synthetic data. Nothing is published, there was no outside security review, and **no real model has been evaluated**, so nothing is known about the quality of answers. [What was measured, and what was not](docs/engineering-report.md).
+**Status: pre-release.** All planned parts exist and are tested on synthetic data. Nothing is published, there was no outside security review, and a first small run with a real model (40 questions) **did not show better answers than plain text-to-SQL**. [What was measured, and what was not](docs/engineering-report.md).
 
 ```
 your server ──(question, tenant, user, roles)──▶ gateway
@@ -27,7 +27,7 @@ make up            # development key, database, gateway on 127.0.0.1:8080
 make playground    # http://127.0.0.1:3000
 make down          # stop
 ```
-Then follow the [demo](docs/demo.md), or call the API with the [guide](docs/api/README.md).
+Watch the [demo video](docs/assets/demo.mp4) (3 minutes), follow the [demo](docs/demo.md), or call the API with the [guide](docs/api/README.md).
 
 ## Documentation
 | For | Read |
