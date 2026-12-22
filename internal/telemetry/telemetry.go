@@ -48,6 +48,8 @@ const (
 	StageCompile        Stage = "compile"
 	StageAudit          Stage = "audit"
 	StageExecution      Stage = "execution"
+	StageAnalysis       Stage = "analysis" // the agent, everything it does included
+	StageTool           Stage = "tool"     // one tool call of the agent
 )
 
 // Telemetry records spans and metrics. A nil one records nothing.
@@ -127,6 +129,14 @@ func Start(ctx context.Context, s Stage) (context.Context, *Span) {
 func (s *Span) Int(key string, n int64) {
 	if s != nil {
 		s.span.SetAttributes(attribute.Int64("querybridge."+key, n))
+	}
+}
+
+// Name adds a name to the span. It must come from a fixed list in the code,
+// never from a request or a model.
+func (s *Span) Name(key, constant string) {
+	if s != nil {
+		s.span.SetAttributes(attribute.String("querybridge."+key, safeCode(constant)))
 	}
 }
 

@@ -1,6 +1,6 @@
 # Observability and limits
 
-For operators. What the gateway reports about itself, how much of it one tenant can use, and what it does when something it depends on fails. Decisions: [ADR 0024](../adr/0024-reliability-and-observability.md). Measurements: [docs/benchmarks](../benchmarks/README.md). All variables: [development guide](../development.md#gateway-configuration).
+For operators. Installing: [self-hosting](self-hosting.md); daily tasks and faults: [runbook](runbook.md). What the gateway reports about itself, how much of it one tenant can use, and what it does when something it depends on fails. Decisions: [ADR 0024](../adr/0024-reliability-and-observability.md). Measurements: [docs/benchmarks](../benchmarks/README.md). All variables: [development guide](../development.md#gateway-configuration).
 
 ## Traces and metrics
 Off by default. The gateway exports with OpenTelemetry (OTLP over HTTP) to a collector of yours:
@@ -37,11 +37,13 @@ One for each `/v1` request, named after the method and route, for example `POST 
 | `retrieval` | search for the relevant part of a large schema | |
 | `embedding`, `vector_search` | the question's vector, and the search with it | `chunks` |
 | `graph` | connecting tables and join routes; up to three times | |
-| `model` | one call to the provider | `model.call`, `model.retry`, `model.repair`, `model.input_tokens`, `model.output_tokens` |
+| `model` | one call to the provider, by the engine or by the agent | `model.call`, `model.retry`, `model.repair`, `model.input_tokens`, `model.output_tokens` |
 | `validation` | the query against schema and policy; outcome `invalid` or `denied` | |
 | `compile` | the query in the datasource's language | |
 | `audit` | writing the audit trail | |
 | `execution` | running the query | `rows` |
+| `analysis` | everything the agent of `/v1/analyses` does; the outcome says why it has no answer | `analysis.steps`, `analysis.tool_calls`, `analysis.queries` |
+| `tool` | one tool call of the agent, with its name in `querybridge.tool`; the steps of `generate` and `execute` are below it | |
 
 ### Metrics
 | Metric | Labels | Meaning |

@@ -105,6 +105,9 @@ func TestNamesAndCodes(t *testing.T) {
 		s.EndAs("text of a model")
 		_, s = Start(r.Context(), StageModel)
 		s.End(fmt.Errorf("wrapped: %w", context.DeadlineExceeded))
+		_, s = Start(r.Context(), StageTool)
+		s.Name("tool", "text of a caller")
+		s.End(nil)
 		w.WriteHeader(http.StatusTeapot)
 	}, nil)
 	raw, _ := json.Marshal(exp.GetSpans())
@@ -112,7 +115,7 @@ func TestNamesAndCodes(t *testing.T) {
 		t.Errorf("%s", raw)
 	}
 	spans := exp.GetSpans()
-	if spans[2].Name != "GET /v1/things/{id}" || spans[1].Attributes[0].Value.AsString() != "timeout" || spans[0].Attributes[0].Value.AsString() != "error" {
+	if spans[3].Name != "GET /v1/things/{id}" || spans[1].Attributes[0].Value.AsString() != "timeout" || spans[0].Attributes[0].Value.AsString() != "error" {
 		t.Errorf("%+v", spans)
 	}
 	if Method("SECRET") != "_OTHER" || Route(context.Background()) != RouteUnmatched {
