@@ -29,6 +29,7 @@ COPY --from=build /out/querybridge /querybridge
 # Not a service: an MCP client starts it (docs/mcp.md).
 COPY --from=build /out/querybridge-mcp /querybridge-mcp
 COPY --from=build /licenses /licenses
+COPY LICENSE /licenses/querybridge/LICENSE
 USER nonroot:nonroot
 EXPOSE 8080
 ENTRYPOINT ["/querybridge"]

@@ -64,7 +64,7 @@ All of them, QueryBridge included, are safer with a restricted database account 
 
 ## What QueryBridge lacks
 - No live model has been used, so **the quality of its answers is unknown**. Nothing here claims that it is more accurate.
-- No release, no licence, no users, no outside security review.
+- No release, no users, no outside security review.
 - No execution through the gateway yet.
 - Setting it up takes a gateway, a PostgreSQL database with pgvector and a registered schema. A library needs less ([measured steps](positioning.md#integration-friction)).
 

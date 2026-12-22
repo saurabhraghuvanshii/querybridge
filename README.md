@@ -2,7 +2,7 @@
 
 Lets an application answer questions like "orders over 100 from last week" about its own data, without letting a language model write the query. The model fills in a small typed plan; ordinary code checks it against the schema and the user's rights, and compiles it to a parameterized query.
 
-**Status: pre-release.** All planned parts exist and are tested on synthetic data. Nothing is published, there is **no licence yet**, no outside security review, and **no real model has been evaluated**, so nothing is known about the quality of answers. [What was measured, and what was not](docs/engineering-report.md).
+**Status: pre-release.** All planned parts exist and are tested on synthetic data. Nothing is published, there was no outside security review, and **no real model has been evaluated**, so nothing is known about the quality of answers. [What was measured, and what was not](docs/engineering-report.md).
 
 ```
 your server ──(question, tenant, user, roles)──▶ gateway
@@ -37,6 +37,9 @@ Then follow the [demo](docs/demo.md), or call the API with the [guide](docs/api/
 | Reviewing | [threat model](docs/security/threat-model.md), [engineering report](docs/engineering-report.md), [decisions](docs/adr/README.md), [evaluation](docs/evaluation.md), [benchmarks](docs/benchmarks/README.md), [third-party software](docs/third-party.md) |
 | Deciding | [who it is for](docs/product/positioning.md), [other tools](docs/product/comparison.md), [scope](docs/product/charter.md), [roadmap](docs/product/roadmap.md), [compatibility](docs/compatibility.md) |
 | Developing | [development guide](docs/development.md), [release checklist](docs/release.md) |
+
+## Licence
+[MIT](LICENSE). Software of others: [list](docs/third-party.md).
 
 ## Working on this repository
 `make check` runs everything that needs no database, `make integration` the rest in disposable containers. `AGENTS.md` is the contract for coding agents; `agent.md` is an identical copy, keep both in sync. The phase plan is in the local, Git-ignored `.plan/` directory; back it up separately. The owner performs all Git operations.

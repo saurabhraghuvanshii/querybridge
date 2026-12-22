@@ -2,7 +2,7 @@
 
 How to install a gateway for real use, on one host with Docker. The files are in [`deploy/`](../../deploy/compose.yaml), and [`scripts/rehearsal.sh`](../../scripts/rehearsal.sh) runs these steps. For development use `make up` instead ([development guide](../development.md)). Running it afterwards: [runbook](runbook.md).
 
-**Before you decide.** There is no released version and no licence yet, nobody outside has reviewed the security, and no real model has been evaluated ([limitations](../engineering-report.md#limitations)).
+**Before you decide.** There is no released version, nobody outside has reviewed the security, and no real model has been evaluated ([limitations](../engineering-report.md#limitations)).
 
 ## What you need
 - Docker with Compose v2. Without Docker: the two binaries from `make build` (Go 1.26) and a PostgreSQL 18 with the `vector` extension. Other versions of PostgreSQL are not tested as metadata store.

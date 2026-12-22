@@ -5,8 +5,8 @@ Releasing is the owner's decision and the owner's action. No script here tags, p
 ## Decide first
 | Question | State | Why it blocks |
 |---|---|---|
-| Licence | **open** | without one nobody may use the code, although the repository is public. Every linked module allows MIT, BSD or Apache-2.0 use ([list](third-party.md)); whether a licence fits the business goal is yours to say |
-| Business goal, what stays open | **open** ([positioning](product/positioning.md)) | decides the licence and the names of packages |
+| Licence | decided: MIT, for everything in this repository (2026-12-22) | |
+| Business goal, what stays open | **open** ([positioning](product/positioning.md)) | decides the names of packages and what is announced |
 | How long old versions are supported | proposal: six months ([compatibility](compatibility.md)) | a promise to users |
 | Where to report security problems | **open** | needs an address, then a `SECURITY.md` |
 | Evaluation with a real model | **not run**, 31–88 USD ([evaluation](evaluation.md#running-it-with-a-model)) | without it, say so in the release notes |
@@ -29,7 +29,7 @@ Set `QB_REHEARSAL_OLD` to the last release once there is one. If the performance
 
 ## Version
 1. API: remove `-draft` in `api/openapi.yaml` only when you want to keep the promises in [compatibility.md](compatibility.md).
-2. SDK: `version`, `license` and `private` in `sdk/typescript/package.json`. The module name `@querybridge` must belong to you.
+2. SDK: `version` and `private` in `sdk/typescript/package.json`. The module name `@querybridge` must belong to you.
 3. Changelog entry with everything marked **changed**.
 4. Commit, tag `vX.Y.Z`, build the image with `VERSION` and `COMMIT` ([how](operations/self-hosting.md#install)). Check `docker run --rm <image> -version`.
 

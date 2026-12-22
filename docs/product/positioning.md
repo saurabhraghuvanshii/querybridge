@@ -71,11 +71,10 @@ H5 depends on H1 and H4. Building it first would test the wrong thing. If the po
 
 ## Questions for the owner
 **Licence**
-1. Which licence for the gateway? A permissive one is easiest to embed; a copyleft or source-available one protects a hosted offer but some companies refuse it. No `LICENSE` file exists, so today nobody else has permission to use, copy or change the code, even where they can read it.
-2. The same licence for the SDK and `pkg/`? They are linked into other people's products, where a strict licence weighs more than on the gateway.
-3. Contributions: a contributor agreement, a sign-off, or neither? This decides whether the licence can be changed later.
-4. Who reviews the licences of the dependencies before a release?
-5. Is the name free to use? Not checked.
+Decided on 2026-12-22: MIT for everything in this repository. Still open:
+1. Contributions: a contributor agreement, a sign-off, or neither? This decides whether later versions can get another licence.
+2. Who reviews the licences of the dependencies before a release?
+3. Is the name free to use? Not checked.
 
 **Business**
 1. Is this meant to be a business, a portfolio project or a tool for one company? The hypotheses above only matter for the first.

@@ -52,4 +52,4 @@ Stop the playground, then `make down`, or `docker compose down -v` to delete the
 | Can the model read other tenants? | It never sees them, and the compiler adds the tenant. The host application must say correctly who the user is |
 | What if the plan is wrong but valid? | It runs, and is wrong. That is why it is shown |
 | Which databases? | Runs on PostgreSQL. Compiles for MongoDB and EFL |
-| Can I use it? | There is no licence yet |
+| Can I use it? | Yes, under the MIT licence. It is a pre-release without support |

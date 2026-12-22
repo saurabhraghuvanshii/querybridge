@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "description": "ESM TypeScript client for the QueryBridge gateway: natural language to validated, typed query plans.",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22.12.0"

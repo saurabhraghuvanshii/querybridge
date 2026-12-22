@@ -5,7 +5,7 @@ Status: proposal (phase 20). Nothing here is promised or started. The order foll
 ## First: learn something
 | | What | Why now | Done when |
 |---|---|---|---|
-| 1 | Choose a licence, and how to report security problems | nobody may use the code without the first | `LICENSE` and `SECURITY.md` exist |
+| 1 | Decide how to report security problems (the licence is MIT) | users need an address | `SECURITY.md` exists |
 | 2 | Run the evaluation with a model, small first (`-split dev -limit 40`, about 4–11 USD) | every claim about answers waits for it | the table in `eval/results/REPORT.md` has numbers |
 | 3 | 200 real questions of one team, written before they see the product | tests H2: is the plan format enough? | share that can be written as a plan |
 | 4 | One team with its own database, without help | tests H1 | it runs for a month, or we know why not |
