@@ -37,7 +37,7 @@ Measured on 2026-12-21 by building a new host in an empty directory: a Node serv
 - **Not included:** a real model (key, `QB_LLM_ALLOW_EXTERNAL`, cost), an own PostgreSQL with pgvector for the metadata, a read-only role and a DSN for the own database, a real policy, a filter editor. In production these are most of the work.
 
 What got in the way:
-1. The SDK is private and unpublished. No document says how to install it in another project; `npm install <path>/sdk/typescript` works after a build.
+1. The SDK is private and unpublished. No document said how to install it in another project; the [SDK's README](../../sdk/typescript/README.md) now does.
 2. The guide says to bind the parameters with the driver but does not show it. For `pg` it is `db.query(plan.query.text, plan.query.parameters.map((p) => p.value))`.
 3. Three calls are needed before the first question (reference to the credentials, discovery, policy). A command that does all of it would remove the setup script.
 4. A separate service and database are a lot for one search box. A gateway inside the host's own process (phase 11) addresses this for Go hosts only.

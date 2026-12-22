@@ -10,6 +10,7 @@
 ## Layout
 ```
 cmd/querybridge/          gateway entry point (serve | migrate | keygen, -healthcheck, -version)
+cmd/querybridge-mcp/      MCP server over stdio (docs/mcp.md)
 api/openapi.yaml          v1 HTTP contract (validated by internal/api contract tests)
 internal/config/          env configuration, validation, DSN redaction
 internal/health/          /healthz liveness, /readyz fail-closed readiness
@@ -30,8 +31,8 @@ internal/embed/           embedder interface: offline hashing embedder, OpenAI-c
 internal/vocab/           registered vocabulary, canonical IDs (Postgres + memory)
 internal/graph/           relationship graph: join paths, cardinality, ranking
 internal/retrieval/       chunking, exact + BM25 + pgvector search, index refresh, graph expansion, recall fixtures
-internal/intent/          model engine: intent/v3 prompt, schema selection, join routes, answer envelope, repair loop, retries, deadlines
-internal/agent/           analyses in several steps: agent/v1 prompt, typed tools, limits, checked answers
+internal/intent/          model engine: intent/v4 prompt, schema selection, join routes, answer envelope, repair loop, retries, deadlines
+internal/agent/           analyses in several steps: agent/v2 prompt, typed tools, limits, checked answers
 internal/adapter/         qb.adapter/v1 contract, capability negotiation, registry (docs/adapters)
 internal/adapter/builtin/      the adapters compiled into the gateway; add your own here
 internal/adapter/conformance/  conformance suite, shared query corpus and fixtures
@@ -40,13 +41,15 @@ internal/pgguard/         PostgreSQL second barrier: read-only tenant transactio
 internal/pgsql/           deterministic IR -> parameterized PostgreSQL compiler (golden SQL in testdata/golden)
 internal/mongodb/         IR -> MongoDB aggregation pipeline, parameter binding (goldens in testdata/golden)
 internal/efl/             Enterprise Filter Language: grammar, parser, checker, compiler
-examples/adapters/        the tutorial's adapter
+examples/adapters/        the tutorial's adapter; a Kubernetes prototype with a stand-in for the API server
+examples/domains/         demo: PostgreSQL, EFL and Kubernetes through the MCP server
 internal/pgexec/          runs compiled queries on PostgreSQL: pools per tenant credential, limits, cancellation, value encoding
 internal/audit/           append-only record of execution attempts (Postgres + memory)
 internal/gateway/         builds a gateway from its configuration; used by cmd/querybridge and pkg/querybridge
 pkg/querybridge/          public Go package: the gateway as an http.Handler inside a host program
 examples/embedded/        a host application with an embedded gateway
 internal/telemetry/       OpenTelemetry spans and metrics, log handler (docs/operations/observability.md)
+internal/mcpserver/       its tools: a client of the gateway's API
 internal/limits/          rate limit and concurrency gate per tenant
 internal/breaker/         circuit breaker for the model provider and the embedder
 internal/buildinfo/       version stamping
@@ -61,22 +64,26 @@ internal/eval/            evaluation: dataset loader, five architectures, metric
 cmd/qbeval/               its command; runs SQL written by a model on the fixture only, never part of the gateway
 eval/                     labeled dataset, baseline of the offline metrics, results
 internal/compat/          tests that notice breaking changes (docs/compatibility.md)
+deploy/                   compose file and settings for self-hosting (docs/operations/self-hosting.md)
 fixtures/mongo/           users for the MongoDB test container
 fixtures/postgres/        initdb script, schema/seed SQL, seed assertions
-scripts/                  check.sh, integration.sh, bench.sh, seed.sh, dev-keys.sh, lib.sh
-docs/                     charter, ADRs, threat model, API guide (docs/api), IR spec (docs/ir), adapters (docs/adapters), policies (docs/policy), operations (docs/operations), measurements (docs/benchmarks)
+scripts/                  check.sh, integration.sh, eval.sh, rehearsal.sh, bench.sh, licenses.sh, charts.mjs, seed.sh, dev-keys.sh, lib.sh
+docs/                     see the table in the README
 .local/                   git-ignored dev secrets (API key file + token)
 ```
 
 ## Commands
 | Command | What it does |
 |---|---|
-| `make check` / `scripts/check.sh` | tool versions, `go mod tidy -diff`, `go mod verify`, gofmt, go vet, staticcheck, race unit tests, offline evaluation against its baseline, build, external adapter example (tidy, vet, staticcheck, race tests), SDK and playground `npm ci` + lint + typecheck + tests + build, shell syntax, `docker compose config`, govulncheck, npm audit |
+| `make check` / `scripts/check.sh` | tool versions, `go mod tidy -diff`, `go mod verify`, gofmt, go vet, staticcheck, race unit tests, offline evaluation against its baseline, build, external adapter example (tidy, vet, staticcheck, race tests), SDK and playground `npm ci` + lint + typecheck + tests + build, shell syntax, `docker compose config`, licences, charts, govulncheck, npm audit |
 | `scripts/check.sh --skip-vuln` | same, without the networked vulnerability scans (reported as skipped) |
 | `make integration` / `scripts/integration.sh` | fresh disposable compose project `querybridge-it` (ports 55433/18080): seed assertions, re-seed determinism, seed guard, Go integration tests, container health, SDK smoke test, migrate service + idempotent re-run, /v1 auth checks, host-integration example, gateway discovery vs CLI introspect+upload (same hash), offline `ir validate` of the IR corpus against a fresh snapshot, compiled-query result equivalence against reference SQL (as `qb_readonly`), the shared query corpus on PostgreSQL, MongoDB and EFL with equal rows, gateway validate/compile with `tenant_column`, access policies (roles, rows, stale plans, `QB_REQUIRE_POLICY`), row-level security and `pg check-role`, query execution (read-only, cancellation, limits, tenant pools, credentials, audit; and without credentials), telemetry sent to a stand-in collector and searched for private data, generation limits and the circuit breaker, questions to rows with the scripted model and a failure at each stage, an analysis in several steps compared with SQL (limits, injected text, cancellation), the embedded example, datasource persistence across restart, readiness fail-closed with DB stopped; tears down volumes on exit (`QB_KEEP_ENV=1` keeps it) |
 | `make bench` / `scripts/bench.sh [cost\|vectors\|pipeline\|failures]` | benchmarks and failure tests against a disposable compose project (`qb-bench`, port 55716), about 50 minutes for all; writes `docs/benchmarks/results/*.json`. `QB_BENCH_QUICK=1` tries the script in under two minutes and writes to `.local`; `QB_BENCH_RUNS`, `QB_BENCH_OUT`, `QB_BENCH_PROJECT`, `QB_BENCH_DB_PORT` |
 | `make eval` / `scripts/eval.sh` | evaluation on a disposable database (project `querybridge-eval`, port 55435, `QB_EVAL_PROJECT`/`QB_EVAL_DB_PORT` to change): offline metrics, gold queries, wrong answers, the live harness with scripted answers; no model is called. `--write` updates `eval/results/` ([guide](evaluation.md)) |
 | `go run ./cmd/qbeval offline -update` | accept the current offline metrics as `eval/baseline.json` — review the diff |
+| `make rehearsal` / `scripts/rehearsal.sh [--clean]` | builds the image from a copy of the tree, installs an older commit with `deploy/`, then backup, upgrade, restore and rollback (project `querybridge-rehearsal`, port 18090; `QB_REHEARSAL_*`). `--clean` also runs `check.sh` with empty caches ([release checklist](release.md)) |
+| `scripts/licenses.sh` | rewrite [third-party.md](third-party.md) after a change of dependencies; `check.sh` compares it |
+| `node scripts/charts.mjs` | redraw the charts of the [engineering report](engineering-report.md) from the results; `check.sh` compares them |
 | `make playground` | register the demo shop, build and serve the playground on http://127.0.0.1:3000 (`make up` first) |
 | `make playground-setup` | only register the demo shop: datasource, schema and access policy for both demo tenants; repeatable |
 | `make playground-e2e` / `scripts/playground-e2e.sh` | browser tests against a stub gateway and a disposable compose project and a second gateway that runs queries (ports 55434, 18081, 3914-3918; `QB_PG_*` to change); removes everything it started |
@@ -87,6 +94,7 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `make up` / `make down` | start/stop the local dev environment (DB on 127.0.0.1:55432, one-shot `migrate`, gateway on 127.0.0.1:8080 with the fake engine) |
 | `QB_EXECUTION=enabled make up` | the same, and the gateway runs queries on the fixture (`credential_ref` `env:QB_DSN_ALPHA_OUTFITTERS__SHOP`, `env:QB_DSN_BETA_BOOKS__SHOP`) |
 | `go run ./examples/embedded` | host program with an embedded gateway on 127.0.0.1:8090; needs `make up`, the variables are in the file |
+| `make demo-domains` | the [three-domain demo](mcp.md#demo-three-domains) through the MCP server, with a scripted model; needs `make up` |
 | `make reset-db` | destroy the local volume and re-initialise from fixtures |
 | `make seed` | re-create and re-seed `shop` in the running dev DB, then verify |
 | `make migrate` | apply metadata migrations to the dev DB from the host |
@@ -176,6 +184,8 @@ docs/                     charter, ADRs, threat model, API guide (docs/api), IR 
 | `QB_CREDENTIALS_DIR` | unset | absolute directory for `file:<tenant>/<name>` DSNs |
 | `QB_INTROSPECTION_TIMEOUT` | `30s` | bound for one gateway-side discovery (≤ 5m) |
 | `QB_DSN_<TENANT>__<NAME>` | unset | operator-provided DSNs for introspection and execution, referenced as `env:QB_DSN_…`; compose sets `QB_DSN_ALPHA_OUTFITTERS__SHOP` and `QB_DSN_BETA_BOOKS__SHOP` (read-only fixture role) |
+
+The settings of `querybridge-mcp` are in [mcp.md](mcp.md#set-up).
 
 Durations must be positive and ≤ 5m. Invalid values abort startup with every error listed.
 

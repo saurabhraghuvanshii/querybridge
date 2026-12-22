@@ -1,22 +1,42 @@
 # QueryBridge
 
-Embeddable developer infrastructure for turning natural language into validated, typed query plans over your own data sources. **Status: phase 16 reliability and observability** — a Go gateway with an authenticated, tenant-isolated, versioned `/v1` API (datasource registration, permission-scoped PostgreSQL schema discovery via CLI or gateway, versioned snapshots with diffs and developer overrides, generate/validate contracts), a typed query IR (`qb.ir/v1`) with a strict parser and a schema-aware validator ([docs/ir/README.md](docs/ir/README.md)), a deterministic compiler from IR to parameterized PostgreSQL with opt-in per-datasource tenant scoping (`tenant_column`) used by generate/validate, a model-backed intent pipeline (`QB_ENGINE=model`: authorized schema prompt, structured answer envelope, validation-driven repair, bounded retries and deadlines; Anthropic adapter opt-in, scripted fake provider for tests — [ADR 0014](docs/adr/0014-llm-intent-pipeline.md)), schema and vocabulary retrieval for large schemas (exact, BM25 and optional pgvector search, registered value aliases, embedding outages degrade to lexical search — [ADR 0015](docs/adr/0015-schema-and-vocabulary-retrieval.md)), graph expansion that adds connecting tables and offers only joins that cannot inflate aggregates ([ADR 0016](docs/adr/0016-graph-schema-retrieval.md)), an adapter platform that compiles the same IR to PostgreSQL, a MongoDB subset and a custom filter language, refuses what a target cannot express, and takes your own adapters ([docs/adapters](docs/adapters/README.md), [ADR 0017](docs/adr/0017-adapter-platform.md)), access policies per role for tables, columns, rows and limits, applied before the model sees the schema and again to every query ([docs/policy](docs/policy/README.md), [ADR 0018](docs/adr/0018-policy-engine.md)), optional execution on PostgreSQL that is off by default, read-only, bounded and audited ([docs/api](docs/api/README.md#6-running-queries), [ADR 0019](docs/adr/0019-query-execution.md)), one fixed pipeline from question to query and, on request, rows ([ADR 0020](docs/adr/0020-query-pipeline.md)), an optional analysis mode, off by default, in which a model answers with several queries through typed tools and hard limits, with observed values kept apart from its conclusions ([docs/api](docs/api/README.md#analyses), [ADR 0021](docs/adr/0021-bounded-analysis.md)), a Go package to embed the gateway in a host program ([example](examples/embedded/main.go)), public Go packages to embed the gateway and to write adapters in other repositories ([pkg/adapter](pkg/adapter), [guide](docs/adapters/authoring.md)), OpenTelemetry traces and metrics without private data, limits per tenant and circuit breakers ([docs/operations](docs/operations/observability.md), [ADR 0024](docs/adr/0024-reliability-and-observability.md), [measurements](docs/benchmarks/README.md)), a browser playground with editable filters ([docs/playground.md](docs/playground.md)), an ESM TypeScript SDK, and a synthetic multi-tenant PostgreSQL + pgvector fixture environment. **No live model or embedding call has been made**: an evaluation with 316 labeled synthetic questions measures table search, policy refusals and prompt size, while the quality of a model's answers is still unmeasured ([docs/evaluation.md](docs/evaluation.md)). API guide: [docs/api/README.md](docs/api/README.md).
+Lets an application answer questions like "orders over 100 from last week" about its own data, without letting a language model write the query. The model fills in a small typed plan; ordinary code checks it against the schema and the user's rights, and compiles it to a parameterized query.
 
-## Quick start
-```bash
-make check        # static analysis, unit tests, builds, vuln scans
-make integration  # disposable Docker environment + integration tests
-make up           # dev API key + local DB (127.0.0.1:55432) + migrations + gateway (127.0.0.1:8080)
-QB_GATEWAY_URL=http://127.0.0.1:8080 QB_API_KEY=$(cat .local/dev-api-key) \
-  node sdk/typescript/examples/host-integration.mjs   # after building the SDK (cd sdk/typescript && npm ci && npm run build)
-curl -s http://127.0.0.1:8080/readyz
+**Status: pre-release.** All planned parts exist and are tested on synthetic data. Nothing is published, there is **no licence yet**, no outside security review, and **no real model has been evaluated**, so nothing is known about the quality of answers. [What was measured, and what was not](docs/engineering-report.md).
+
+```
+your server ──(question, tenant, user, roles)──▶ gateway
+   policy cuts the schema ▶ search finds the relevant part ▶ model fills in a plan
+   ▶ validated and authorized ▶ compiled ▶ shown, edited, checked again ▶ run by you, or by the gateway
 ```
 
-Try it in the browser: `make playground`, then open http://127.0.0.1:3000. Ask a question, change the filters and see the query. Answers of the fake engine are marked as simulated.
+## What it does
+- **Typed plans.** The model cannot send SQL. What a plan cannot express is refused. [IR](docs/ir/README.md)
+- **Access policies** per role for tables, columns, rows and limits, applied before the model sees the schema and again to every plan. The tenant condition is added by the compiler. [Policies](docs/policy/README.md)
+- **Finding the right tables** in large schemas by words, optional vectors, registered aliases and foreign keys. It asks back when a link is ambiguous. [ADR 0016](docs/adr/0016-graph-schema-retrieval.md)
+- **PostgreSQL, a MongoDB subset and a custom filter language** from the same plan; write your own adapter in your own repository. [Adapters](docs/adapters/README.md)
+- **Execution**, only on PostgreSQL and off by default: read-only, bounded, audited. [Running queries](docs/api/README.md#6-running-queries)
+- **Analyses** in several steps within hard limits, off by default. Observed values are kept apart from the model's conclusions. [Analyses](docs/api/README.md#analyses)
+- **Ways in:** [HTTP API](docs/api/README.md), [TypeScript SDK](sdk/typescript/README.md), [Go package](examples/embedded/main.go), [MCP server](docs/mcp.md), [playground](docs/playground.md)
+- **Operation:** traces and metrics without private data, limits per tenant, circuit breakers. [Observability](docs/operations/observability.md)
 
-How it compares with other tools: [docs/product/comparison.md](docs/product/comparison.md). Who it is for and what is still open: [docs/product/positioning.md](docs/product/positioning.md). What may change between versions: [docs/compatibility.md](docs/compatibility.md).
+## Try it
+Needs Docker, Go and Node ([versions](docs/development.md#prerequisites)). Uses synthetic data and a fake engine; nothing leaves your machine except downloads.
+```bash
+make up            # development key, database, gateway on 127.0.0.1:8080
+make playground    # http://127.0.0.1:3000
+make down          # stop
+```
+Then follow the [demo](docs/demo.md), or call the API with the [guide](docs/api/README.md).
 
-See [docs/development.md](docs/development.md) for prerequisites and commands, [docs/product/charter.md](docs/product/charter.md) for scope and non-goals, [docs/adr/](docs/adr/README.md) for decisions and [docs/security/threat-model.md](docs/security/threat-model.md) for the threat model.
+## Documentation
+| For | Read |
+|---|---|
+| Integrating | [API guide](docs/api/README.md), [SDK](sdk/typescript/README.md), [policies](docs/policy/README.md), [OpenAPI](api/openapi.yaml), [changelog](docs/api/CHANGELOG.md) |
+| Operating | [self-hosting](docs/operations/self-hosting.md), [runbook](docs/operations/runbook.md), [observability](docs/operations/observability.md) |
+| Reviewing | [threat model](docs/security/threat-model.md), [engineering report](docs/engineering-report.md), [decisions](docs/adr/README.md), [evaluation](docs/evaluation.md), [benchmarks](docs/benchmarks/README.md), [third-party software](docs/third-party.md) |
+| Deciding | [who it is for](docs/product/positioning.md), [other tools](docs/product/comparison.md), [scope](docs/product/charter.md), [roadmap](docs/product/roadmap.md), [compatibility](docs/compatibility.md) |
+| Developing | [development guide](docs/development.md), [release checklist](docs/release.md) |
 
 ## Working on this repository
-`AGENTS.md` is the canonical coding-agent contract; `agent.md` is an identical compatibility copy — keep both synchronized. The phase plan lives in the local, Git-ignored `.plan/` directory; keep a separate backup of it. The owner performs all Git operations.
+`make check` runs everything that needs no database, `make integration` the rest in disposable containers. `AGENTS.md` is the contract for coding agents; `agent.md` is an identical copy, keep both in sync. The phase plan is in the local, Git-ignored `.plan/` directory; back it up separately. The owner performs all Git operations.

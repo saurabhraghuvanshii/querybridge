@@ -1,7 +1,7 @@
 {
   "name": "@querybridge/sdk",
   "version": "0.0.0",
-  "description": "ESM TypeScript client for the QueryBridge gateway (phase 01: health and readiness only).",
+  "description": "ESM TypeScript client for the QueryBridge gateway: natural language to validated, typed query plans.",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",

@@ -1,7 +1,7 @@
 # Architecture decision records
 
 Format: context, decision, consequences, alternatives. Status values: proposed, accepted, superseded.
-Phase 01 records are **proposed** until the owner approves the phase.
+All records are marked **proposed**. A decision counts as accepted once the owner approves its phase; changing the status here is up to the owner. By topic: foundations 0001–0006, API 0007–0010, schema and plans 0011–0013, model and search 0014–0016, adapters 0017 and 0026, access and execution 0018–0021, ways in 0022–0023, operation and measurement 0024–0025. How they fit together: [engineering report](../engineering-report.md).
 
 | ADR | Title | Status |
 |---|---|---|
@@ -27,6 +27,7 @@ Phase 01 records are **proposed** until the owner approves the phase.
 | [0020](0020-query-pipeline.md) | One pipeline from question to rows: fixed stages, `execute` option on generate, provenance per stage | proposed |
 | [0021](0021-bounded-analysis.md) | Bounded agent for questions that take several queries: typed tools, hard limits, facts apart from inferences | proposed |
 | [0022](0022-playground.md) | Playground: SDK in the server, fixed list of users, an editor that keeps what it does not understand | proposed |
+| [0023](0023-mcp-server.md) | MCP server as a client of the API, rows off by default; Kubernetes prototype | proposed |
 | [0024](0024-reliability-and-observability.md) | Reliability and observability: telemetry without private data, limits per tenant, circuit breakers, no cache, exact vector search | proposed |
 | [0025](0025-evaluation.md) | Evaluation: labeled questions, five architectures, a strict offline gate, budgeted live runs | proposed |
 | [0026](0026-public-adapter-surface-and-compatibility.md) | Public adapter packages and guarded compatibility | proposed |
