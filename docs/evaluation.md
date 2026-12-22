@@ -49,7 +49,7 @@ How well does QueryBridge turn questions into queries, and does a change make it
 
 - They run on the same questions, model, effort and output limit. All see only what the policy lets the caller see, so the SQL ones are not helped or hurt by extra tables. Row conditions of the policy apply only in `typed_ir`: a prompt cannot enforce them, and the SQL prompt does not mention them.
 - `typed_ir` is the gateway's own engine and planner, with selection always on. `graph_sql` and `typed_ir` differ in several things at once, so their difference cannot be credited to one of them.
-- The SQL prompt (`eval-sql/v1`) says what the current time is and what "last 30 days" means. `intent/v3` does not say the current date.
+- The SQL prompt (`eval-sql/v1`) says what the current time is and what "last 30 days" means. `intent/v4` says today's date; relative ranges are values of the IR.
 
 SQL written by a model runs only in `qbeval`, never in the gateway: only on the database `shop_fixture` at a loopback IP, with a role that cannot write, one statement per read-only transaction, 3 seconds, 5,000 rows.
 
@@ -90,20 +90,28 @@ docker compose -p qb-eval-live -f compose.yaml down -v
 - **What the budget cannot see.** The Anthropic adapter lets the API serve a refused request with another model, which may have other prices. Set a spending limit at the provider too. The report lists the models that answered.
 - `-provider fake -script F` tries the harness. Its answers are marked `simulated`; `report` refuses them.
 
+Times in the results depend on what else the machine did: the median of the gateway's own work was 9 ms in one run and 2.3 ms in the next, with the same code but for small changes.
+
 ## Limits of this evaluation
 - One author wrote the schema, the questions, the gold IR, the gold SQL and earlier the retrieval code. The SQL was written from the question and not from the IR, but a misread question would be wrong in both.
 - The held-out split was not used for tuning, yet it is not blind for the same reason.
 - The descriptions are good and the names are clean. Real schemas are worse. Most table searches succeed, so there is little room to see improvements.
 - 57 tables is medium-sized. ADR 0016 has numbers for 231.
-- Some categories are small: 3 intents for ambiguous links, 8 for `having`, all of them in the development split. Read the intervals.
+- Some categories are small: 3 intents for ambiguous links, and 8 for `having`, which are all in the development split. Read the intervals.
 - The hybrid rows use the offline embedder, which compares spelling. They say nothing about a real embedding model.
 - The prepared wrong answers show what happens to a mistake, not how often a model makes it.
 
 ## Findings
-Known from this evaluation and not fixed in this phase:
-1. **An ambiguous link is not pointed out to the model** when the question names only one of the two tables ("Performance reviews with Ben Okafor": reviewed or reviewer?). 0 of 4 questions. The warning `ambiguous_join` on the finished query works for all 4.
-2. **False `ambiguous_join` warnings** on 3 of 233 clear questions. "Approved by" does not match the column `approver_id`, since the word stems differ, and "signed off" is only in a description.
-3. **The intent prompt has no current date.** Relative ranges are fine, since the IR has them. For "orders in February" the model must guess the year.
-4. **Adding up a parent's value once per child** (order totals over order lines) is valid IR and inflated, and gives no warning.
-5. **Vague questions can be refused instead of asked back.** For "What is late?" the search finds no table, so the gateway answers `question_unsupported` without asking the model. 2 of the ambiguous questions.
-6. The IR has no medians, ratios or comparisons of two columns. The category `beyond_ir` tracks this.
+The first evaluation (phase 17) found six defects. Five were changed in phase 19:
+
+| Found | Now | Still open |
+|---|---|---|
+| An ambiguous link was not pointed out to the model when the question names one table and a person ("Performance reviews with Ben Okafor": reviewed or reviewer?): 0 of 4 questions | 4 of 4 | Names are recognized by their capital letters. "with ben okafor" is not marked; the warning on the finished query still comes |
+| False `ambiguous_join` warnings on 3 of 233 clear questions, since "approved" did not match `approver_id` and "signed off" is only in a description | 1 of 233 | "Flights people expensed" has no word for its link |
+| The intent prompt had no current date | `intent/v4` and `agent/v2` say today's date in UTC | Whether a model uses it is NOT RUN |
+| Adding up a parent's value once per child (order totals over order lines) gave no warning | Warning `repeated_values`. No gold query triggers it, two prepared wrong answers do | Only a warning: the query is valid and sometimes meant |
+| Vague questions ("What is late?") were refused without asking the model | The model sees names and descriptions of tables and can ask back | Costs a model call, also for questions about something else, such as the weather |
+
+- The questions behind these numbers were known when the code was changed, one of them held out (`expense-reports-of-anna`). So 4 of 4 shows that the defect is gone, not how often it is right for new questions.
+- The IR still has no medians, ratios or comparisons of two columns. The category `beyond_ir` tracks this.
+- Prompts of `typed_ir` grew by 4.6% (19,700 to 20,598 bytes on average), partly because questions with an overview now count too.

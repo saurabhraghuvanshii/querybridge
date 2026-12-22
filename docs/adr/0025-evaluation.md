@@ -31,6 +31,8 @@ Lexical search, 8 tables, from `eval/results/REPORT.md`. "Complete" means that e
 - Of 46 prepared wrong answers, 34 exist as SQL and as IR. 10 do no harm as SQL and 25 as IR. The mistakes were chosen by hand, so this is no error rate.
 - Accuracy, clarification, invalid answers, repairs, tokens and latency with a model: NOT RUN.
 
+The table is unchanged after the fixes of phase 19 ([findings](../evaluation.md#findings)).
+
 ## Consequences
 - An intended change of retrieval needs `-update` and a reviewed diff, also when it helps most questions and hurts one.
 - A new table or question changes the dataset hash, and old results no longer fit the report.

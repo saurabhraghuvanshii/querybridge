@@ -1,13 +1,13 @@
 {
  "environment": {
   "dataset_sha256": "fb89560895a0acf3d08deed8a038582b4edf5e9458cbdccec4ff4f3f1a3efc2b",
-  "commit": "23af354ac4e08b76e3bfc8d51b6367f12942d432",
-  "time": "2026-12-21T19:14:09Z",
+  "commit": "8fc6293b300e00c905209a9d9bc41bcaac284a62 with uncommitted changes",
+  "time": "2026-12-22T09:54:46Z",
   "go": "go1.26.12",
   "platform": "linux/amd64",
   "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
   "cpus": 12,
-  "ir_prompt": "intent/v3",
+  "ir_prompt": "intent/v4",
   "sql_prompt": "eval-sql/v1"
  },
  "metrics": [
@@ -997,10 +997,11 @@
   },
   {
    "name": "ambiguity/marked",
-   "value": 0,
+   "value": 1,
    "n": 4,
    "intents": 3,
-   "ci95_high": 0.5615
+   "ci95_low": 0.4385,
+   "ci95_high": 1
   },
   {
    "name": "ambiguity/warned",
@@ -1021,11 +1022,11 @@
   },
   {
    "name": "ambiguity/clear_but_warned",
-   "value": 0.0129,
+   "value": 0.0043,
    "n": 233,
    "intents": 150,
-   "ci95_low": 0.0035,
-   "ci95_high": 0.0466,
+   "ci95_low": 0.0005,
+   "ci95_high": 0.0328,
    "lower_is_better": true
   },
   {
@@ -1054,7 +1055,7 @@
   },
   {
    "name": "prompt_bytes/graph_sql",
-   "value": 5687,
+   "value": 5691,
    "n": 316,
    "intents": 215,
    "lower_is_better": true,
@@ -1062,9 +1063,9 @@
   },
   {
    "name": "prompt_bytes/typed_ir",
-   "value": 19700,
-   "n": 307,
-   "intents": 208,
+   "value": 20598,
+   "n": 313,
+   "intents": 213,
    "lower_is_better": true,
    "bytes": true
   }
@@ -1076,19 +1077,19 @@
    "quantiles": [
     {
      "p": 50,
-     "ms": 2.186,
-     "ci95_low_ms": 1.88,
-     "ci95_high_ms": 2.716
+     "ms": 3.107,
+     "ci95_low_ms": 2.499,
+     "ci95_high_ms": 3.835
     },
     {
      "p": 95,
-     "ms": 7.525,
-     "ci95_low_ms": 7.254,
-     "ci95_high_ms": 9.071
+     "ms": 8.356,
+     "ci95_low_ms": 7.846,
+     "ci95_high_ms": 10.969
     },
     {
      "p": 99,
-     "ms": 11.453,
+     "ms": 10.987,
      "ci95_low_ms": null,
      "ci95_high_ms": null
     }
@@ -1100,19 +1101,19 @@
    "quantiles": [
     {
      "p": 50,
-     "ms": 4.862,
-     "ci95_low_ms": 3.862,
-     "ci95_high_ms": 5.837
+     "ms": 4.517,
+     "ci95_low_ms": 3.758,
+     "ci95_high_ms": 5.79
     },
     {
      "p": 95,
-     "ms": 10.425,
-     "ci95_low_ms": 8.896,
-     "ci95_high_ms": 12.442
+     "ms": 9.985,
+     "ci95_low_ms": 9.408,
+     "ci95_high_ms": 11.733
     },
     {
      "p": 99,
-     "ms": 13.279,
+     "ms": 12.732,
      "ci95_low_ms": null,
      "ci95_high_ms": null
     }
@@ -1124,19 +1125,19 @@
    "quantiles": [
     {
      "p": 50,
-     "ms": 3.254,
-     "ci95_low_ms": 2.453,
-     "ci95_high_ms": 4.39
+     "ms": 7.409,
+     "ci95_low_ms": 6.173,
+     "ci95_high_ms": 8.902
     },
     {
      "p": 95,
-     "ms": 10.119,
-     "ci95_low_ms": 9.708,
-     "ci95_high_ms": 11.134
+     "ms": 11.11,
+     "ci95_low_ms": 10.337,
+     "ci95_high_ms": 13.577
     },
     {
      "p": 99,
-     "ms": 11.702,
+     "ms": 14.452,
      "ci95_low_ms": null,
      "ci95_high_ms": null
     }
@@ -1148,19 +1149,19 @@
    "quantiles": [
     {
      "p": 50,
-     "ms": 4.96,
-     "ci95_low_ms": 3.921,
-     "ci95_high_ms": 5.892
+     "ms": 3.726,
+     "ci95_low_ms": 3.27,
+     "ci95_high_ms": 4.634
     },
     {
      "p": 95,
-     "ms": 10.703,
-     "ci95_low_ms": 10.29,
-     "ci95_high_ms": 12.353
+     "ms": 11.129,
+     "ci95_low_ms": 10.584,
+     "ci95_high_ms": 13.626
     },
     {
      "p": 99,
-     "ms": 13.622,
+     "ms": 16.152,
      "ci95_low_ms": null,
      "ci95_high_ms": null
     }
@@ -1172,19 +1173,19 @@
    "quantiles": [
     {
      "p": 50,
-     "ms": 9.039,
-     "ci95_low_ms": 7.348,
-     "ci95_high_ms": 10.72
+     "ms": 8.466,
+     "ci95_low_ms": 6.818,
+     "ci95_high_ms": 10.394
     },
     {
      "p": 95,
-     "ms": 17.82,
-     "ci95_low_ms": 16.642,
-     "ci95_high_ms": 18.725
+     "ms": 18.474,
+     "ci95_low_ms": 17.02,
+     "ci95_high_ms": 20.24
     },
     {
      "p": 99,
-     "ms": 19.807,
+     "ms": 21.519,
      "ci95_low_ms": null,
      "ci95_high_ms": null
     }
