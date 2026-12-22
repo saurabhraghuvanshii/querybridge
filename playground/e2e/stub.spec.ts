@@ -118,7 +118,7 @@ test.describe("simulated and live", () => {
     await expect(page.getByRole("note", { name: "Live mode" })).toContainText("stub-model-1");
     await expect(page.getByText("Simulated")).toHaveCount(0);
     await page.getByText("Where this comes from").click();
-    await expect(page.getByText("intent/v3")).toBeVisible();
+    await expect(page.getByText("intent/v4")).toBeVisible();
     await expect(page.getByText("plan-1-50")).toBeVisible();
   });
 });

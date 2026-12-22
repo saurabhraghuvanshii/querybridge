@@ -43,7 +43,7 @@ A resource scores the sum of its best three chunks. Values of three characters o
 | `off` | Phase 06 behaviour |
 
 - A selection has at most 8 resources with 40 columns each and shrinks until the prompt fits.
-- If nothing matches the question, the answer is 422 `question_unsupported` without a model call. This only happens with lexical search: vector search always ranks something.
+- If nothing matches the question, the answer is 422 `question_unsupported` without a model call. This only happens with lexical search: vector search always ranks something. **Changed in phase 19:** the model gets an overview of names and descriptions, without columns, and can ask back; only a caller who may see nothing is refused without a call.
 - Generated IR is still validated against the **full** effective schema. Retrieval decides relevance, not access.
 
 **Failure.** At question time the embedder gets one attempt of 3 s. If it fails, the search is lexical and the response carries `retrieval_degraded`. A failed refresh returns 502 `embedding_failed` and keeps the published index.

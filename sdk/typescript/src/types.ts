@@ -352,7 +352,7 @@ export type Execution =
 export interface Generation {
   provider: string;
   model: string;
-  /** Prompt template and answer format version, e.g. `intent/v3`. */
+  /** Prompt template and answer format version, e.g. `intent/v4`. */
   prompt_version: string;
   /** Provider requests made, including retries. */
   calls: number;
@@ -363,11 +363,11 @@ export interface Generation {
 }
 
 export interface Retrieval {
-  /** `full`: the complete effective schema; `selected`: the best matching part. */
-  schema_scope: "full" | "selected";
+  /** `full`: the complete effective schema; `selected`: the best matching part; `overview`: no word matched, so only names and descriptions. */
+  schema_scope: "full" | "selected" | "overview";
   /** `lexical`: words only; `hybrid`: words and embeddings. */
   method: "lexical" | "hybrid";
-  /** Selected resources, best match first; empty when the scope is `full`. */
+  /** Selected resources, best match first, or the ones named in the overview; empty when the scope is `full`. */
   resources: string[];
   /** Members of `resources` added only because they connect the others or are what those refer to. */
   joined?: string[];

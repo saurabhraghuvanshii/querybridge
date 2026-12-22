@@ -47,6 +47,11 @@ Search finds tables whose words match the question. "Customers who bought sneake
 - Relationship evidence is word overlap with key columns and descriptions. `created_by` does not match "author"; a description or a question to the user is needed.
 - Ambiguity warnings cover links between the same two tables, not different routes through other tables. Those are offered to the model as alternatives.
 
+## Changed in phase 19
+The evaluation ([ADR 0025](0025-evaluation.md)) found gaps, and the prompt is now `intent/v4`:
+- An ambiguous link is also marked when the question names one table and a name, such as a person's. Before, both tables had to be named.
+- Evidence for a relationship also comes from the description of its key column, and "approved" matches `approver_id`. Words of the two tables' names are no evidence.
+
 ## Alternatives considered
 | Option | Why not |
 |---|---|

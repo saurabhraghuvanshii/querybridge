@@ -189,7 +189,9 @@ function Provenance({ origin, plan }: { origin: Origin; plan: Plan | undefined }
       retrieval &&
         (retrieval.schema_scope === "full"
           ? "complete"
-          : `${retrieval.resources.join(", ")} (${retrieval.method} search)`),
+          : retrieval.schema_scope === "overview"
+            ? `only the names of ${retrieval.resources.length} resources, because no word of the question matched`
+            : `${retrieval.resources.join(", ")} (${retrieval.method} search)`),
     ],
     [
       "Known values",

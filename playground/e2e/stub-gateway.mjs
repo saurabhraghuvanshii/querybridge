@@ -206,7 +206,7 @@ export function startStub(port) {
           generation: {
             provider: "stub",
             model: "stub-model-1",
-            prompt_version: "intent/v3",
+            prompt_version: "intent/v4",
             calls: 1,
             repairs: 0,
           },

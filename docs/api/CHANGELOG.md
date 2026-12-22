@@ -1,5 +1,11 @@
 # API changelog
 
+## 1.0.0-draft.14 (phase 19)
+Additive, with one change in behaviour, marked **changed**.
+- **Changed:** a question in which no word matches the schema ("What is late?") is no longer refused with 422 `question_unsupported` before the model is asked. The model sees names and descriptions of resources, without columns, and can ask back. `retrieval.schema_scope` is then `overview`, a new value. Such a question now costs a model call.
+- New warning `repeated_values`: a `sum` or `avg` takes a value of a referenced row once for every row that refers to it, so it counts several times ([IR](../ir/README.md)).
+- `generation.prompt_version` is now `intent/v4`, and that of an analysis `agent/v2`. Both tell the model today's date in UTC.
+
 ## 1.0.0-draft.13 (phase 16)
 Additive, but the new limits are on by default: clients should handle 429 and `Retry-After`.
 - New error code `rate_limited` (429), on every `/v1` endpoint: the tenant sent too many requests, asked too many questions, or has too many of them open ([limits](../operations/observability.md#limits)).
