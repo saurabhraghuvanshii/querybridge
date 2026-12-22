@@ -5,6 +5,11 @@ sdk/
 playground/
 node_modules/
 docs/
+deploy/
+eval/
+test/
+examples/
 *.log
 .env
+**/.env
 .env.*

@@ -1,0 +1,72 @@
+# QueryBridge on one host, with its metadata database next to it. Guide:
+# docs/operations/self-hosting.md. scripts/rehearsal.sh runs this file.
+#
+# Settings come from two files next to this one:
+#   .env         QB_IMAGE, QB_META_PASSWORD, QB_POSTGRES_PASSWORD, QB_GATEWAY_PORT
+#   gateway.env  the gateway's own settings (gateway.env.example)
+name: querybridge-selfhosted
+
+services:
+  metadata-db:
+    image: pgvector/pgvector:0.8.1-pg18@sha256:508c5290cda481d4f5f846446a26e9c1b804766828a394a5861de1b348a18b4c
+    environment:
+      POSTGRES_PASSWORD: ${QB_POSTGRES_PASSWORD:?set it in deploy/.env}
+      QB_META_PASSWORD: ${QB_META_PASSWORD:?set it in deploy/.env}
+    volumes:
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - metadata:/var/lib/postgresql
+    networks: [metadata] # no published port
+    healthcheck:
+      # Over TCP: succeeds only after the first start has created the database.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U qb_meta -d querybridge_meta"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  # Runs once per `up`; the gateway starts after it.
+  migrate:
+    image: ${QB_IMAGE:?set it in deploy/.env}
+    command: ["migrate"]
+    environment: &metadata
+      # The database is only reachable on this network. With a database on
+      # another machine use sslmode=verify-full.
+      QB_METADATA_DATABASE_URL: postgres://qb_meta:${QB_META_PASSWORD}@metadata-db:5432/querybridge_meta?sslmode=disable
+    depends_on:
+      metadata-db: { condition: service_healthy }
+    networks: [metadata]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
+  gateway:
+    image: ${QB_IMAGE}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    env_file: [gateway.env]
+    environment:
+      <<: *metadata
+      QB_HTTP_ADDR: 0.0.0.0:8080
+      QB_API_KEYS_FILE: /etc/querybridge/api-keys.json
+    volumes:
+      - ./keys/api-keys.json:/etc/querybridge/api-keys.json:ro
+    networks: [metadata, default]
+    ports:
+      - "127.0.0.1:${QB_GATEWAY_PORT:-8080}:8080" # plain http: put a TLS proxy in front
+    healthcheck:
+      test: ["CMD", "/querybridge", "-healthcheck"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+networks:
+  metadata: { internal: true }
+
+volumes:
+  metadata:

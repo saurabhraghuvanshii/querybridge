@@ -1,6 +1,6 @@
 # QueryBridge threat model
 
-Status: v0, last revised in phase 16. Revisit at phases 02, 06, 10, 11, 13 and 15. Method: assets, trust boundaries, STRIDE per boundary, mitigations mapped to the phase that delivers them. "Implemented" means code and tests exist in this repository today.
+Status: v0, last revised in phase 19. Revisit at phases 02, 06, 10, 11, 13 and 15. Method: assets, trust boundaries, STRIDE per boundary, mitigations mapped to the phase that delivers them. "Implemented" means code and tests exist in this repository today.
 
 ## Assets
 - Customer datasource rows (highest value) and datasource credentials.
@@ -74,6 +74,10 @@ Legitimate end user; integrating application (trusted for identity assertions ov
 | W3 | A playground visitor acts as another tenant | 1 | Users come from a fixed list; other arguments are refused | 14 | **accepted**: everyone on the machine can use its demo users. Never give it a key with real data |
 | W4 | Script injection through schema text or results | 1 | Text is escaped; the content security policy allows only scripts with the request's nonce | 14 | **implemented** |
 | W5 | Something else runs than what was shown | 1, 4 | Only queries returned by the gateway are shown; running sends the `plan_id`; results of another plan are refused | 11, 14 | **implemented** |
+| M1 | An MCP client's model acts as another tenant or user, or runs SQL | 1, 2 | `querybridge-mcp` takes the principal from its environment. No tool has an argument for identity, SQL or an address; others are refused before a request is sent. It has only the API. Tests with the real handlers | 15 | **implemented** |
+| M2 | Rows or policy conditions reach the model of an MCP client unnoticed | 2 | `QB_MCP_RETURN_ROWS` and `QB_MCP_RETURN_QUERY` are off by default; without them the tools do not exist or leave the text out | 15 | **implemented** |
+| M3 | An MCP client's model runs something nobody saw | 1, 4 | `execute_query` needs the `plan_id` of a returned plan; the gateway refuses another plan under it | 11, 15 | **partial** (clients may run tools without asking the user) |
+| M4 | The API key leaks through the MCP server | 1 | Never in results, errors or logs; https or loopback only; redirects are not followed | 15 | **implemented** (whoever reads the client's configuration has it) |
 | T11 | Adapter bug or missing capability gives a query with another meaning | 5 | Registry refuses IR outside the declared capabilities before the adapter runs; after it, positions, use of each parameter and the bound tenant are checked. Conformance suite; integration tests compare rows with PostgreSQL, null cases included | 09 | **implemented** (cannot prove a custom adapter right) |
 | T12 | Injection through MongoDB variables or patterns (`"$field"`, `{$ne: null}`, regular expressions) | 4, 5 | Values never appear in the pipeline; `mongodb.Bind` and the SDK's `mongoCommand` wrap each in `$literal`; text patterns are escaped; names starting with `$` or `__qb_` are refused; no `$out`, `$merge`, `$function` or `$where`. Live test with hostile values and as a read-only user | 09 | **implemented** (the host must use the helper) |
 | T13 | Injection through EFL text | 5 | The language has no literals; names are quoted; the compiler re-parses its output. Parser fuzzed; size and depth limits | 09 | **implemented** |
@@ -89,6 +93,18 @@ Legitimate end user; integrating application (trusted for identity assertions ov
 | R3 | Trace headers of a caller control what is recorded, or carry text into the telemetry | 1, 6 | Only the IDs of `traceparent` are used, its sampled flag is not; `tracestate` and `baggage` are dropped; nothing is passed on to the model provider | 16 | **implemented** |
 | R2 | Audit entries changed or removed | 3 | Trigger refuses UPDATE, DELETE and TRUNCATE | 11 | **partial** (the owner of the table, which is the gateway's own role, can disable it) |
 | E13 | Asking a question becomes a way around the checks of `execute` | 1, 2, 4 | `options.execute` calls the same function as `POST /v1/queries/execute` with the IR and `plan_id`, and needs `query:execute`; refusals come before the model call. Unit tests compare answers and audit entries of both ways; integration tests change the policy in between | 12 | **implemented** |
+
+## Known gaps after phase 19
+- `deploy/` keeps passwords and provider keys in files next to the compose file, readable by their owner, and `docker inspect` shows them. There is no support for a secret store.
+- A backup of the metadata database is not encrypted and holds schema names, policies and the audit trail.
+- Migrations, gateway and backups are separate roles only for backups: the gateway still owns its tables, the audit table included.
+- Dependencies are checked against known vulnerabilities and allowed licences. Images are pinned by digest, so they get security updates only when somebody raises the digest. Nothing is signed, and there is no SBOM.
+
+## Known gaps after phase 15
+- Text in schemas and rows can steer the model of an MCP client. QueryBridge bounds what it can read here, not what it does with other tools of the client, such as sending data elsewhere.
+- One `querybridge-mcp` process is one user. A client that shares it between people gives them all the same rights.
+- `generate_query` spends the gateway's model budget on behalf of another model. Only the limits per tenant bound it.
+- The Kubernetes prototype has never met a real API server. It is an example, not something to expose.
 
 ## Known gaps after phase 13
 - The check of inferences covers numbers only. "Revenue fell by 369.95" passes when it rose by 369.95. Numbers in words are not found. Labels of facts are the model's.
