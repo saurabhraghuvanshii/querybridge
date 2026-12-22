@@ -1,0 +1,192 @@
+{
+  "format": "qb.schema/v1",
+  "source": {
+    "server_version": "synthetic",
+    "schemas": [
+      "cluster"
+    ]
+  },
+  "enums": [
+    {
+      "id": "cluster.pod_phase",
+      "schema": "cluster",
+      "name": "pod_phase",
+      "values": [
+        "Pending",
+        "Running",
+        "Succeeded",
+        "Failed",
+        "Unknown"
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "id": "cluster.deployments",
+      "schema": "cluster",
+      "name": "deployments",
+      "kind": "table",
+      "description": "Desired state of the applications that run in the cluster.",
+      "columns": [
+        {
+          "name": "namespace",
+          "type": "string",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "Namespace; one per tenant.",
+          "position": 1
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "Name of the deployment.",
+          "position": 2
+        },
+        {
+          "name": "app",
+          "type": "label",
+          "category": "text",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "Application, from the label app.",
+          "position": 3
+        },
+        {
+          "name": "replicas",
+          "type": "int32",
+          "category": "integer",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "How many pods are wanted.",
+          "position": 4
+        },
+        {
+          "name": "created_at",
+          "type": "time",
+          "category": "timestamptz",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "When it was created.",
+          "position": 5
+        }
+      ],
+      "primary_key": {
+        "name": "deployments_key",
+        "columns": [
+          "namespace",
+          "name"
+        ]
+      }
+    },
+    {
+      "id": "cluster.pods",
+      "schema": "cluster",
+      "name": "pods",
+      "kind": "table",
+      "description": "Running instances (containers) of applications in the cluster.",
+      "columns": [
+        {
+          "name": "namespace",
+          "type": "string",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "Namespace; one per tenant.",
+          "position": 1
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "category": "text",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "Name of the pod.",
+          "position": 2
+        },
+        {
+          "name": "phase",
+          "type": "string",
+          "category": "enum",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "Where the pod is in its life.",
+          "enum": "cluster.pod_phase",
+          "position": 3
+        },
+        {
+          "name": "node",
+          "type": "string",
+          "category": "text",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "Machine the pod runs on.",
+          "position": 4
+        },
+        {
+          "name": "app",
+          "type": "label",
+          "category": "text",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "Application, from the label app.",
+          "position": 5
+        },
+        {
+          "name": "tier",
+          "type": "label",
+          "category": "text",
+          "array": false,
+          "nullable": true,
+          "has_default": false,
+          "generated": false,
+          "description": "Layer such as frontend or backend, from the label tier.",
+          "position": 6
+        },
+        {
+          "name": "created_at",
+          "type": "time",
+          "category": "timestamptz",
+          "array": false,
+          "nullable": false,
+          "has_default": false,
+          "generated": false,
+          "description": "When it was created.",
+          "position": 7
+        }
+      ],
+      "primary_key": {
+        "name": "pods_key",
+        "columns": [
+          "namespace",
+          "name"
+        ]
+      }
+    }
+  ],
+  "relationships": [],
+  "warnings": []
+}

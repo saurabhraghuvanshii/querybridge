@@ -1,6 +1,6 @@
 # Extension paths
 
-How GraphQL, Elasticsearch, REST/OpenAPI, PromQL and Kubernetes would fit the [adapter contract](README.md). **None of these is implemented.** Each section says what maps well, what must be refused, and what the contract does not cover yet. Statements about the target systems come from their public documentation and have not been tested here.
+How GraphQL, Elasticsearch, REST/OpenAPI, PromQL and Kubernetes would fit the [adapter contract](README.md). Kubernetes has a [prototype](#kubernetes), and the [tutorial](tutorial.md) is a small REST adapter; **the others are not implemented.** Each section says what maps well, what must be refused, and what the contract does not cover yet. Statements about the target systems come from their public documentation and have not been tested against them here.
 
 The same questions decide every case:
 
@@ -49,6 +49,19 @@ Start from the [tutorial](tutorial.md), which is a small REST adapter.
 - **Tenant:** a label matcher on **every** selector, or a multi-tenant backend selected by the host.
 
 ## Kubernetes
+**Prototype:** [`examples/adapters/kubernetes`](../../examples/adapters/kubernetes/adapter.go), tested with the conformance suite and against a [stand-in](../../examples/adapters/kubernetes/standin/standin.go) for the API server, never against a cluster. It is not part of the standalone gateway. `make demo-domains` shows it ([guide](../mcp.md#demo-three-domains)).
+
+| | Supported | Refused |
+|---|---|---|
+| Columns | text and enum; integer, boolean and time can only be selected | other types, arrays, columns without a mapping |
+| Labels | `eq`, `ne`, `in`, `not_in`, `is_null`, `is_not_null` | substring search |
+| Fields | `eq` and `ne`, if the API server supports a selector for the field | the other operators; `ne` on a field that can be missing, and comparisons with `""` |
+| Combining | `and` | `or`, `not`, `exists`, joins |
+| Shape | rows with a limit | aggregates, sorting, offset |
+| Scope | the namespace; a tenant's `_` becomes `-` | resources whose tenant column is not the namespace, Secrets, policies with row conditions |
+
+`Bind` fills in the parameters. It refuses label values that Kubernetes does not allow instead of changing them, so a value cannot add a requirement. A host must treat `metadata.continue` as "there is more" and give its service account only `list` on the mapped resources.
+
 - **Schema:** a resource type is a resource; selected paths such as `metadata.name` and `status.phase` become columns.
 - **Supported:** a list request with a label selector (`=`, `!=`, `in`, `notin`, exists) and a few field selectors. `!=` and `notin` also match objects without the label, which is not the IR's `ne`; combine them with an existence check.
 - **Refuse:** nearly everything else: ranges, `or`, sorting, aggregates, substring search. Filtering in the host after listing is possible but belongs to query execution, with its own limits.
