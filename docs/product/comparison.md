@@ -63,7 +63,7 @@ All of them, QueryBridge included, are safer with a restricted database account 
 - **Python.** Data teams mostly work there. QueryBridge has no Python SDK.
 
 ## What QueryBridge lacks
-- No live model has been used, so **the quality of its answers is unknown**. Nothing here claims that it is more accurate.
+- **It is not shown to be more accurate.** In one run with 40 questions it was right on 35 and plain text-to-SQL on 37, which is no measurable difference ([run](../evaluation.md#first-run-with-a-model)). None of the products above was part of it.
 - No release, no users, no outside security review.
 - No execution through the gateway yet.
 - Setting it up takes a gateway, a PostgreSQL database with pgvector and a registered schema. A library needs less ([measured steps](positioning.md#integration-friction)).

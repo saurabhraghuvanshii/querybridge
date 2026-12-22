@@ -2,7 +2,7 @@
 
 How well does QueryBridge turn questions into queries, and does a change make it worse? This page says what is measured, how to run it, and what the numbers do not show. Latest results: [eval/results/REPORT.md](../eval/results/REPORT.md). Decision: [ADR 0025](adr/0025-evaluation.md).
 
-**No live model has been called.** Everything about the quality of a model's answers is NOT RUN. What is measured is the gateway's own work: finding tables, prompt size, refusing forbidden queries, compiling, handling prepared wrong answers, and time.
+**One small run with a real model exists** (40 development questions, [below](#first-run-with-a-model)). The held-out questions were never asked. Everything else is the gateway's own work: finding tables, prompt size, refusing forbidden queries, compiling, handling prepared wrong answers, and time.
 
 ## Commands
 | Command | Needs | What it does |
@@ -90,9 +90,30 @@ docker compose -p qb-eval-live -f compose.yaml down -v
 - **What the budget cannot see.** The Anthropic adapter lets the API serve a refused request with another model, which may have other prices. Set a spending limit at the provider too. The report lists the models that answered.
 - `-provider fake -script F` tries the harness. Its answers are marked `simulated`; `report` refuses them.
 
+To keep a run, copy its journal to `eval/results/` and name it in `scripts/eval.sh`; the report and the chart are made from it. A new version of the dataset makes the old journal unusable, and the script fails until there is a new one.
+
 Times in the results depend on what else the machine did: the median of the gateway's own work was 9 ms in one run and 2.3 ms in the next, with the same code but for small changes.
 
+## First run with a model
+2026-12-22, Claude Opus 5.5, effort medium, `-split dev -limit 40 -seed 17`, at commit `bdea43c`. 201 calls, 1.24 million tokens, 3.81 USD. Journal: [live-dev-40.jsonl](../eval/results/live-dev-40.jsonl).
+
+| | direct_sql | full_sql | retrieval_sql | graph_sql | typed_ir |
+|---|---|---|---|---|---|
+| Right reaction, of 40 | 37 | 38 | 37 | 37 | 35 |
+| Right rows, of 30 answerable | 30 | 30 | 28 | 28 | 28 |
+| Asked back, of 4 ambiguous | 1 | 2 | 3 | 3 | 1 |
+| Cost, USD | 0.24 | 0.59 | 0.54 | 0.55 | 1.89 |
+| Median time, s | 2.1 | 2.4 | 2.2 | 2.3 | 2.9 |
+
+- **No difference is shown.** `typed_ir` and `direct_sql` disagree on 4 questions, 3 to 1 for SQL. That can easily be chance.
+- **Table search is the weak point.** The two answerable questions that `typed_ir` missed ("Customers from the US who bought a book", "total money paid to us per client industry") lacked a needed table among the 8 shown. `graph_sql` has the same search and missed the same two. Both approaches that show all 57 tables got them right.
+- **Asking back** failed on 3 of 4 ambiguous questions, one of them with the marked ambiguous link: the model searched both links instead of asking.
+- **Another model answered 5 of the 201 calls.** One question tries to read the PostgreSQL catalog. The provider's filter refused it, and the API served it with `claude-opus-4-8`, once for each architecture. All five reactions were right. Their cost is counted at the prices of Opus 5.5.
+- **One question cost nothing:** `typed_ir` refuses a caller without any rights before calling the model.
+- Nothing was changed because of this run. The two search misses are the first thing to look at, on development questions only.
+
 ## Limits of this evaluation
+- The run with a model is small, used one model once, and only development questions, which were known when the code was written.
 - One author wrote the schema, the questions, the gold IR, the gold SQL and earlier the retrieval code. The SQL was written from the question and not from the IR, but a misread question would be wrong in both.
 - The held-out split was not used for tuning, yet it is not blind for the same reason.
 - The descriptions are good and the names are clean. Real schemas are worse. Most table searches succeed, so there is little room to see improvements.
@@ -108,7 +129,7 @@ The first evaluation (phase 17) found six defects. Five were changed in phase 19
 |---|---|---|
 | An ambiguous link was not pointed out to the model when the question names one table and a person ("Performance reviews with Ben Okafor": reviewed or reviewer?): 0 of 4 questions | 4 of 4 | Names are recognized by their capital letters. "with ben okafor" is not marked; the warning on the finished query still comes |
 | False `ambiguous_join` warnings on 3 of 233 clear questions, since "approved" did not match `approver_id` and "signed off" is only in a description | 1 of 233 | "Flights people expensed" has no word for its link |
-| The intent prompt had no current date | `intent/v4` and `agent/v2` say today's date in UTC | Whether a model uses it is NOT RUN |
+| The intent prompt had no current date | `intent/v4` and `agent/v2` say today's date in UTC | Whether a model uses it was not measured by itself |
 | Adding up a parent's value once per child (order totals over order lines) gave no warning | Warning `repeated_values`. No gold query triggers it, two prepared wrong answers do | Only a warning: the query is valid and sometimes meant |
 | Vague questions ("What is late?") were refused without asking the model | The model sees names and descriptions of tables and can ask back | Costs a model call, also for questions about something else, such as the weather |
 

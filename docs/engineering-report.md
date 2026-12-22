@@ -39,7 +39,16 @@ Three consequences follow:
 ## What was measured
 All data is synthetic, on one laptop. The charts are drawn from the committed results by `scripts/charts.mjs`, and `scripts/check.sh` fails if they differ. Methods: [evaluation](evaluation.md), [benchmarks](benchmarks/README.md).
 
-**No model was called.** Whether the approach gives better answers than text-to-SQL is therefore unknown. The harness compares five architectures on 316 questions and is ready; it needs an approved budget.
+### Answers of a real model
+![Right reactions of five architectures on 40 questions with 95% intervals](assets/charts/model-answers.svg)
+
+One run with Claude Opus 5.5 on 40 of the 196 development questions: 201 calls, 3.81 USD. **The gateway was not better than text-to-SQL.** It was right on 35 of 40; the four ways of writing SQL were right on 37 or 38. The intervals overlap widely, so this shows no difference in either direction. It does rule out a claim that typed plans make answers more accurate.
+
+- **Where the gateway missed.** Twice table search did not show the model a table it needed. Three times it answered an ambiguous question instead of asking back; the others also missed some of these. No miss came from the plan format.
+- **What it cost.** The gateway's calls cost 1.89 USD of the 3.81, against 0.24 for the shortest SQL prompt. Its prompt is longer and was often written to the cache anew.
+- **What it did not test.** Neither SQL nor plans returned forbidden rows, but only 3 questions could show that.
+
+What the plan adds is what the next charts show: rights and tenants that hold even when the model is wrong. Details: [evaluation](evaluation.md#first-run-with-a-model).
 
 ### Finding the tables
 ![Share of held-out questions with all needed tables, search only against search and graph](assets/charts/tables-found.svg)
@@ -70,7 +79,7 @@ Writing 316 labelled questions after the fact found five defects that the unit t
 
 ## Limitations
 **Not known**
-- How often a real model produces the right plan, what a question costs, and whether this beats text-to-SQL.
+- Whether typed plans give better or worse answers than text-to-SQL. 40 questions could not tell; the full set of 316 costs about 32–89 USD.
 - Whether anyone wants it. There are no users; demand is a [list of hypotheses](product/positioning.md#hypotheses).
 - How it does on real schemas, with unclear names and missing foreign keys.
 - What an outside security review would find. There was none.

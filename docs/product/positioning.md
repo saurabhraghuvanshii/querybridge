@@ -12,7 +12,7 @@ It is not for analysts exploring a warehouse, for shared business metrics, or fo
 ## What is different, and the evidence
 | Claim | Evidence | What is missing |
 |---|---|---|
-| The model never writes SQL. It fills in a typed plan, and a compiler writes the query | [IR](../ir/README.md), its corpus and fuzz tests | How often real models produce a right plan |
+| The model never writes SQL. It fills in a typed plan, and a compiler writes the query | [IR](../ir/README.md), its corpus and fuzz tests | More than one small run: [35 of 40 right, plain SQL 37](../evaluation.md#first-run-with-a-model) |
 | Values are always parameters | Conformance suite for every adapter, including hostile values | |
 | Tenant, columns and rows are enforced outside the model, on every table of the query | [Policy](../policy/README.md), tests on PostgreSQL 18 with row-level security as a second barrier | An outside security review |
 | What cannot be expressed is refused, not approximated | Capability check before compiling; the suite probes each capability | How many real questions this refuses |
@@ -81,4 +81,4 @@ Decided on 2026-12-22: MIT for everything in this repository. Still open:
 2. Who are the first five teams to talk to?
 3. Which part, if any, would be paid? See H5.
 4. Who answers security reports, and how fast?
-5. Is a live evaluation (phase 17) paid for before or after the first outside user? Without it no quality claim is possible.
+5. Is the full live evaluation paid for before or after the first outside user? The first 40 questions allow no quality claim.

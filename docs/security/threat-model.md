@@ -171,7 +171,7 @@ Legitimate end user; integrating application (trusted for identity assertions ov
 - Selection can miss a resource the question needs. The result is a wrong or refused answer, not extra access.
 
 ## Known gaps after phase 06
-- No live model call was made; answer accuracy, refusal rates and token costs on real questions are unmeasured (evaluation in 17, opt-in budgeted live runs only with approval).
+- A live model was asked 40 synthetic questions once ([result](../evaluation.md#first-run-with-a-model)). Only a few of them were attacks, so resistance to injection is still not measured.
 - The whole effective schema goes to the provider for every request; retrieval (07/08) will narrow it. Hide unneeded objects with overrides meanwhile.
 - No per-tenant generation quota, rate limit or circuit breaker; concurrent model calls are bounded only by the HTTP server. (Resolved in phase 16.)
 - The model can still be steered (by the question or metadata) into a different valid plan over visible data; since phase 10 the access policy limits that data per principal.

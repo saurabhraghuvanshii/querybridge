@@ -9,7 +9,7 @@ Releasing is the owner's decision and the owner's action. No script here tags, p
 | Business goal, what stays open | **open** ([positioning](product/positioning.md)) | decides the names of packages and what is announced |
 | How long old versions are supported | proposal: six months ([compatibility](compatibility.md)) | a promise to users |
 | Where to report security problems | **open** | needs an address, then a `SECURITY.md` |
-| Evaluation with a real model | **not run**, 31–88 USD ([evaluation](evaluation.md#running-it-with-a-model)) | without it, say so in the release notes |
+| Evaluation with a real model | small run done, 40 questions, no advantage over text-to-SQL ([result](evaluation.md#first-run-with-a-model)); full run open, 32–89 USD | the release notes must not claim accuracy |
 
 The first version should be 0.x: the API is a draft and may still break.
 

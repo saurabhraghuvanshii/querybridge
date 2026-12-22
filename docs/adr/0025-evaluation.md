@@ -29,7 +29,7 @@ Lexical search, 8 tables, from `eval/results/REPORT.md`. "Complete" means that e
 | Held out, 87 questions, 56 intents | 94.2% | 98.9% | 9,605 → 11,195 |
 
 - Of 46 prepared wrong answers, 34 exist as SQL and as IR. 10 do no harm as SQL and 25 as IR. The mistakes were chosen by hand, so this is no error rate.
-- Accuracy, clarification, invalid answers, repairs, tokens and latency with a model: NOT RUN.
+- With a model: not run when this was decided. The first small run on 2026-12-22 showed no difference between the architectures ([result](../evaluation.md#first-run-with-a-model)).
 
 The table is unchanged after the fixes of phase 19 ([findings](../evaluation.md#findings)).
 
