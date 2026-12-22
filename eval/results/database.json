@@ -1,8 +1,8 @@
 {
  "environment": {
   "dataset_sha256": "fb89560895a0acf3d08deed8a038582b4edf5e9458cbdccec4ff4f3f1a3efc2b",
-  "commit": "8fc6293b300e00c905209a9d9bc41bcaac284a62 with uncommitted changes",
-  "time": "2026-12-22T09:54:53Z",
+  "commit": "bdea43c18aef6f0fed8f0cfd885317ad6be2c710",
+  "time": "2026-12-22T11:10:14Z",
   "go": "go1.26.12",
   "platform": "linux/amd64",
   "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
@@ -52,19 +52,19 @@
    "quantiles": [
     {
      "p": 50,
-     "ms": 5.551,
-     "ci95_low_ms": 2.641,
-     "ci95_high_ms": 7.472
+     "ms": 6.614,
+     "ci95_low_ms": 5.522,
+     "ci95_high_ms": 7.927
     },
     {
      "p": 95,
-     "ms": 10.169,
-     "ci95_low_ms": 9.642,
-     "ci95_high_ms": 10.834
+     "ms": 10.428,
+     "ci95_low_ms": 9.884,
+     "ci95_high_ms": 11.582
     },
     {
      "p": 99,
-     "ms": 10.834,
+     "ms": 11.582,
      "ci95_low_ms": null,
      "ci95_high_ms": null
     }

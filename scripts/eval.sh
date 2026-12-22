@@ -5,6 +5,7 @@
 # larger synthetic schema, then runs: the offline measurements and their
 # baseline, every gold query and wrong answer, the database tests of the
 # evaluation, and the live harness with scripted answers. No model is called.
+# The report also shows the answers of a real model that a journal keeps.
 # The environment is removed on exit unless QB_KEEP_ENV=1.
 #
 # Usage: scripts/eval.sh [--write]
@@ -30,6 +31,8 @@ RO_PW="${QB_DEV_READONLY_PASSWORD:-qb_dev_only_readonly}"
 export QB_EVAL_DSN="postgres://qb_readonly:$RO_PW@127.0.0.1:$QB_FIXTURE_DB_PORT/shop_fixture?sslmode=disable"
 COMPOSE=(docker compose -p "$PROJECT" -f compose.yaml)
 TMP="$(mktemp -d)"
+# The paid run of 2026-12-22. A new dataset or new prompts need a new run.
+LIVE_JOURNAL=eval/results/live-dev-40.jsonl
 
 cleanup() {
   local code=$?
@@ -82,11 +85,11 @@ log "report"
 if [ "$WRITE" = 1 ]; then
   mkdir -p eval/results
   cp "$TMP/offline.json" "$TMP/database.json" eval/results/
-  "$TMP/qbeval" report -out eval/results/REPORT.md
+  "$TMP/qbeval" report -journal "$LIVE_JOURNAL" -out eval/results/REPORT.md
   node scripts/charts.mjs
   echo "wrote eval/results/"
 else
-  "$TMP/qbeval" report -dir "$TMP/eval" >/dev/null
+  "$TMP/qbeval" report -dir "$TMP/eval" -journal "$LIVE_JOURNAL" >/dev/null
 fi
 
 log "eval.sh: ALL EVALUATION CHECKS PASSED"

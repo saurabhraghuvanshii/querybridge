@@ -1,8 +1,8 @@
 {
  "environment": {
   "dataset_sha256": "fb89560895a0acf3d08deed8a038582b4edf5e9458cbdccec4ff4f3f1a3efc2b",
-  "commit": "8fc6293b300e00c905209a9d9bc41bcaac284a62 with uncommitted changes",
-  "time": "2026-12-22T09:54:46Z",
+  "commit": "bdea43c18aef6f0fed8f0cfd885317ad6be2c710",
+  "time": "2026-12-22T11:10:07Z",
   "go": "go1.26.12",
   "platform": "linux/amd64",
   "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
@@ -1077,19 +1077,19 @@
    "quantiles": [
     {
      "p": 50,
-     "ms": 3.107,
-     "ci95_low_ms": 2.499,
-     "ci95_high_ms": 3.835
+     "ms": 4.225,
+     "ci95_low_ms": 3.725,
+     "ci95_high_ms": 5.222
     },
     {
      "p": 95,
-     "ms": 8.356,
-     "ci95_low_ms": 7.846,
-     "ci95_high_ms": 10.969
+     "ms": 9.557,
+     "ci95_low_ms": 8.538,
+     "ci95_high_ms": 11.897
     },
     {
      "p": 99,
-     "ms": 10.987,
+     "ms": 12.466,
      "ci95_low_ms": null,
      "ci95_high_ms": null
     }
@@ -1101,19 +1101,19 @@
    "quantiles": [
     {
      "p": 50,
-     "ms": 4.517,
-     "ci95_low_ms": 3.758,
-     "ci95_high_ms": 5.79
+     "ms": 5.19,
+     "ci95_low_ms": 4.581,
+     "ci95_high_ms": 6.297
     },
     {
      "p": 95,
-     "ms": 9.985,
-     "ci95_low_ms": 9.408,
-     "ci95_high_ms": 11.733
+     "ms": 9.849,
+     "ci95_low_ms": 9.432,
+     "ci95_high_ms": 11.396
     },
     {
      "p": 99,
-     "ms": 12.732,
+     "ms": 12.075,
      "ci95_low_ms": null,
      "ci95_high_ms": null
     }
@@ -1125,19 +1125,19 @@
    "quantiles": [
     {
      "p": 50,
-     "ms": 7.409,
-     "ci95_low_ms": 6.173,
-     "ci95_high_ms": 8.902
+     "ms": 4.188,
+     "ci95_low_ms": 3.462,
+     "ci95_high_ms": 5.079
     },
     {
      "p": 95,
-     "ms": 11.11,
-     "ci95_low_ms": 10.337,
-     "ci95_high_ms": 13.577
+     "ms": 10.824,
+     "ci95_low_ms": 10.189,
+     "ci95_high_ms": 12.727
     },
     {
      "p": 99,
-     "ms": 14.452,
+     "ms": 14.354,
      "ci95_low_ms": null,
      "ci95_high_ms": null
     }
@@ -1149,19 +1149,19 @@
    "quantiles": [
     {
      "p": 50,
-     "ms": 3.726,
-     "ci95_low_ms": 3.27,
-     "ci95_high_ms": 4.634
+     "ms": 4.365,
+     "ci95_low_ms": 3.398,
+     "ci95_high_ms": 5.353
     },
     {
      "p": 95,
-     "ms": 11.129,
-     "ci95_low_ms": 10.584,
-     "ci95_high_ms": 13.626
+     "ms": 11.748,
+     "ci95_low_ms": 11.229,
+     "ci95_high_ms": 13.843
     },
     {
      "p": 99,
-     "ms": 16.152,
+     "ms": 14.992,
      "ci95_low_ms": null,
      "ci95_high_ms": null
     }
@@ -1173,19 +1173,19 @@
    "quantiles": [
     {
      "p": 50,
-     "ms": 8.466,
-     "ci95_low_ms": 6.818,
-     "ci95_high_ms": 10.394
+     "ms": 12.921,
+     "ci95_low_ms": 12.527,
+     "ci95_high_ms": 13.382
     },
     {
      "p": 95,
-     "ms": 18.474,
-     "ci95_low_ms": 17.02,
-     "ci95_high_ms": 20.24
+     "ms": 19.322,
+     "ci95_low_ms": 18.625,
+     "ci95_high_ms": 20.646
     },
     {
      "p": 99,
-     "ms": 21.519,
+     "ms": 21.704,
      "ci95_low_ms": null,
      "ci95_high_ms": null
     }

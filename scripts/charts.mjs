@@ -80,7 +80,24 @@ function promptSize() {
     desc += `${name}: ${v}. `;
     y += 38;
   }
-  return svg(y + 10, "Typed plans need a longer prompt than SQL over the same tables", `Mean bytes of the first request, ${metric("prompt_bytes/typed_ir").n} questions for typed_ir. Bytes, not tokens; no model was called.`, body + vline(left, 72, y - 4, AXIS), desc);
+  return svg(y + 10, "Typed plans need a longer prompt than SQL over the same tables", `Mean bytes of the first request, ${metric("prompt_bytes/typed_ir").n} questions for typed_ir. Bytes, not tokens.`, body + vline(left, 72, y - 4, AXIS), desc);
+}
+
+function modelAnswers() {
+  const run = read("eval/results/model.json"), left = 130, right = 660, lo = 0.6;
+  const x = (v) => left + ((v - lo) / (1 - lo)) * (right - left);
+  let y = 96, body = "", desc = "";
+  for (const a of run.header.architectures) {
+    const m = run.metrics.find((m) => m.name === `${a}/all/outcome`) ?? missing(a), right_ = Math.round(m.value * m.n), c = SERIES[a === "typed_ir" ? 1 : 0];
+    body += text(left - 14, y + 4, a, { anchor: "end", fill: INK, bold: a === "typed_ir" });
+    body += `<line x1="${n1(x(Math.max(lo, m.ci95_low)))}" x2="${n1(x(m.ci95_high))}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="2" stroke-linecap="round" opacity="0.45"/>`;
+    body += dot(x(m.value), y, c) + text(x(m.value), y - 9, `${right_} of ${m.n}`, { anchor: "middle", size: 11, fill: INK });
+    desc += `${a}: ${right_} of ${m.n}. `;
+    y += 40;
+  }
+  let grid = "";
+  for (const v of [0.6, 0.7, 0.8, 0.9, 1]) grid += vline(x(v), 76, y - 18) + text(x(v), y, `${v * 100}%`, { anchor: "middle" });
+  return svg(y + 20, "No approach was measurably better on 40 questions", `Right reactions of ${run.header.model}, with 95% intervals. typed_ir is the gateway. Development questions. Axis starts at 60%.`, grid + body, desc);
 }
 
 function wrongAnswers() {
@@ -139,7 +156,7 @@ function vectorSearch() {
     [{ name: "exact, what the gateway does", short: "exact", values: values("exact (what the gateway does)") }, { name: "HNSW index, iterative scan", short: "HNSW", values: values("hnsw ef=100 iterative") }], [0, 100, 200, 300, 400], " ms");
 }
 
-const charts = { "tables-found": tablesFound(), "prompt-size": promptSize(), "wrong-answers": wrongAnswers(), overload: overload(), "vector-search": vectorSearch() };
+const charts = { "model-answers": modelAnswers(), "tables-found": tablesFound(), "prompt-size": promptSize(), "wrong-answers": wrongAnswers(), overload: overload(), "vector-search": vectorSearch() };
 if (process.argv.includes("--check")) {
   const old = Object.keys(charts).filter((name) => {
     try {
