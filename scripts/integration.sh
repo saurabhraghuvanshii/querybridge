@@ -8,8 +8,8 @@
 # and the example host integration against the fake gateway, the model engine
 # (scripted fake provider) against the real metadata store, query execution
 # with its audit trail, a question answered with rows, an analysis in several
-# steps, telemetry, limits and the circuit breaker, the embedded example,
-# persistence across a gateway restart, and fail-closed readiness. The
+# steps, telemetry, limits and the circuit breaker, the embedded example, the MCP
+# server with three kinds of datasource, persistence across a gateway restart, and fail-closed readiness. The
 # environment (and its throwaway API key) is removed on exit unless
 # QB_KEEP_ENV=1.
 set -euo pipefail
@@ -177,7 +177,7 @@ out="$(gen "shipped orders this month")"
 [ "$(echo "$out" | tail -1)" = "200" ] || fail "generate: $out"
 body="$(echo "$out" | head -1)"
 [ "$(echo "$body" | json_field engine)" = "model" ] && [ "$(echo "$body" | json_field simulated)" = "true" ] \
-  && [ "$(echo "$body" | json_field generation.prompt_version)" = "intent/v3" ] \
+  && [ "$(echo "$body" | json_field generation.prompt_version)" = "intent/v4" ] \
   && [ "$(echo "$body" | json_field query.parameters.0.value)" = "alpha_outfitters" ] || fail "generate body: $body"
 echo "ok: 200, $(echo "$body" | json_field generation.calls) call(s); compiled: $(echo "$body" | json_field query.text | tr '\n' ' ')"
 out="$(gen "discount codes on orders")"
@@ -557,6 +557,24 @@ me="$(curl -fsS -H "Authorization: Bearer demo-bob" -H "QB-Tenant: alpha_outfitt
 [ "$(status_of -H "Authorization: Bearer demo-bob" "$MODEL_GW/querybridge/v1/datasources/$EX_ID")" = "404" ] || fail "bob sees alpha's datasource"
 stop_model_gw
 echo "ok: login required; forged identity headers replaced; other tenant's datasource -> 404"
+
+log "MCP and domains (phase 15): PostgreSQL, EFL and a Kubernetes stand-in through querybridge-mcp"
+go build -o "$IT_DIR/querybridge-mcp" ./cmd/querybridge-mcp
+domains() {
+  QB_API_KEY="$API_KEY" QB_API_KEYS_FILE="$QB_API_KEYS_FILE_HOST" QB_DSN_ALPHA_OUTFITTERS__SHOP="$SHOP_DSN" \
+    QB_METADATA_DATABASE_URL="postgres://qb_meta:${META_PW}@127.0.0.1:${QB_FIXTURE_DB_PORT}/querybridge_meta?sslmode=disable" \
+    go run ./examples/domains -mcp "$IT_DIR/querybridge-mcp" 2>"$IT_DIR/domains.log"
+}
+out="$(domains)" || fail "domains: $out $(cat "$IT_DIR/domains.log")"
+echo "$out"
+want="$(fixture_psql "$PROJECT" shop_fixture -At -c "SELECT json_agg(json_build_array(status, n) ORDER BY n DESC, status) FROM (SELECT status, count(*) n FROM shop.orders WHERE tenant_id = 'alpha_outfitters' GROUP BY status) x" | tr -d ' \n')"
+echo "$out" | grep -qF "rows from the gateway: $want" || fail "rows differ from the reference: $want"
+echo "$out" | grep -qF 'rows from the stand-in cluster: [["worker-1","worker","node-1"]]' || fail "cluster rows"
+grep -qF "${API_KEY#*.}" "$IT_DIR/domains.log" && fail "the API key is in the log"
+domains >/dev/null || fail "the demo cannot be repeated: $(cat "$IT_DIR/domains.log")"
+code="$(docker run --rm -i --entrypoint /querybridge-mcp querybridge-gateway:dev -version | cut -d' ' -f1)"
+[ "$code" = "querybridge-mcp" ] || fail "the image has no MCP server"
+echo "ok: shop rows equal to the reference query; only the tenant's pods; repeatable"
 
 log "registered datasources persist across a gateway restart"
 list() {

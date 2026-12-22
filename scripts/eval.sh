@@ -83,6 +83,7 @@ if [ "$WRITE" = 1 ]; then
   mkdir -p eval/results
   cp "$TMP/offline.json" "$TMP/database.json" eval/results/
   "$TMP/qbeval" report -out eval/results/REPORT.md
+  node scripts/charts.mjs
   echo "wrote eval/results/"
 else
   "$TMP/qbeval" report -dir "$TMP/eval" >/dev/null

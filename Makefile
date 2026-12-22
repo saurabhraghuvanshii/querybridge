@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 SHELL := /usr/bin/env bash
 
-.PHONY: help check check-fast integration bench eval fmt test build run migrate dev-keys up down reset-db seed sdk-check playground playground-setup playground-e2e
+.PHONY: help check check-fast integration bench eval fmt test build run migrate dev-keys up down reset-db seed sdk-check playground playground-setup playground-e2e demo-domains rehearsal
 
 help: ## List targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -30,8 +30,8 @@ fmt: ## Format Go and SDK sources
 test: ## Go unit tests with race detector
 	go test -race -count=1 ./...
 
-build: ## Build gateway binary into bin/
-	go build -trimpath -o bin/querybridge ./cmd/querybridge
+build: ## Build the gateway and the MCP server into bin/
+	go build -trimpath -o bin/ ./cmd/querybridge ./cmd/querybridge-mcp
 
 LOCAL_META_DSN = postgres://qb_meta:$${QB_DEV_META_PASSWORD:-qb_dev_only_meta}@127.0.0.1:$${QB_FIXTURE_DB_PORT:-55432}/querybridge_meta?sslmode=disable
 
@@ -71,6 +71,14 @@ playground-setup: playground/node_modules ## Register the playground's demo data
 
 playground: playground-setup ## Start the playground on http://127.0.0.1:3000 (make up first)
 	cd playground && npm run build && npm start
+
+demo-domains: dev-keys build ## PostgreSQL, EFL and Kubernetes (stand-in) through the MCP server (make up first)
+	QB_API_KEY="$$(cat .local/dev-api-key)" QB_API_KEYS_FILE=.local/api-keys.json QB_METADATA_DATABASE_URL="$(LOCAL_META_DSN)" \
+	QB_DSN_ALPHA_OUTFITTERS__SHOP="postgres://qb_readonly:$${QB_DEV_READONLY_PASSWORD:-qb_dev_only_readonly}@127.0.0.1:$${QB_FIXTURE_DB_PORT:-55432}/shop_fixture?sslmode=disable" \
+	  go run ./examples/domains
+
+rehearsal: ## Release rehearsal: image, install, backup, restore, upgrade, rollback
+	scripts/rehearsal.sh
 
 playground-e2e: ## Browser tests of the playground against a stub and a disposable gateway
 	scripts/playground-e2e.sh

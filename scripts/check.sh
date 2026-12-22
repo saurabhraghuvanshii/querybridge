@@ -45,8 +45,9 @@ go run ./cmd/qbeval offline -check
 
 log "go: build"
 mkdir -p bin
-go build -trimpath -o bin/querybridge ./cmd/querybridge
+go build -trimpath -o bin/ ./cmd/querybridge ./cmd/querybridge-mcp
 ./bin/querybridge -version
+./bin/querybridge-mcp -version
 
 # A module of its own, so "./..." above does not reach it.
 log "go: external adapter example (tidy, vet, staticcheck, race tests)"
@@ -72,15 +73,26 @@ log "playground: lint, typecheck, test, build"
 (cd playground && npm run lint && npm run typecheck && npm test && npm run build)
 
 log "shell: syntax"
-for f in scripts/*.sh fixtures/postgres/initdb/*.sh; do bash -n "$f"; done
+for f in scripts/*.sh fixtures/postgres/initdb/*.sh deploy/initdb/*.sh; do bash -n "$f"; done
 
 log "compose: config validation"
 if command -v docker >/dev/null 2>&1; then
   docker compose -f compose.yaml config --quiet
+  # The settings files of deploy/ are the operator's, so check it with the examples.
+  deploy_dir="$(mktemp -d)"
+  cp -r deploy/. "$deploy_dir"; cp deploy/gateway.env.example "$deploy_dir/gateway.env"
+  QB_IMAGE=x QB_META_PASSWORD=x QB_POSTGRES_PASSWORD=x docker compose -f "$deploy_dir/compose.yaml" config --quiet
+  rm -rf "$deploy_dir"
 else
   echo "BLOCKED: docker not available; compose config not validated" >&2
   exit 1
 fi
+
+log "charts: match the results"
+node scripts/charts.mjs --check
+
+log "licences: docs/third-party.md"
+scripts/licenses.sh --check
 
 if [ "$SKIP_VULN" -eq 0 ]; then
   log "security: govulncheck"
