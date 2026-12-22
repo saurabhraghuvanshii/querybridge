@@ -1,5 +1,11 @@
 # QueryBridge
 
+
+
+https://github.com/user-attachments/assets/c753790c-99a5-4fea-bcb9-62ae03544a95
+
+
+
 Lets an application answer questions like "orders over 100 from last week" about its own data, without letting a language model write the query. The model fills in a small typed plan; ordinary code checks it against the schema and the user's rights, and compiles it to a parameterized query.
 
 **Status: pre-release.** All planned parts exist and are tested on synthetic data. Nothing is published, there was no outside security review, and a first small run with a real model (40 questions) **did not show better answers than plain text-to-SQL**. [What was measured, and what was not](docs/engineering-report.md).
